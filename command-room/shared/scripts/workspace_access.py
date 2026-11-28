@@ -52,7 +52,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -154,10 +156,16 @@ RUN_HELPER_ALLOWLIST = frozenset({
     # cr1#1179: what a chat must never read (personal connectors and the
     # mailboxes whose surface dial is off); reads, writes nothing
     "connector_reads:chat_wall",
+    # cr1#1877 slice 3a: the meetings job's tool for one operation, or the
+    # Refusal's line, or the ask (the record decides; writes nothing)
+    "tool_discovery:meeting_notes_tool",
     # cr1#1577: what an import may write about a person (the off-limits list
     # and the personal lane, fail closed); hands back the kept items and a
     # count, writes nothing
     "import_wall:screen_import",
+    # S3r-9a (decision 158bx M2): the note screen every Add context runs
+    # before a note is filed; reads who is hidden, writes nothing
+    "note_screen:screen_note_words",
     # cr1#1014 (train 4): keyword search over the log; reads, writes nothing
     "log_search:search_log",
     # cr1#1017 (train 8): the per-seat word list and the advisor's sheet; reads, writes nothing
@@ -725,6 +733,8 @@ RUN_WRITER_ALLOWLIST = frozenset({
     # cr1#1877 slice 0: the connector job record's one writer, and its migration
     "connector_config:set_connector_job",
     "release_actions.connector_jobs_draft_v1:connector_jobs_draft_v1",
+    # cr1#1877 slice 3a (152m): a meetings row drafted from the session's tools
+    "release_actions.connector_jobs_meetings_v1:connector_jobs_meetings_v1",
     # the fire-delivery setting (I-12 (8)): `publish my scheduled pages`
     "fire_delivery:set_artifact_publish",
     "fire_delivery:record_artifact_url",
@@ -4190,6 +4200,474 @@ def plan(verb: str, args_json: str, ctx: Optional[Dict[str, Any]] = None,
             f"--json '{quoted}'")
 
 
+# ---------------------------------------------------------------------------
+# The script form: `plan script <name> <verb>` (S1-P04)
+# ---------------------------------------------------------------------------
+
+#: S1 5.3 (D9): the door's SCRIPT MANIFEST - the one list of plugin scripts
+#: `plan script <name> <verb>` renders a start line for, and the device verbs
+#: each takes. A script not named here is never rendered, and one named here
+#: is rendered only when its exact path is on the file list the door can see
+#: (`_script_in_runtime`): the staged runtime's `manifest.json` when this
+#: context names one (refused `manifest_unreadable` when that manifest cannot
+#: be read), else the plugin checkout's own files. In the container that is
+#: the PLUGIN's list, not the device runtime's: the device match is `c1`'s
+#: `expect` hash (S1 5.4), and hashes are never compared here. Per verb:
+#: `writes` (the line reaches the book, so `plan_script` itself refuses it
+#: with no writer in front of it, as `plan run_writer` is refused), `flag`
+#: (the one switch it takes, rendered `--<flag>` when the arguments carry it
+#: as `true`) and `arg` (its one positional: a fixed choice, a `code` or a
+#: `count`). The container verbs (`c1`, `c2`, `cbeat`, `c3`, `light-guard`)
+#: run where the plugin is and are not device lines, so they are not here.
+SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
+    "hub_update": {
+        "rel": "shared/scripts/hub_update.py",
+        "verbs": {
+            "boot": {"writes": False},
+            "claim": {"writes": True, "flag": "again"},
+            "run": {"writes": True, "flag": "continue"},
+            "build": {"writes": True},
+            "part": {"writes": False, "arg": "count"},
+            "finish": {"writes": True, "arg": ("sent", "notsent", "none")},
+            "fail": {"writes": True, "arg": "code"},
+            "stop": {"writes": True, "arg": "code"},
+        },
+    },
+}
+
+#: The options every script verb may take, in the order they are rendered:
+#: (key in `--json`, flag on the line, value kind). Nothing else crosses: no
+#: typed JSON (S1 5.3: Q1 (b)'s `--json` is not built), and no identity,
+#: which rides in the environment only.
+SCRIPT_OPTIONS = (("in", "--in", "path"), ("sha", "--sha", "hex"),
+                  ("out", "--out", "path"), ("run_id", "--run-id", "id"))
+
+#: S1 5.3 / D10: where the run is started from. Forwarded on a script line
+#: only (every other rendered form keeps its bytes), and only when the
+#: container's environment names one of these.
+RUNNER_ENV = "CR_RUNNER"
+RUNNER_VALUES = ("cloud", "local", "app")
+
+R_NOT_ALLOWED_SCRIPT = "not_allowed_script"
+
+#: Every value pattern is matched WHOLE (`_script_token`, `fullmatch`): a
+#: `$` anchor also matches before a final newline, which would split the
+#: start line into two commands (P04 second review M1).
+#: The sha is a full digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex, never
+#: a prefix (Q1 (a)'s checksum safeguard; review S4).
+_SCRIPT_HEX_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_SCRIPT_ID_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_-])?")
+_SCRIPT_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+_SCRIPT_ABS_RE = re.compile(r"^(/|[A-Za-z]:/)")
+#: A Git Bash (`/c/`, `/c:/`, `/cygdrive/c/`, `/proc/cygdrive/c/`) or WSL
+#: (`/mnt/c/`) drive spelling, read after `//` and `.` steps fold (158ch M-2).
+_SCRIPT_POSIX_DRIVE_RE = re.compile(
+    r"^/(?:mnt/|cygdrive/|proc/cygdrive/)?([A-Za-z]):?(?=/|$)")
+#: Where a staged runtime sits inside its workspace (`runtime_cache_dir`).
+_SCRIPT_RUNTIME_UNDER = "/_hq/.cache/cr-runtime/"
+#: S1 5.5: the one place inside the workspace an `--in` file may sit.
+SCRIPT_IN_UNDER = "_hq/.cache/hub-in/"
+#: 158ci: a path crosses only to a place under the computer's temp folder.
+#: These are the temp folders' locations on Windows and macOS / Linux; on
+#: the computer itself the door's own temp folder (the reader's) counts too.
+_SCRIPT_TEMP_RES = (
+    re.compile(r"^[a-z]:/(?:users/[^/]+/appdata/local/temp|windows/temp)/[^/]"),
+    re.compile(r"^/(?:private/)?(?:tmp|var/tmp|var/folders/[^/]+/[^/]+/t)/[^/]"),
+)
+_SCRIPT_DRIVE_PATH_RE = re.compile(r"^[A-Za-z]:/")
+_SCRIPT_GITBASH_DRIVE_RE = re.compile(r"^/[A-Za-z]:/")
+_SCRIPT_DRIVE_LOC_RE = re.compile(r"^[a-z]:(?:/|$)")
+#: 158ci N-1: a workspace spelled with a long-path, device or NT prefix.
+_SCRIPT_NT_PREFIX_RE = re.compile(r"^(?://[?.]/|/[?][?]/)(?=[A-Za-z]:)")
+SCRIPT_PART_MAX = 999
+SCRIPT_PATH_MAX = 1024
+
+
+class ScriptRefused(ValueError):
+    """A `plan script` request the door will not render - `reason` names why."""
+
+    def __init__(self, reason: str, detail: str, key: Optional[str] = None,
+                 line: str = "", hint: Optional[str] = None):
+        super().__init__(detail)
+        self.reason = reason
+        self.detail = detail
+        self.key = key
+        self.line = line
+        self.hint = hint
+
+
+def _script_token(pattern: "re.Pattern[str]", value: Any) -> bool:
+    """True when `value` is a string the pattern matches WHOLE (M1)."""
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _script_steps(value: str) -> str:
+    """`value` (forward slashes) with doubled separators and `.` steps folded,
+    keeping its root: the fold every later read of the path starts from."""
+    segments = value.split("/")
+    return segments[0] + "/" + "/".join(seg for seg in segments[1:]
+                                        if seg not in ("", "."))
+
+
+def _script_location(path: str) -> str:
+    """Where a path points, as far as a render can tell without the device
+    (P04 fix checks M-1, 158ch M-2): backslashes to `/`, NFC, doubled
+    separators and `.` steps folded FIRST, then a Git Bash or WSL drive read
+    as `<letter>:`, each segment's trailing dots and spaces dropped (Windows
+    drops them), a `..` step popping its parent (a workspace spelling may
+    carry one; a path never does, `_script_path` refuses it), then
+    lower-cased the way `ntpath.normcase` does (158cl S-2: never casefold,
+    which reads U+017F as `s`). A lexical compare: 8.3 names, symlinks and junctions are
+    the script's resolved fence (`hub_update.py`), never this one."""
+    value = unicodedata.normalize("NFC", path.replace(chr(92), "/"))
+    value = _SCRIPT_NT_PREFIX_RE.sub("", value, count=1)
+    value = _script_steps(value)
+    drive = _SCRIPT_POSIX_DRIVE_RE.match(value)
+    if drive:
+        value = drive.group(1) + ":" + value[drive.end():]
+    segments = value.split("/")
+    kept: list = []
+    for seg in segments[1:]:
+        if seg == "..":
+            if kept:
+                kept.pop()
+            continue
+        seg = seg.rstrip(". ")
+        if seg:
+            kept.append(seg)
+    folded = segments[0] + "/" + "/".join(kept)
+    return unicodedata.normalize("NFC", folded.rstrip("/").lower())
+
+
+def _script_root(ctx: Dict[str, Any], env: Dict[str, str]) -> Optional[str]:
+    """The runtime root this render names, checked before it reaches the line
+    (fix check S-3): absolute, forward slashes, and no quote, control
+    character or shell metacharacter. None when nothing names one (`$RT`)."""
+    raw = ctx.get("staged_root") or env.get("CR_STAGED_ROOT")
+    if not raw:
+        return None
+    root = str(raw).replace(chr(92), "/")
+    if (any(c in root for c in _UNSAFE_VALUE_CHARS)
+            or any(ord(c) < 32 or ord(c) == 127 for c in root) or "!" in root
+            or not _SCRIPT_ABS_RE.match(root)):
+        raise ScriptRefused(R_BAD_ARGS, "CR_STAGED_ROOT: the runtime root is "
+                                        "not a plain absolute path", "CR_STAGED_ROOT")
+    return root.rstrip("/")
+
+
+def _script_workspaces(ctx: Dict[str, Any], env: Dict[str, str]) -> list:
+    """Every spelling of the device workspace this render knows (S5, fix
+    check S-1), as locations: the exported `CR_DEVICE_WORKSPACE` and
+    `CR_WORKSPACE`, the context's folder and device path, and the folder a
+    staged runtime root sits in (`<ws>/_hq/.cache/cr-runtime/<version>`),
+    which still crosses when the container's shell drops the export."""
+    raws = [env.get(DEVICE_WORKSPACE_ENV), env.get("CR_WORKSPACE"),
+            ctx.get("vm_path"), ctx.get("device_path")]
+    for root in (ctx.get("staged_root"), env.get("CR_STAGED_ROOT")):
+        if isinstance(root, str) and root.strip():
+            posix = root.strip().replace(chr(92), "/")
+            cut = posix.lower().rfind(_SCRIPT_RUNTIME_UNDER)
+            if cut > 0:
+                raws.append(posix[:cut])
+    found = []
+    for raw in raws:
+        if isinstance(raw, (str, Path)) and str(raw).strip():
+            folded = _script_location(str(raw).strip())
+            if folded and folded not in found:
+                found.append(folded)
+    return found
+
+
+def _script_fence(ctx: Dict[str, Any], workspaces: list) -> Dict[str, Any]:
+    """What the path fence compares against (158ci): the workspace's
+    spellings as locations, whether this computer has drives, and, when the
+    door runs on the computer itself, the workspace and temp folder as the
+    reader resolves them (the same resolver, the same folder)."""
+    fence: Dict[str, Any] = {
+        "spellings": list(workspaces), "temps": [], "resolved": None,
+        "drive": any(_SCRIPT_DRIVE_LOC_RE.match(ws) for ws in workspaces)}
+    here = ctx.get("vm_path")
+    if ctx.get("mode") == LOCAL and here:
+        try:
+            if Path(str(here)).is_dir():
+                fence["resolved"] = _script_location(str(Path(str(here)).resolve()))
+            fence["temps"].append(
+                _script_location(str(Path(tempfile.gettempdir()).resolve())))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return fence
+
+
+def _script_under(folded: str, root: str) -> bool:
+    return folded == root or folded.startswith(root + "/")
+
+
+def _script_in_temp(folded: str, fence: Dict[str, Any]) -> bool:
+    """True when the location sits below one of the temp folders."""
+    return (any(regex.match(folded) for regex in _SCRIPT_TEMP_RES)
+            or any(folded.startswith(t + "/") for t in fence.get("temps", ())))
+
+
+def _script_path(key: str, value: Any, fence: Optional[Dict[str, Any]] = None) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a path is a non-empty string", key)
+    # A Windows path is the ordinary case on a device (as `forward_env` does
+    # for CR_DEVICE_WORKSPACE): forward slashes, then the shell fence.
+    value = value.replace(chr(92), "/")
+    bad = [c for c in _UNSAFE_VALUE_CHARS if c in value]
+    if bad:
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path carries a quote, a "
+                                        "newline or a shell expansion", key)
+    if len(value) > SCRIPT_PATH_MAX:
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path is too long", key)
+    if not _SCRIPT_ABS_RE.match(value):
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path must be absolute", key)
+    steps = _script_steps(value).split("/")
+    first = steps[1] if len(steps) > 1 else ""
+    if value.startswith("//") or first == "??":
+        # Fix checks M-1: `\\?\`, `\\.\`, UNC and the NT `\??\` prefix
+        # never reach a line.
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a device, long-path or "
+                                        "network path is refused", key)
+    if first == "proc":
+        # 158ch M-2: `/proc/self/cwd/...` points wherever the shell stands,
+        # which no render can locate.
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a /proc path cannot be "
+                                        "located by a render", key)
+    segments = value.split("/")
+    if ".." in segments:
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path may not step up "
+                                        "with `..`", key)
+    if any(seg not in ("", ".", "..") and seg[-1] in ". " for seg in segments):
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a segment ends in a dot or "
+                                        "a space", key)
+    # 158ci: the fence no longer judges spellings. A path crosses only when
+    # it resolves to one place: a colon only as a drive's (`/c:_hq` is
+    # drive-relative, so it lands wherever the shell stands), and on a
+    # computer with drives no path rooted without one (Git Bash maps `/c/`
+    # and `/Users/` one way, `MSYS_NO_PATHCONV=1` and any other launcher
+    # another).
+    drive_at = (1 if _SCRIPT_DRIVE_PATH_RE.match(value)
+                else 2 if _SCRIPT_GITBASH_DRIVE_RE.match(value) else None)
+    colons = [i for i, ch in enumerate(value) if ch == ":"]
+    if any(i != drive_at for i in colons):
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a colon outside a drive's "
+                                        "letter cannot be placed", key)
+    fence = fence if fence is not None else {}
+    spellings = fence.get("spellings") or []
+    has_drive = bool(_SCRIPT_DRIVE_PATH_RE.match(value))
+    if fence.get("drive") and not has_drive:
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a path rooted without a drive "
+                                        "cannot be placed on this computer", key)
+    if spellings and not fence.get("drive") and has_drive:
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: a drive path on a computer "
+                                        "without drives", key)
+    # S1 5.3 / 5.5 (review S5): `--out` is outside the workspace; `--in` is
+    # outside it or under `_hq/.cache/hub-in/`. Compared by location, and
+    # on the computer itself by the resolved path too. A render check only:
+    # the script applies its own resolved fence, since a typed line never
+    # passes here.
+    folded = _script_location(value)
+    landing = False
+    for ws in spellings:
+        if not _script_under(folded, ws):
+            continue
+        if key == "in" and folded.startswith(ws + "/" + SCRIPT_IN_UNDER):
+            landing = True
+            continue
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path is inside the "
+                                        "workspace", key)
+    resolved_ws = fence.get("resolved")
+    target = None
+    if resolved_ws is not None and not landing:
+        try:
+            target = _script_location(str(Path(value).resolve()))
+        except (OSError, RuntimeError, ValueError):
+            raise ScriptRefused(R_BAD_ARGS, f"{key}: the path cannot be "
+                                            "resolved", key)
+        if _script_under(target, resolved_ws):
+            raise ScriptRefused(R_BAD_ARGS, f"{key}: the path is inside the "
+                                            "workspace", key)
+    if landing:
+        return f'"{value}"'
+    if not _script_in_temp(folded, fence):
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path is not under the "
+                                        "computer's temp folder", key)
+    if target is not None and not _script_in_temp(target, fence):
+        # 158cl S-1: on the computer itself, where the path RESOLVES must be
+        # under temp too (a junction in temp may lead anywhere).
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: the path resolves outside the "
+                                        "computer's temp folder", key)
+    return f'"{value}"'
+
+
+def _script_value(key: str, kind: str, value: Any,
+                  fence: Optional[Dict[str, Any]] = None) -> str:
+    if kind == "path":
+        return _script_path(key, value, fence)
+    pattern = _SCRIPT_HEX_RE if kind == "hex" else _SCRIPT_ID_RE
+    if not _script_token(pattern, value):
+        raise ScriptRefused(R_BAD_ARGS, f"{key}: not a {kind}", key)
+    return value
+
+
+def _script_in_runtime(rel: str, ctx: Dict[str, Any]) -> bool:
+    """Whether the script's exact path is on the file list this render can
+    see (review S2): the staged runtime's manifest when the context names
+    one, refused `manifest_unreadable` when that manifest is missing or
+    cannot be read (never a quiet fall back to the checkout), else the
+    plugin checkout's own file. An exact path, never a same-named file."""
+    staged = ctx.get("staged_root")
+    if not staged:
+        return (plugin_root() / rel).is_file()
+    try:
+        payload = json.loads((Path(staged) / MANIFEST_NAME).read_text(encoding="utf-8"))
+        files = payload.get("files") if isinstance(payload, dict) else None
+    except Exception as exc:  # noqa: BLE001 - any unreadable manifest refuses
+        raise ScriptRefused("manifest_unreadable", f"{MANIFEST_NAME}: "
+                                                   f"{type(exc).__name__}")
+    if not isinstance(files, dict) or not files:
+        raise ScriptRefused("manifest_unreadable", f"{MANIFEST_NAME}: no file list")
+    return rel in files
+
+
+def _script_identity_refusal(ctx: Dict[str, Any], env: Dict[str, str]
+                             ) -> Optional[ScriptRefused]:
+    """PLANID1 for the script form (review S1): a writing verb with no writer
+    to put in front of it is refused by `plan_script` itself, so a caller
+    that imports the door (P08's `c1`) is held exactly as the CLI is."""
+    hint = None
+    if plan_identity_missing("run_writer", ctx, env):
+        hint = PLAN_IDENTITY_HINT
+    elif plan_on_device_without_identity("run_writer", ctx, env):
+        hint = RENDER_IN_CONTAINER_HINT
+    if hint is None:
+        return None
+    try:
+        _ensure_scripts_on_path()
+        import receipts as _receipts  # type: ignore
+
+        line = _receipts.WRITER_IDENTITY_REQUIRED_LINE
+    except Exception:  # noqa: BLE001
+        line = ""
+    return ScriptRefused(R_WRITER_IDENTITY_REQUIRED, "a verb that writes needs "
+                         "a writer in front of it", line=line, hint=hint)
+
+
+def _script_arg(spec: Any, value: Any) -> str:
+    if isinstance(spec, tuple):
+        if value not in spec:
+            raise ScriptRefused(R_BAD_ARGS, "arg: one of " + ", ".join(spec), "arg")
+        return str(value)
+    if spec == "count":
+        if (not isinstance(value, int) or isinstance(value, bool)
+                or not 0 <= value <= SCRIPT_PART_MAX):
+            raise ScriptRefused(R_BAD_ARGS, "arg: a part number", "arg")
+        return str(value)
+    if not _script_token(_SCRIPT_CODE_RE, value):
+        raise ScriptRefused(R_BAD_ARGS, "arg: a lowercase code", "arg")
+    return value
+
+
+def plan_script(name: str, verb: str, args_json: str = "{}",
+                ctx: Optional[Dict[str, Any]] = None,
+                env: Optional[Dict[str, str]] = None) -> str:
+    """The exact start line for one device verb of a manifest script - pasted
+    verbatim, never retyped (S1 5.3, D9). Raises `ScriptRefused`.
+
+    `<identity> CR_RUNNER=<runner> python3 "<runtime>/<script>" <verb> [<arg>]
+    [--in "<path>"] [--sha <hex>] [--out "<path>"] [--run-id <id>] [--<flag>]`
+
+    The identity prefix is `plan`'s own (`forward_env`, the origin stamp), so
+    the writer crossing to the device is the one every other rendered line
+    names. No shell feature the caller supplies appears on the line: no pipe,
+    no redirect, no substitution, no newline, every path inside one pair of
+    double quotes. The runtime root is checked too (`_script_root`); the one
+    shell word is the `$RT` fallback for it when nothing names it. A verb that writes is refused here with no
+    writer to name (`_script_identity_refusal`), and the path fences are
+    render checks: the script must apply them itself.
+    """
+    ctx = resolve() if ctx is None else ctx
+    env = dict(os.environ) if env is None else dict(env)
+    form = SCRIPT_FORMS.get(name)
+    if form is None:
+        raise ScriptRefused(R_NOT_ALLOWED_SCRIPT, f"{name}: not a script the "
+                                                  "door starts")
+    spec = form["verbs"].get(verb)
+    if spec is None:
+        raise ScriptRefused(R_BAD_ARGS, f"{verb}: not a device verb of {name}",
+                            "verb")
+    if spec.get("writes"):
+        refusal = _script_identity_refusal(ctx, env)
+        if refusal is not None:
+            raise refusal
+    root = _script_root(ctx, env)
+    if not _script_in_runtime(form["rel"], ctx):
+        raise ScriptRefused(R_NOT_IN_MANIFEST, f"{form['rel']}: not on the "
+                                               "runtime's file list")
+    try:
+        args = json.loads(args_json or "{}")
+    except (ValueError, RecursionError) as exc:
+        raise ScriptRefused(R_BAD_ARGS, f"--json: {type(exc).__name__}")
+    if not isinstance(args, dict):
+        raise ScriptRefused(R_BAD_ARGS, "--json must be an object")
+    allowed = {key for key, _f, _k in SCRIPT_OPTIONS}
+    if spec.get("arg") is not None:
+        allowed.add("arg")
+    if spec.get("flag"):
+        allowed.add(spec["flag"])
+    extra = sorted(set(args) - allowed)
+    if extra:
+        raise ScriptRefused(R_BAD_ARGS, f"{verb} takes no {', '.join(extra)}",
+                            extra[0])
+    parts = [verb]
+    if spec.get("arg") is not None:
+        if "arg" not in args:
+            raise ScriptRefused(R_BAD_ARGS, f"{verb} needs its arg", "arg")
+        parts.append(_script_arg(spec["arg"], args["arg"]))
+    if "in" in args and "sha" not in args:
+        # Q1 (a) (review S4): the hand-off file never travels without the
+        # digest the script checks it against.
+        raise ScriptRefused(R_BAD_ARGS, "in: needs its sha", "sha")
+    workspaces = _script_workspaces(ctx, env)
+    if not workspaces:
+        # Fix checks S-1: no verb takes a path the fence cannot check (every
+        # device verb writes its batches under `--out`, S1 5.3); the
+        # workspace is unknown, so the path is refused.
+        for key in ("out", "in"):
+            if key in args:
+                raise ScriptRefused(R_BAD_ARGS, f"{key}: the workspace is not "
+                                                "known, so the path cannot be "
+                                                "fenced", key)
+    fence = _script_fence(ctx, workspaces)
+    for key, flag, kind in SCRIPT_OPTIONS:
+        if key in args:
+            parts.append(f"{flag} {_script_value(key, kind, args[key], fence)}")
+    flag = spec.get("flag")
+    if flag and flag in args:
+        if not isinstance(args[flag], bool):
+            raise ScriptRefused(R_BAD_ARGS, f"{flag}: true or false", flag)
+        if args[flag]:
+            parts.append(f"--{flag}")
+
+    try:
+        forward = forward_env(ctx, env)
+        prefix = render_env_prefix(forward)
+    except ForwardRefused as exc:
+        raise ScriptRefused(R_BAD_ARGS, str(exc), exc.key)
+    origin = plan_origin(forward)
+    if origin:
+        prefix = f"{PLAN_ORIGIN_ENV}={origin} " + prefix
+    runner = str(env.get(RUNNER_ENV, "") or "").strip()
+    if runner:
+        if runner not in RUNNER_VALUES:
+            raise ScriptRefused(R_BAD_ARGS, f"{RUNNER_ENV}: one of "
+                                            + ", ".join(RUNNER_VALUES), RUNNER_ENV)
+        prefix += f"{RUNNER_ENV}={runner} "
+    staged = root or "$RT"
+    return f'{prefix}python3 "{staged}/{form["rel"]}" ' + " ".join(parts)
+
+
 #: BRIDGE3 (Train 2b §5 MUST 2, F-T2-9) - the keys a runtime check adds to a
 #: `discover` answer. Never part of `DISCOVER_KEYS`: the plain answer (and
 #: the block the bootloader carries) keeps its ten keys.
@@ -4441,10 +4919,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         # `ForwardRefused` subclasses ValueError, so a generic clause before
         # it would swallow the forwarded-identity refusal and its `key`.
         plan_ctx = resolve()
+        planned = argv[1]
+        script_name = script_verb = None
+        if planned == "script":
+            # S1-P04: `plan script <name> <verb> [--json '<options>']`. The
+            # identity check for a verb that writes lives in `plan_script`
+            # itself (review S1), so this caller and an in-process one agree.
+            if len(argv) < 4 or argv[2].startswith("--") or argv[3].startswith("--"):
+                sys.stderr.write("plan script needs a script name and a verb\n")
+                return 2
+            script_name, script_verb = argv[2], argv[3]
+            if script_name not in SCRIPT_FORMS:
+                return _print(_refuse("plan", plan_ctx, started,
+                                      R_NOT_ALLOWED_SCRIPT, planned_verb="script",
+                                      script=script_name, script_verb=script_verb,
+                                      detail=f"{script_name}: not a script the "
+                                             "door starts"))
+            planned = "script"
         identity_hint = None
-        if plan_identity_missing(argv[1], plan_ctx):
+        if plan_identity_missing(planned, plan_ctx):
             identity_hint = PLAN_IDENTITY_HINT
-        elif plan_on_device_without_identity(argv[1], plan_ctx):
+        elif plan_on_device_without_identity(planned, plan_ctx):
             identity_hint = RENDER_IN_CONTAINER_HINT
         if identity_hint:
             # PLANID1 (cr1#518): a write line with no writer in front of it
@@ -4461,6 +4956,18 @@ def main(argv: Optional[List[str]] = None) -> int:
                                   R_WRITER_IDENTITY_REQUIRED,
                                   planned_verb=argv[1], line=line,
                                   hint=identity_hint))
+        if script_name is not None:
+            try:
+                rendered = plan_script(script_name, script_verb,
+                                       _flag(argv, "--json") or "{}", ctx=plan_ctx)
+            except ScriptRefused as exc:
+                extra = {"line": exc.line, "hint": exc.hint} if exc.hint else {}
+                return _print(_refuse("plan", plan_ctx, started, exc.reason,
+                                      planned_verb="script", script=script_name,
+                                      script_verb=script_verb, detail=exc.detail,
+                                      key=exc.key, **extra))
+            sys.stdout.write(rendered + "\n")
+            return 0
         try:
             rendered = plan(argv[1], _flag(argv, "--json") or "{}", ctx=plan_ctx)
         except ForwardRefused as exc:
@@ -4539,7 +5046,8 @@ __all__ = [
     "FORWARD_ENV_KEYS", "ForwardRefused", "forward_env", "render_env_prefix",
     "append_jsonl", "build_manifest", "detect_host_mode", "discover", "expect",
     "fence_path", "find_root_down", "find_root_up", "install", "main",
-    "manifest_modules", "manifest_sha", "plan", "plugin_root", "plugin_version",
+    "manifest_modules", "manifest_sha", "plan", "plan_script", "plugin_root",
+    "plugin_version", "SCRIPT_FORMS", "SCRIPT_OPTIONS", "ScriptRefused",
     "read", "referenced_reference_files", "remove", "resolve", "run_helper",
     "RUN_WRITER_ALLOWLIST", "run_writer",
     "runtime_cache_dir", "runtime_file_set", "verify_command", "verify_stage",

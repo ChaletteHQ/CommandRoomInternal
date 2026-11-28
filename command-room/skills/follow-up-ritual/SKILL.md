@@ -548,7 +548,7 @@ Total stage time: ~90 seconds. Installable mental model.
 
 ## Connected Tools
 
-- **Transcript connector** (Granola / Fireflies / Otter / Read.ai / Zoom / Teams — resolved via `discover_transcript_tool()`) — transcript retrieval
+- **Meeting-notes connector** (the one the owner set up — resolved via `tool_discovery.meeting_notes_tool`, cr1#1877 slice 3a; with none set up, the connector the plain `meeting notes` tool search loads, per the answer's `query`; its `ask_line`, when set, is said once in chat, never in a saved file) — transcript retrieval
 - **Gmail connector** — draft creation
 - **PEOPLE.md** — attendee context
 - **Voice Block** (baked into this SKILL.md) — voice calibration (v3.0)

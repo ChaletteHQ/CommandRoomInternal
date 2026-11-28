@@ -102,6 +102,9 @@ READ_TOOLS: Dict[str, Dict[str, str]] = {
     "personal_calendar": {"google_calendar": "list_events", "outlook_calendar": "outlook_calendar_search"},
     "chat": {"slack": "slack_search_public_and_private", "ms365_teams": "chat_message_search"},
 }
+#: cr1#1877 slice 3: the meetings job's test read, per provider (the manifest's `meetings_ops` list tool).
+READ_TOOLS["meetings"] = {"granola": "search_meetings", "claude_meetings": "list_meetings",
+                          "fireflies": "fireflies_get_transcripts"}
 
 #: Who a connector is signed in as (spec §5). `verified` False: the answer's
 #: key is as described, not yet seen on a seat; such an identity answers

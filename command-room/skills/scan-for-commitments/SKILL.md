@@ -94,7 +94,7 @@ If the user answers **yes** (or says "dry-run"), run the Step 5 dry-run preview 
 
 For each `meeting` event (within the time window):
 - Read `data.source_ref` (e.g., `granola:abc123`) to get the Granola meeting id
-- Resolve the transcript tool via `discover_transcript_tool()` from `shared/scripts/tool_discovery.py` (per CONTRACT.md Rules 9 + 21 — native parity across Granola / Fireflies). Call its `result.tool_id`'s `get_meeting_transcript` method. Do NOT hardcode a per-installation MCP UUID.
+- Resolve the transcript tool via `tool_discovery.meeting_notes_tool(workspace_root, tools, "get_transcript")` (cr1#1877 slice 3a): only the connector the owner set up for meeting notes, never one found by its name. With none set up the answer carries `query` (`meeting notes`) and no tool: use the meetings tool the host's plain `meeting notes` tool search loads, and when the answer's `ask_line` is set, say it once in chat, never inside a saved file, brief or note (cr1#1877 slice 3a, 155p); a refused job answers its own line and nothing else is tried (per CONTRACT.md Rules 9 + 21). Call its `result.tool_id`. Do NOT hardcode a per-installation MCP UUID.
 
 For each inbound `interaction` event with `channel: "email"` (within the time window):
 - Read `data.source_ref` (e.g., `gmail:msg_xyz`) to get the message id
@@ -407,7 +407,7 @@ anyone else to.
 
 ## Connected Tools
 
-- Transcript fetch — resolved via `discover_transcript_tool()` (`shared/scripts/tool_discovery.py`). Native Granola or Fireflies; never hardcoded per-installation UUIDs (Rule 21 native parity).
+- Transcript fetch — resolved via `tool_discovery.meeting_notes_tool` (the meetings job only, cr1#1877 slice 3a); never hardcoded per-installation UUIDs (Rule 21 native parity).
 - Mail thread fetch — resolved via `discover_mail_thread_fetch_tool(tools, declared=connector_config.declared_backend("email"))`. Native Gmail (`get_thread`) or Outlook (`get_conversation`).
 - Mail search (the Sent pass, v4.6.2) — resolved via `discover_mail_search_tool(tools, declared=connector_config.declared_backend("email"))`; the **in-sent-since-floor** intent compiled per provider by `connector_adapters/mail.py` (Gmail operators, Outlook folder query, Superhuman structured filter — never named here). Absent = the Sent pass doesn't exist; present-but-failing = one honest line, scan continues (skip-not-fail).
 - Slack reads — resolved via `discover_slack_tool()` (read-only: channel history, threads, channel/user search, profiles). Absent = the Slack leg doesn't exist; present-but-failing = one honest line, scan continues (skip-not-fail).

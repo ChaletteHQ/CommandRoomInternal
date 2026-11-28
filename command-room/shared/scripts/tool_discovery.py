@@ -17,7 +17,6 @@ USAGE (from an orchestrator's Phase 2 setup):
         discover_calendar_tool,
         discover_gmail_tool,
         discover_zapier_send_tool,
-        discover_granola_tool,
     )
 
     cal = discover_calendar_tool(available_tool_ids)
@@ -38,7 +37,7 @@ The helpers return a `DiscoveryResult` dataclass with:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Tuple
 
 
 @dataclass
@@ -87,6 +86,11 @@ class DiscoveryResult:
     candidates_considered: int = 0
     platform: Optional[str] = None
     mail_ambiguous: Optional[List[str]] = None
+    # cr1#1877 slice 3a (155p, F1): a meetings read on a seat with no meetings row
+    # names the plain search to use (`query`), and the line to say beside the answer
+    # once the release action has run (`ask_line`); None on every other result
+    query: Optional[str] = None
+    ask_line: Optional[str] = None
 
 
 def _as_tool_descriptors(tools) -> List[ToolDescriptor]:
@@ -246,12 +250,6 @@ _MAIL_PLATFORM_HINTS = {
     "outlook": ("outlook", "microsoft_outlook", "ms_outlook", "office365_mail",
                 "ms_graph_mail", "graph_mail"),
     "superhuman": ("superhuman",),
-}
-
-# Transcript — Granola OR Fireflies (extensible)
-_TRANSCRIPT_PLATFORM_HINTS = {
-    "granola": ("granola",),
-    "fireflies": ("fireflies", "fireflies_ai", "firefliesai"),
 }
 
 # Drive / file storage — Google Drive OR OneDrive OR Microsoft 365 / SharePoint
@@ -721,35 +719,6 @@ def discover_zapier_send_tool(tools: Iterable[ToolDescriptor],
             "`Command Room — Send Threaded Email` (em-dash). If it's there with "
             "a different name, rename it. Otherwise see the setup guide."
         ),
-        candidates_considered=candidates,
-    )
-
-
-# ============================================================================
-# Granola — for past-meetings transcript fetch
-# ============================================================================
-
-
-def discover_granola_tool(tools: Iterable[ToolDescriptor], operation: str) -> DiscoveryResult:
-    """Discover a Granola MCP tool for an operation
-    (`get_meeting_transcript`, `list_meetings`, `get_meetings`, `query`).
-    """
-    tools_list = list(tools)
-    candidates = 0
-    op_norm = operation.lower().replace("_", "")
-
-    for t in tools_list:
-        candidates += 1
-        tid_lower = t.tool_id.lower()
-        name_lower = (t.name or "").lower()
-        if "granola" in tid_lower or "granola" in name_lower:
-            tid_norm = tid_lower.replace("_", "")
-            if op_norm in tid_norm:
-                return DiscoveryResult(tool_id=t.tool_id, candidates_considered=candidates)
-
-    return DiscoveryResult(
-        tool_id=None,
-        reason=f"No Granola MCP tool found for operation {operation!r}.",
         candidates_considered=candidates,
     )
 
@@ -1418,59 +1387,209 @@ def discover_mail_thread_fetch_tool(tools: Iterable[ToolDescriptor], *,
 
 
 # ============================================================================
-# Transcript — Granola OR Fireflies (v2.14.2+)
+# Meeting notes — the meetings job's connector (cr1#1877 slice 3)
 # ============================================================================
 
+#: cr1#1877 slice 3 (151i): what a seat with no meetings connector set up is told. Never a guess by name.
+#: 155p, S-a: until a surface can declare meeting notes (slice 3b), the line informs and sends
+#: the owner nowhere; the 151i ask switches on with 3b. Said BESIDE the plain search's answer.
+MEETINGS_ASK_LINE = "Meeting notes are found by a general search for now. Choosing their connector comes in a later update."
+#: 155p, F1: the plain search a seat with no meetings row keeps (the capture's own words).
+MEETINGS_PLAIN_QUERY = "meeting notes"
+#: 158cd (S2, a MUST): a meetings row the owner marked personal is refused here, in code, not only by the
+#: chat wall's prose step: no tool, no plain search, no fallback.
+MEETINGS_PERSONAL_LINE = "Meeting notes come from a connector you marked personal, so they are not read here."
+#: 158cd (N1): what a refused meetings job says when its refusal carries no line of its own.
+MEETINGS_REFUSED_LINE = "Meeting notes are not read here: their connector is turned off for this."
 
-def discover_transcript_tool(
-    tools: Iterable[ToolDescriptor],
-    operation: str = "get_meeting_transcript",
-) -> DiscoveryResult:
-    """Discover a transcript-fetching tool across Granola OR Fireflies.
 
-    `operation` hint: `get_meeting_transcript` / `list_meetings` / `get_meetings`
-    / `query`. Returns the first matching tool ID + platform name. If neither
-    is connected, returns None + plain-English direction.
-    """
-    tools_list = list(tools)
-    candidates = 0
-    soft_match: Optional[ToolDescriptor] = None
-    soft_platform: Optional[str] = None
-    op_norm = operation.lower().replace("_", "")
+def meetings_row_personal(row) -> bool:
+    """True when a declared meetings row is the owner's personal connector (its `role`,
+    as `connector_config._settings_from_row` reads it). 158cd S2."""
+    return isinstance(row, dict) and str(row.get("role") or "").strip().lower() == "personal"
+#: What the undeclared answer's `reason` says (for the reader, never shown to the owner as an ask).
+UNDECLARED_MEETINGS_REASON = ("No meeting-notes connector is set up: use the meetings tool the host's "
+                              "plain `meeting notes` tool search loads.")
+#: The operations a meetings consumer asks for, and the older spellings they still arrive as.
+MEETINGS_OPERATIONS = ("list", "search", "get_notes", "get_transcript")
+_MEETINGS_OP_SPELLINGS = {"list_meetings": "list", "get_meetings": "get_notes", "get_meeting": "get_notes",
+                          "get_meeting_transcript": "get_transcript", "query": "search",
+                          "search_meetings": "search"}
+#: The provider-blind floor, read after the declared provider's own spellings: EXACT
+#: operation names only, matched whole (155h, M2), never a bare `transcript`, `list` or
+#: `get_meeting` read as a substring (which reached `create_meeting_note_from_transcript`).
+_MEETINGS_OP_FLOOR = {"list": ("list_meetings", "get_meetings"), "search": ("search_meetings", "search"),
+                      "get_notes": ("get_meeting", "get_meetings", "get_notes"),
+                      "get_transcript": ("get_meeting_transcript", "get_transcript")}
+#: 155h, M2: a meetings read never resolves to a tool whose operation starts with a write verb
+#: (the manifest rows say `write: false`; the resolver enforces it).
+_MEETINGS_WRITE_VERBS = ("create_", "update_", "add_", "remove_", "delete_", "share_", "send_", "set_",
+                         "write_", "post_", "edit_", "move_", "rename_", "upload_", "generate_", "give_", "sign_")
 
-    for t in tools_list:
-        candidates += 1
-        platform = _match_platform(t.tool_id, _TRANSCRIPT_PLATFORM_HINTS)
-        if not platform:
-            continue
-        # DISC1 site 3 of 8 — operation segment only.
-        tid_norm = _norm_op_segment(t.tool_id)
-        if op_norm in tid_norm:
-            return DiscoveryResult(
-                tool_id=t.tool_id,
-                candidates_considered=candidates,
-                platform=platform,
-            )
-        if soft_match is None:
-            soft_match = t
-            soft_platform = platform
 
-    if soft_match is not None:
-        return DiscoveryResult(
-            tool_id=soft_match.tool_id,
-            reason=f"matched transcript tool but operation hint {operation!r} not in tool ID",
-            candidates_considered=candidates,
-            platform=soft_platform,
-        )
+def _meetings_write_op(op: str) -> bool:
+    """True when a tool's operation segment starts with a write verb."""
+    return str(op or "").strip().lower().startswith(_MEETINGS_WRITE_VERBS)
 
-    return DiscoveryResult(
-        tool_id=None,
-        reason=(
-            "No transcript MCP tool found. Connect Granola or Fireflies in the "
-            "Claude app's Settings → Connectors."
-        ),
-        candidates_considered=candidates,
-    )
+
+def meeting_providers() -> Tuple[str, ...]:
+    """The manifest's meetings providers (cr1#1877 slice 3), sorted: the one
+    register of meeting-notes products (prep's citation words read it). Empty
+    when the manifest cannot be read."""
+    try:
+        from connector_adapters import capabilities as cap
+        rows = cap.providers()
+    except Exception:  # noqa: BLE001 - no manifest, no products
+        return ()
+    return tuple(sorted(n for n, r in rows.items() if isinstance(r, dict) and r.get("category") == "meetings"))
+
+
+#: The words prep credits a meeting-notes source by when the manifest cannot be read (N4).
+_MEETING_WORDS_FLOOR = ("granola", "fireflies")
+
+
+def meeting_provider_words() -> Tuple[str, ...]:
+    """The words a prep line names a meeting-notes source by (cr1#1877 slice
+    3a, N4): each meetings provider's LABEL in lower case ("claude meetings",
+    never the key `claude_meetings`, which no prose carries), with a floor so
+    an unreadable manifest still credits Granola and Fireflies."""
+    words = set(_MEETING_WORDS_FLOOR)
+    try:
+        from connector_adapters import capabilities as cap
+        for name, row in cap.providers().items():
+            if isinstance(row, dict) and row.get("category") == "meetings":
+                words.add(str(row.get("label") or name).strip().lower())
+    except Exception:  # noqa: BLE001 - the floor alone
+        pass
+    return tuple(sorted(w for w in words if w))
+
+
+def meetings_op(operation: str) -> str:
+    """One of MEETINGS_OPERATIONS for `operation`, an older spelling mapped."""
+    op = str(operation or "").strip().lower()
+    return _MEETINGS_OP_SPELLINGS.get(op, op)
+
+
+def _meetings_provider(provider: Optional[str], tools=None, server_ids=None) -> Optional[str]:
+    """The manifest meetings provider a declared row names (155h, M2): its
+    `provider` looked up case-insensitively (`cap.provider_row`); when that
+    is still not a meetings row, the declared server's OWN tools are
+    fingerprinted among the meetings rows. None when neither names one."""
+    try:
+        from connector_adapters import capabilities as cap
+        row = cap.provider_row(str(provider or "")) or {}
+        cats = set(row.get("categories") or []) | ({row.get("category")} if row.get("category") else set())
+        if "meetings" in cats:
+            return str(provider).lower()
+    except Exception:  # noqa: BLE001
+        pass
+    sids = {str(x) for x in (server_ids or []) if x}
+    if tools is None or not sids:
+        return None
+    mine = [t for t in _as_tool_descriptors(tools) if _server_id_of(t.tool_id) in sids]
+    found = _fingerprint_platforms(mine, "meetings")
+    return next(iter(found.values()), None) if found else None
+
+
+def _meetings_op_candidates(provider: Optional[str], op: str, tools=None, server_ids=None) -> List[str]:
+    """The declared provider's own spellings first (its manifest row's
+    `meetings_ops`, the provider found by `_meetings_provider`), then the
+    provider-blind floor of exact names. No write-verb name is ever listed."""
+    out: List[str] = []
+    try:
+        from connector_adapters import capabilities as cap
+        name = _meetings_provider(provider, tools, server_ids)
+        row = (cap.provider_row(name) or {}) if name else {}
+        out += [str(x) for x in ((row.get("meetings_ops") or {}).get(op) or [])]
+    except Exception:  # noqa: BLE001 - the floor alone
+        pass
+    for x in _MEETINGS_OP_FLOOR.get(op, ()):
+        if x not in out:
+            out.append(x)
+    return [x for x in out if not _meetings_write_op(x)]
+
+
+def discover_meeting_notes_tool(tools: Iterable[ToolDescriptor], operation: str, job) -> DiscoveryResult:
+    """The meetings job's tool for `operation` (cr1#1877 slice 3; spec §5).
+
+    `job` is `connector_config.connector_job("meetings", ws, purpose="read")`'s
+    answer, and the ONLY thing this resolver routes on:
+
+      * set (`{"row": ..., "job": ...}`): the tool on the declared server (its
+        `server_id` and every recorded alias, `row["server_ids"]`) whose
+        operation is the provider's own spelling of `operation`, else the
+        provider-blind floor (`discover_for_category`'s match, the one the
+        mail seams use). A tool on any other server is never picked.
+      * a Refusal: its own line, no tool, and no fallback.
+      * None (nothing set): no tool, and `query` ("meeting notes", the plain
+        search the host's own tool search runs, 155p F1); `meeting_notes_tool`
+        adds `ask_line` (`MEETINGS_ASK_LINE`) once the release action ran. No
+        connector is ever picked by its name.
+
+    The answer of a meetings connector can be one text block of XML-like
+    markup; nothing here reads an answer (the page records only its shape,
+    and the server's one reader is `meeting_discovery.normalize_meeting`)."""
+    tools_list = _as_tool_descriptors(tools)
+    if job is not None and _is_refused(job):
+        return _refused_result(job, len(tools_list))
+    row = job.get("row") if isinstance(job, dict) else None
+    # 158cd S2: a personal meetings row is never read here, whatever its job block says
+    if meetings_row_personal(row):
+        return DiscoveryResult(tool_id=None, reason=MEETINGS_PERSONAL_LINE, candidates_considered=len(tools_list))
+    if not (isinstance(row, dict) and row.get("server_id")):
+        # 155p, F1: nothing set up is the plain search, as the capture plan and the miss leg
+        # answer it: no tool picked here (never one found by its name), and `query` for the
+        # host's own tool search; `meeting_notes_tool` adds `ask_line` once the action ran
+        return DiscoveryResult(tool_id=None, reason=UNDECLARED_MEETINGS_REASON,
+                               candidates_considered=len(tools_list), query=MEETINGS_PLAIN_QUERY)
+    op = meetings_op(operation)
+    sids = [str(x) for x in (row.get("server_ids") or [row["server_id"]]) if x]
+    if row["server_id"] not in sids:
+        sids.insert(0, str(row["server_id"]))
+    # 155h, M2: the operation is matched WHOLE against each candidate (a tool on the declared
+    # servers only, in the candidates' order), and a write-verb tool is never an answer. An
+    # older registry prefixes the provider's own name to each tool (`granola_get_meeting_transcript`):
+    # that one known prefix is taken off before the compare, and the write check runs after it.
+    prov = _meetings_provider(row.get("provider"), tools_list, sids)
+    prefixes = tuple(sorted({f"{x}_" for x in (prov, str(row.get("provider") or "").strip().lower()) if x}))
+    for cand in _meetings_op_candidates(row.get("provider"), op, tools_list, sids):
+        want = _norm_op(cand)
+        for t in tools_list:
+            if _server_id_of(t.tool_id) not in sids:
+                continue
+            seg = _op_segment_of(t.tool_id).lower()
+            for pre in prefixes:
+                if seg.startswith(pre) and len(seg) > len(pre):
+                    seg = seg[len(pre):]
+                    break
+            if _meetings_write_op(seg):
+                continue
+            if _norm_op(seg) == want:
+                return DiscoveryResult(tool_id=t.tool_id, candidates_considered=len(tools_list),
+                                       platform=row.get("provider"))
+    seen = any(_server_id_of(t.tool_id) in sids for t in tools_list)
+    why = (f"The meetings connector you set up has no {op.replace('_', ' ')} tool this session can use."
+           if seen else "The meetings connector you set up is not connected in this session.")
+    return DiscoveryResult(tool_id=None, reason=why, candidates_considered=len(tools_list))
+
+
+def meeting_notes_tool(workspace_root, tools: Iterable[ToolDescriptor], operation: str) -> DiscoveryResult:
+    """`discover_meeting_notes_tool` with the job read from the record: the
+    call every meetings consumer makes (meeting-capture, meeting-notes,
+    transcript-search, scan-for-commitments, follow-up-ritual, call-prep and
+    "Missed something?")."""
+    import connector_config
+    res = discover_meeting_notes_tool(tools, operation,
+                                      connector_config.connector_job("meetings", workspace_root, purpose="read"))
+    # 155p, F1: the undeclared answer carries the line beside the plain search once the
+    # release action has run (`connector_config.meetings_draft_ran`), never instead of it
+    if res.query:
+        try:
+            if connector_config.meetings_draft_ran(workspace_root):
+                res.ask_line = MEETINGS_ASK_LINE
+        except Exception:  # noqa: BLE001 - no mark read, no line
+            pass
+    return res
 
 
 # ============================================================================
@@ -2139,14 +2258,23 @@ __all__ = [
     "discover_calendar_tool",
     "discover_gmail_tool",
     "discover_zapier_send_tool",
-    "discover_granola_tool",
     # v2.14.2+ cross-stack abstractions
     "discover_mail_send_tool",
     "discover_mail_reply_tool",
     "discover_mail_draft_tool",
     "discover_mail_search_tool",
     "discover_mail_thread_fetch_tool",
-    "discover_transcript_tool",
+    # cr1#1877 slice 3 — the meetings job's resolver (the name-matching transcript helpers retired)
+    "discover_meeting_notes_tool",
+    "meeting_notes_tool",
+    "meeting_providers",
+    "meeting_provider_words",
+    "meetings_row_personal",
+    "MEETINGS_PERSONAL_LINE",
+    "MEETINGS_REFUSED_LINE",
+    "meetings_op",
+    "MEETINGS_ASK_LINE",
+    "MEETINGS_OPERATIONS",
     "discover_drive_tool",
     # v5.11.1 BUG-8538 — workspace-host preference for multi-drive workspaces
     "infer_workspace_drive_platform",
@@ -2166,13 +2294,11 @@ if __name__ == "__main__":
         ToolDescriptor("mcp__abc123__google_calendar_create_event", "Create Event", "Native Calendar create"),
         ToolDescriptor("mcp__zapier__send_threaded_email_via_gmail", "Send Threaded Email via Gmail", "Reply to Email - Command Room"),
         ToolDescriptor("mcp__abc456__gmail_send_message", "Gmail Send Message", "Native Gmail send"),
-        ToolDescriptor("mcp__abc789__granola_get_meeting_transcript", "Granola get meeting", ""),
-    ]
+        ]
 
     print("Calendar (find_events):", discover_calendar_tool(fake_tools, "find_events"))
     print("Gmail (send_message):", discover_gmail_tool(fake_tools, "send_message"))
     print("Zapier send (permissive):", discover_zapier_send_tool(fake_tools))
-    print("Granola (get_meeting_transcript):", discover_granola_tool(fake_tools, "get_meeting_transcript"))
 
     # Negative cases
     only_zap = [

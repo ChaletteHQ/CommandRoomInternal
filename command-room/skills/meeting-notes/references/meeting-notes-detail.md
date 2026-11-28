@@ -107,7 +107,7 @@ When applying the business lens in Step 7, ask the user these detailed questions
 
 ---
 
-### 8. Granola transcript incomplete or auto-pull fails silently
+### 8. Meeting-notes transcript incomplete or auto-pull fails silently
 
 **Risk:** You process partial notes, miss critical details, make bad decisions. Later, you discover you misunderstood a key point.
 

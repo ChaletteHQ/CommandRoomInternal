@@ -206,6 +206,55 @@
         "export_formats": ["markdown", "text", "html", "docx", "pdf"]
       },
       "notes": "DOCS1 (2026-09-24). The server id is a UUID on some accounts and a display name on others, so identity is the fingerprint: `batch` and `guide` are the two operations no other connector spells (`discover_docs_tool` requires both; the fingerprint is the identity pair plus `export`, never a bare `read`/`update` that any server may spell). `docs` is deliberately NOT in the manifest's `categories` list: a category is something a workspace DECLARES and the update bridge's re-pin migration declares on sight, and a declared docs backend would contradict the document-routing rule and be consumed by nothing. Command Room never CREATES a doc through this seam; the one consumer is `deliverables.export_claude_doc`, landing a doc the composer made anyway, read through the discovered `export`, into the workspace folder."
+    },
+    "granola": {
+      "category": "meetings",
+      "label": "Granola",
+      "fingerprint": ["search_meetings", "search_transcripts", "list_meeting_folders", "create_meeting_note_from_transcript"],
+      "whoami": false,
+      "verified": true,
+      "args_verified": false,
+      "meetings_ops": {
+        "list": ["search_meetings"],
+        "search": ["search_meetings", "search_transcripts", "query_granola_meetings"],
+        "get_notes": ["get_meetings"],
+        "get_transcript": ["get_meeting_transcript"]
+      },
+      "capabilities": {"meetings_read": true, "write": false},
+      "notes": "cr1#1877 slice 3: discovery only. The meetings job is picked by the owner (the record), never by this row; the row lets `provider_of(tools, \"meetings\")` name the provider and lets the resolver map an operation to this connector's own tool. Tool names checked against the live connector on 2026-11-27; argument names are read from describeTool at test time (`args_verified` false). Its answers can be one text block of XML-like markup: the page records only {t: \"str\"} and never parses it; any reading of the structure is the server-screened read (#1766). `meetings` is deliberately NOT in the manifest's top `categories` list, so the re-pin migration never declares a meetings connector on sight; a seat's meetings row comes from its owner or from `connector_jobs_meetings_v1` (decision 152m)."
+    },
+    "claude_meetings": {
+      "category": "meetings",
+      "label": "Claude Meetings",
+      "fingerprint": ["list_meetings", "get_meeting", "get_meeting_action_items", "follow_meeting_transcript"],
+      "fingerprint_requires": ["get_meeting_action_items", "follow_meeting_transcript"],
+      "whoami": false,
+      "verified": true,
+      "args_verified": false,
+      "meetings_ops": {
+        "list": ["list_meetings"],
+        "search": ["list_meetings"],
+        "get_notes": ["get_meeting"],
+        "get_transcript": ["get_meeting_transcript"]
+      },
+      "capabilities": {"meetings_read": true, "write": false},
+      "notes": "cr1#1877 slice 3 (decision 152m, item 4): this account's own meetings connector, a provider the meetings job can pick. Discovery only, as the granola row. Tool names checked against the live connector on 2026-11-27 (list_meetings, get_meeting, get_meeting_transcript); `follow_meeting_transcript` is in the fingerprint only, never a route (it follows a meeting in progress)."
+    },
+    "fireflies": {
+      "category": "meetings",
+      "label": "Fireflies",
+      "fingerprint": ["fireflies_get_transcripts", "fireflies_get_transcript", "fireflies_search"],
+      "whoami": false,
+      "verified": false,
+      "args_verified": false,
+      "meetings_ops": {
+        "list": ["fireflies_get_transcripts"],
+        "search": ["fireflies_search"],
+        "get_notes": ["fireflies_get_transcript"],
+        "get_transcript": ["fireflies_get_transcript"]
+      },
+      "capabilities": {"meetings_read": true, "write": false},
+      "notes": "cr1#1877 slice 3: discovery only. UNVERIFIED (`verified` false): the tool names are as described, not yet seen on a seat; a seat's own panel test (slice 1's panel) records the real names. Until then the resolver still routes only on the record's server id, never on these names alone."
     }
   },
   "baseline": {

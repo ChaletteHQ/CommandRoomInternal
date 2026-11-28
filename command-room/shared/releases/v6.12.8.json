@@ -1,0 +1,5 @@
+{
+  "version": "6.12.8",
+  "headline": "An Update with many presses saves them in chunks of ten, each once. A typed day keeps the day it was typed. Settings and connector writes land where the Hub reads them and refuse a record they cannot read. After updating, say \"update my hub\" once and reload the Hub tab.",
+  "items": []
+}

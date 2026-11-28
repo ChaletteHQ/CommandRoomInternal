@@ -108,8 +108,12 @@ def republish_call(url: str, page_path: str) -> Dict[str, Any]:
 def _write_setting(workspace_root, mutate, *, holder: str) -> Dict[str, Any]:
     import connector_config
 
-    ent = connector_config._load_full(workspace_root)
-    ws = connector_config._workspace_container(ent)
+    # cr1#1903: a record that cannot be read is refused, never written over,
+    # and the block is the one whose settings the reader (`_block`) shows.
+    ent = connector_config._readable_book(workspace_root)
+    if ent is None:
+        raise connector_config.NoWorkspaceToWriteInto()
+    ws = connector_config.key_home(ent, SETTING_KEY)
     block = ws.get(SETTING_KEY)
     if not isinstance(block, dict):
         block = {}

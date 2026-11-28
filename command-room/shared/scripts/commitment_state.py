@@ -74,6 +74,7 @@ except ImportError:  # pragma: no cover — direct-path fallback
 import datetime
 import re
 import sys
+import unicodedata
 from typing import Any, Iterable, Optional
 
 # Reuse the canonical shape-aware readers + the calendar matcher so there is ONE
@@ -5039,6 +5040,10 @@ NOTE_SAME_LINE = "{title} already has that note; nothing was written."
 NOTE_EMPTY_LINE = "The note was empty; nothing was written."
 NOTE_CLOSED_LINE = "{title} is closed, so the note was not added; nothing was written."
 NOTE_UNKNOWN_LINE = "That commitment is not on your book; nothing was written."
+#: S3r-9a (decisions 158ak, 158bx): the screen's two lines live with the screen
+#: (`note_screen`); named here too, so this writer's answer and its callers
+#: read one constant. Neither names anyone or repeats the note.
+from note_screen import NOTE_HELD_LINE, NOTE_HELD_UNREAD_LINE  # noqa: E402
 
 #: The rows that are the book's own bookkeeping about a gesture, never a hand
 #: on an item: an undo's marker, a note's take back, an Apply receipt.
@@ -5046,8 +5051,14 @@ _NOT_A_HAND = frozenset({"brain_change_undone", NOTE_RETRACT_TYPE, "apply_choice
 
 
 def _note_text(note) -> str:
-    """The typed words, control characters out, spaces tidied, capped."""
-    text = "".join(ch if ch.isprintable() else " " for ch in str(note or ""))
+    """The typed words, control characters out, spaces tidied, capped.
+
+    S3r-9a fix (decision 158av, S1): a format character (Unicode `Cf`: a soft
+    hyphen, a zero-width space, a word joiner) prints nothing, so it is dropped,
+    never turned into a space: a space would split a hidden name past the
+    screen, which folds those characters away for exactly that reason."""
+    text = "".join("" if unicodedata.category(ch) == "Cf" else (ch if ch.isprintable() else " ")
+                   for ch in str(note or ""))
     return " ".join(text.split())[:NOTE_CAP].strip()
 
 
@@ -5145,9 +5156,20 @@ def add_commitment_note(
     noted_by: str,
     source_skill: str,
     source_ref: Optional[str] = None,
+    screen_hidden: bool = False,
 ) -> dict:
     """WRITE. cr1#1463: record ONE note on an OPEN commitment, as the owner's
     own word ("add context to <commitment>: <note>").
+
+    S3r-9a (decisions 158ak, 158bx, 158cg): `screen_hidden=True` screens the
+    words first, before the lock, through `note_screen`: the raw words in
+    every reading of their invisible marks, and the words as they would be
+    stored, cut at NOTE_CAP. A note that names someone hidden (prose mode,
+    `followup_draft.hidden_reason`) answers `held`; one that cannot be
+    screened (who is hidden cannot be read, or too many runs of marks)
+    answers `held_unread`, with the screen's own line.
+    Neither writes, takes the lock or repeats any word of the note. Off by
+    default, so every other caller is unchanged.
 
     Answers `{status, line, commitment_id, ...}`:
       `noted`         one `note` row written; carries `seq` and `batch_ref`,
@@ -5155,7 +5177,10 @@ def add_commitment_note(
       `already_noted` this note already stands on the item; nothing written;
       `needs_input`   the note was empty; nothing written;
       `not_open`      the item is closed; nothing written;
-      `not_found`     no commitment answers to the id; nothing written.
+      `not_found`     no commitment answers to the id; nothing written;
+      `held`          (screen on) the note names someone hidden; nothing written;
+      `held_unread`   (screen on) who is hidden cannot be read, or the note has more
+                      runs of hidden characters than can be checked; nothing written.
 
     The verdict and the append happen inside the writer lock, so a close that
     lands between the read and the write cannot be missed. The text is stored
@@ -5170,6 +5195,21 @@ def add_commitment_note(
     if not text:
         return {"status": "needs_input", "line": NOTE_EMPTY_LINE,
                 "commitment_id": str(commitment_id or "")}
+    if screen_hidden:
+        # Before the lock (a screen never holds the event writers) and before
+        # the index read (a held note says nothing about the item). Fails
+        # closed: an unreadable list, or a screen that raises, files nothing.
+        # The RAW words, two readings (158bx M1): a format mark dropped can
+        # join two words, one read as a space can split a name.
+        import note_screen as _ns
+
+        held = _ns.screen_note_words(workspace_root, note, stored=text)
+        if held is not None:
+            # This answer goes to its callers (the Hub maps it to a refusal; the
+            # chat says its line) and never to apply_audit, which reads `held`
+            # as mute_ledger's success word (158cg N1).
+            status = "held" if held["status"] == _ns.STATUS_HELD else "held_unread"
+            return {"status": status, "line": held["line"], "commitment_id": str(commitment_id or "")}
     events_path = _Path(workspace_root) / "_hq" / "data" / "events.jsonl"
     with events_writer_lock(events_path, holder=f"commitment_note:{source_skill}"):
         index = _scan_commitment_index(events_path)

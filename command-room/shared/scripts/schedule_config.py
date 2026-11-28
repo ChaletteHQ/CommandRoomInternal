@@ -3939,14 +3939,16 @@ def name_acting_account(workspace_root, *, declared_by: str, now_iso=None,
     if not path.is_file():
         out["error"] = "no_entities"
         return out
-    ent = cc._load_full(workspace_root)
-    if not ent:
+    ent = cc._readable_book(workspace_root)  # cr1#1903: the readers' own parse
+    if ent is None:
         out["error"] = "entities_unreadable"
         return out
     if now_iso is None:
         from datetime import datetime as _datetime, timezone as _timezone
         now_iso = _datetime.now(_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    ws = cc._workspace_container(ent)
+    # cr1#1903: the list the reader (`acting_account_marks`) sees, so a mark
+    # named on a split book joins the earlier ones instead of hiding them.
+    ws = cc.key_home(ent, cc.ACTING_ACCOUNTS_KEY)
     rows = [r for r in (ws.get(cc.ACTING_ACCOUNTS_KEY) or []) if isinstance(r, dict)]
     rows.append({"account_mark": mark, "named_at": now_iso, "named_by": who})
     ws[cc.ACTING_ACCOUNTS_KEY] = rows
@@ -4363,15 +4365,17 @@ def _declare_scheduled_writer(workspace_root, writer_id=None, *,
         # Never mint an entities.json that holds nothing but this key.
         out["error"] = "no_entities"
         return out
-    ent = cc._load_full(workspace_root)
-    if not ent:
+    ent = cc._readable_book(workspace_root)  # cr1#1903: the readers' own parse
+    if ent is None:
         out["error"] = "entities_unreadable"
         return out
     if now_iso is None:
         from datetime import datetime as _datetime, timezone as _timezone
         now_iso = (_datetime.now(_timezone.utc)
                    .strftime("%Y-%m-%dT%H:%M:%SZ"))
-    ws = cc._workspace_container(ent)
+    # cr1#1903: the row the reader (`scheduled_writer`) sees is replaced in
+    # place, so a top-level one is not left behind as a stale copy.
+    ws = cc.key_home(ent, SCHEDULED_WRITER_KEY)
     row = {"writer_id": writer, "declared_at": now_iso, "declared_by": who}
     if device:
         row["device"] = device

@@ -668,8 +668,10 @@ def set_sender_scope_override(workspace_root, account_address: str, sender: str,
     email_exclusion_rules migration (structured replacement for the prose
     rules). Additive: merges dials into an existing override. Returns the
     sender's override dict."""
-    ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ent = _readable_book(workspace_root)
+    if ent is None:
+        raise NoWorkspaceToWriteInto()
+    ws = key_home(ent, "accounts")  # cr1#1898: where the reader sees accounts
     acc = ws.get("accounts")
     if not isinstance(acc, list):
         acc = []
@@ -743,6 +745,151 @@ def _workspace_container(ent: Dict[str, Any]) -> Dict[str, Any]:
         ws = {}
         container["workspace"] = ws
     return ws
+
+
+def key_home(ent: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """The workspace block a write of `workspace.<key>` must land in (cr1#1898).
+
+    `workspace_block` merges the top-level `workspace` and `entities.workspace`
+    shallowly, the inner one winning. A "split" book holds both, with `key`
+    only at the top level; `_workspace_container` always answers the inner
+    block, so the first write there creates an inner `key` that hides the
+    top-level one from every merged reader. The write goes where the reader
+    looks instead: the inner block when it holds `key`, else the top-level
+    block when it does. A book that holds `key` nowhere gets it in an
+    existing block, the inner one first, and only a book with no block at
+    all has one created, by `_workspace_container` as before. An inner key
+    counts as held whatever its value (155w S1): an inner `null` still
+    shadows the top-level block for the reader, so the write replaces it
+    there rather than landing where nobody reads. Shared with the writers
+    outside this module (cr1#1903)."""
+    held = held_home(ent, key)
+    if held is not None:
+        return held
+    inner = ent.get("entities") if isinstance(ent.get("entities"), dict) else None
+    if inner is not None and not isinstance(inner.get("workspace"), dict) \
+            and isinstance(ent.get("workspace"), dict):
+        return ent["workspace"]
+    return _workspace_container(ent)
+
+
+def held_home(ent: Dict[str, Any], key: str) -> Optional[Dict[str, Any]]:
+    """The workspace block whose `workspace.<key>` the merged reader answers
+    (the inner block first), or None when neither block holds it. An inner
+    key counts whatever its value, as `workspace_block`'s merge lets it win
+    (155w S1); a top-level one only as a dict or a list. Creates nothing
+    (cr1#1898)."""
+    inner = ent.get("entities") if isinstance(ent.get("entities"), dict) else None
+    in_ws = inner.get("workspace") if isinstance(inner, dict) else None
+    top_ws = ent.get("workspace") if inner is not None else None
+    if inner is None:
+        in_ws, top_ws = ent.get("workspace"), None
+    if isinstance(in_ws, dict) and key in in_ws:
+        return in_ws
+    if isinstance(top_ws, dict) and isinstance(top_ws.get(key), (dict, list)):
+        return top_ws
+    return None
+
+
+#: cr1#1903: the workspace keys whose readers let the TOP-level block win
+#: (`tz.py`, `clock_policy`, `workspace_access`: the opposite of
+#: `workspace_block`). A write of one goes to the top block when one exists.
+#: No shipped caller writes `user_timezone` through `set_workspace_settings`
+#: today ("set my timezone" is workspace-manager prose, which also sets
+#: `schedule_timezone`; that key is not top-wins, so through `setting_home` the
+#: two could land in different blocks of a split book).
+TOP_WINS_KEYS = frozenset({"user_timezone"})
+
+
+def _two_blocks(ent: Dict[str, Any]):
+    """(inner workspace block, top-level workspace block), each a dict or
+    None. A flat book has only the first."""
+    inner = ent.get("entities") if isinstance(ent.get("entities"), dict) else None
+    if inner is None:
+        ws = ent.get("workspace")
+        return (ws if isinstance(ws, dict) else None), None
+    in_ws, top_ws = inner.get("workspace"), ent.get("workspace")
+    return (in_ws if isinstance(in_ws, dict) else None,
+            top_ws if isinstance(top_ws, dict) else None)
+
+
+def setting_home(ent: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """The workspace block a write of a plain setting `workspace.<key>` must
+    land in (cr1#1903): beside the value it replaces. Like `key_home`, but a
+    key held at the top level counts whatever its type (a time, a number, a
+    flag), so a split book's top-level value is replaced in place rather than
+    shadowed by a new inner one. A `TOP_WINS_KEYS` key is written to the
+    top-level block whenever a nested book has one, because that is the block
+    its readers let win. A key held nowhere falls to `key_home`."""
+    in_ws, top_ws = _two_blocks(ent)
+    if key in TOP_WINS_KEYS:
+        return top_ws if top_ws is not None else _workspace_container(ent)
+    if in_ws is not None and key in in_ws:
+        return in_ws
+    if top_ws is not None and key in top_ws:
+        return top_ws
+    return key_home(ent, key)
+
+
+def setting_seen(ent: Dict[str, Any], key: str) -> Any:
+    """The value of `workspace.<key>` as its reader sees it (cr1#1903): the
+    inner block's first, or the top-level one's first for a `TOP_WINS_KEYS`
+    key. None when neither block holds it. This is the "old" a setter
+    reports."""
+    in_ws, top_ws = _two_blocks(ent)
+    order = (top_ws, in_ws) if key in TOP_WINS_KEYS else (in_ws, top_ws)
+    for block in order:
+        if block is not None and key in block:
+            return block[key]
+    return None
+
+
+def _connectors_home(ent: Dict[str, Any]) -> Dict[str, Any]:
+    """The block whose `connectors` the merged reader sees (cr1#1898; the same
+    name and behaviour as cr1#1877 slice 3a's helper; the second to land drops
+    one definition)."""
+    return key_home(ent, "connectors")
+
+
+#: cr1#1898: the plain sentence a door says when a writer finds no book to
+#: write into. Names no file and no path.
+NO_WORKSPACE_LINE = ("Nothing was saved: this folder's Command Room record is missing "
+                     "or could not be read.")
+
+
+class NoWorkspaceToWriteInto(ValueError):
+    """cr1#1898: the record is missing, unreadable, not a dict or empty, so a
+    writer refuses rather than mint a fresh book over it. Carries
+    `cr_refusal_reason` and `line`, so the access layer's `run_writer` answers
+    `ok:false` with the plain sentence instead of a traceback."""
+
+    cr_refusal_reason = "no_workspace_to_write_into"
+    line = NO_WORKSPACE_LINE
+
+    def __init__(self) -> None:
+        super().__init__("no workspace to write into")
+
+
+def _readable_book(workspace_root) -> Optional[Dict[str, Any]]:
+    """The parsed record, or None when it is missing, unreadable (a UTF-8
+    byte-order mark included: the readers cannot parse it either), not a
+    dict, or empty (cr1#1898). A parsed book with no workspace block is a
+    book (155w M1): a fresh onboarding copies the seed, which has none, and
+    its first declaration creates one as before."""
+    # 155w N3: the readers' own parse, which waits out a half-written file
+    # (a sync client mid-replace) before it gives up, so a write racing one
+    # is not refused for a moment's torn read.
+    from entities_io import read_entities_json
+    p = _entities_path(workspace_root)
+    try:
+        if not p.is_file():
+            return None
+        ent = read_entities_json(p)
+    except Exception:  # noqa: BLE001 - unreadable is no book
+        return None
+    if not isinstance(ent, dict) or not ent:
+        return None
+    return ent
 
 
 def _write_entities(workspace_root, ent: Dict[str, Any], holder: str) -> None:
@@ -843,13 +990,22 @@ def set_declared_backend(workspace_root, category: str, server_id: str,
     address came back from the connector itself) is stamped on the moved
     bindings when given. An unknown `binding_verified` value is refused rather
     than written: a routing field nobody can read is worse than an absent
-    one."""
+    one.
+
+    cr1#1898: the row lands in the block whose `connectors` the merged reader
+    sees (`_connectors_home`), so a split book keeps every connector it had.
+    A record that is missing, unreadable, not a dict or empty is refused
+    with `NoWorkspaceToWriteInto` and its bytes are left as they were:
+    nothing is minted over it. A parsed book with no workspace block gets
+    one, as before (155w M1)."""
     if binding_verified is not None and binding_verified not in BINDING_VERIFIED_VALUES:
         raise ValueError(
             f"binding_verified must be one of {BINDING_VERIFIED_VALUES}, "
             f"got {binding_verified!r}")
-    ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ent = _readable_book(workspace_root)
+    if ent is None:
+        raise NoWorkspaceToWriteInto()
+    ws = _connectors_home(ent)
     conn = ws.get("connectors")
     if not isinstance(conn, dict):
         conn = {}
@@ -886,8 +1042,11 @@ def set_declared_backend(workspace_root, category: str, server_id: str,
                     reset_job = job
                 row[JOB_KEY] = job
         conn[category] = row
-        if not is_uuid_shaped_server_id(server_id):
-            retire_uuid_bindings(ws, server_id, provider,
+        # cr1#1898: the bindings moved are the ones the reader sees, which
+        # may sit in the other block from the connectors.
+        acc_ws = held_home(ent, "accounts")
+        if acc_ws is not None and not is_uuid_shaped_server_id(server_id):
+            retire_uuid_bindings(acc_ws, server_id, provider,
                                  prior_server_id=prior_sid,
                                  binding_verified=binding_verified)
     _write_entities(workspace_root, ent, holder)
@@ -1018,7 +1177,7 @@ def set_connector_settings(workspace_root, category: str, *,
             raise ValueError(f"role must be one of {CONNECTOR_ROLES} (or none), "
                              f"got {role!r}")
     ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ws = _connectors_home(ent)  # cr1#1898: where the reader sees connectors
     conn = ws.get("connectors")
     row = conn.get(cat) if isinstance(conn, dict) else None
     if not cat or cat == _ZAPIER_PIN_KEY or not (isinstance(row, dict) and row.get("server_id")):
@@ -1082,8 +1241,10 @@ def set_account_classification(workspace_root, address: str, *, role: Optional[s
     emitted by the CALLING skill through event_gate.append_event — this setter
     owns only the entities.json block (single-writer discipline; the skill owns
     its own event stream + any tombstone emission on a business→personal flip)."""
-    ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ent = _readable_book(workspace_root)
+    if ent is None:
+        raise NoWorkspaceToWriteInto()
+    ws = key_home(ent, "accounts")  # cr1#1898: where the reader sees accounts
     acc = ws.get("accounts")
     if not isinstance(acc, list):
         acc = []
@@ -1540,7 +1701,7 @@ def set_connector_job(workspace_root, category: str, block: Dict[str, Any], *,
     if not _cj.REASON_RE.match(str(reason or "x")):
         raise ValueError("a job event's reason is a short code, never free text")
     ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ws = _connectors_home(ent)  # cr1#1898: where the reader sees connectors
     conn = ws.get("connectors")
     row = conn.get(category) if isinstance(conn, dict) else None
     if not (isinstance(row, dict) and row.get("server_id")):
@@ -1566,7 +1727,7 @@ def draft_from_seat(workspace_root, live_sources: Optional[Dict[str, Any]] = Non
     srcs = srcs if isinstance(srcs, dict) else {}
     page_word = {"email": "mail", "calendar": "calendar", "chat": "chat"}
     ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ws = _connectors_home(ent)  # cr1#1898: where the reader sees connectors
     conn = ws.get("connectors")
     drafted: List[str] = []
     kept: List[str] = []
@@ -1604,9 +1765,10 @@ def set_live_read(workspace_root, live_read: Optional[Dict[str, Any]], *,
     written by `cockpit_helpers.record_live_calendar` directly). `live_read`
     None clears it. The caller has checked it (141v: the owner's yes, an
     address, never a personal account). Answers `recorded`, `cleared` or
-    `unchanged`; raises ValueError when there is no calendar row."""
+    `unchanged`; raises ValueError when there is no calendar row. The row is
+    looked up where the merged reader sees it (cr1#1898, 155w M2)."""
     ent = _load_full(workspace_root)
-    ws = _workspace_container(ent)
+    ws = _connectors_home(ent)  # cr1#1898: where the reader sees connectors
     conn = ws.get("connectors")
     row = conn.get("calendar") if isinstance(conn, dict) else None
     if not isinstance(row, dict):
@@ -1659,4 +1821,158 @@ __all__ = [
     "BINDING_USER_ASSERTED", "BINDING_CONNECTOR_ASSERTED",
     "BINDING_VERIFIED_VALUES",
     "set_sender_scope_override",
+    # cr1#1898: where a write lands on a split book, and the refusal
+    "key_home", "held_home", "NoWorkspaceToWriteInto", "NO_WORKSPACE_LINE",
+    # cr1#1903: a plain setting's block, and the value its reader sees
+    "setting_home", "setting_seen", "TOP_WINS_KEYS",
 ]
+
+
+# ---------------------------------------------------------------------------
+# cr1#1877 slice 3a (decisions 152m, 152n): a meetings row drafted from the
+# seat's own tools, and the line that asks the owner to confirm a draft
+# ---------------------------------------------------------------------------
+
+#: cr1#1877 slice 3a (155h, M3): the release action's durable "ran" mark,
+#: `workspace.connectors._meetings_draft_ran = {at, status}`. Overwritten on
+#: every run, never removed. A seat without it has not had the action yet and
+#: keeps the plain `meeting notes` search; the 151i ask shows only once it ran.
+MEETINGS_DRAFT_MARK = "_meetings_draft_ran"
+
+
+def meetings_servers(tool_ids) -> Dict[str, str]:
+    """`server id -> meetings provider`, fingerprinted ONE SERVER AT A TIME
+    (155h, M1), among the manifest's VERIFIED meetings rows only (155h, S1:
+    an unverified row, such as Fireflies, drafts nothing). A server whose
+    tools match no such row is left out. Read only; {} when the manifest
+    cannot be read."""
+    try:
+        from connector_adapters import capabilities as cap
+        rows = cap.providers()
+    except Exception:  # noqa: BLE001 - no manifest, no provider
+        return {}
+    by_server: Dict[str, List[str]] = {}
+    for tid in tool_ids or []:
+        m = _TOOL_ID_RE.match(str(tid))
+        if m:
+            by_server.setdefault(m.group("server"), []).append(str(tid))
+    out: Dict[str, str] = {}
+    for sid, ids in by_server.items():
+        try:
+            ranked = cap.match_fingerprint(ids)
+        except Exception:  # noqa: BLE001
+            continue
+        for name, _hits in ranked:
+            row = rows.get(name) or {}
+            cats = set(row.get("categories") or []) | ({row.get("category")} if row.get("category") else set())
+            if "meetings" in cats and row.get("verified") is True and not row.get("is_zapier"):
+                out[sid] = name
+                break
+    return out
+
+
+def meetings_draft_ran(workspace_root=None, entities: Optional[dict] = None) -> bool:
+    """True once `connector_jobs_meetings_v1` has run on this seat and left
+    its mark (155h, M3). Read only; an unread record answers False."""
+    try:
+        conn = declared_backends(workspace_root, entities)
+    except Exception:  # noqa: BLE001
+        return False
+    mark = conn.get(MEETINGS_DRAFT_MARK) if isinstance(conn, dict) else None
+    return isinstance(mark, dict) and bool(mark.get("at"))
+
+
+def draft_meetings_from_tools(workspace_root, tool_ids, *, holder: str = "connector-setup") -> Dict[str, Any]:
+    """Draft a `meetings` row from the tools this session can see (152m),
+    under the second review's fixes (155h).
+
+    * The record must be readable (`_readable_book`, cr1#1898's reader: a
+      missing, unreadable, non-dict or empty book is refused); otherwise
+      nothing is written at all, not even the mark (`entities_unreadable`,
+      S3). A parsed book with no workspace block IS a book (155w M1): the
+      write creates the block, as a fresh onboarding's first declaration does.
+    * A meetings row that names a server, or any other non-empty row, is left
+      alone (`row_exists`). Only no row, or an empty `{}`, is drafted (N2).
+    * The tools are fingerprinted per server among the verified meetings rows
+      (`meetings_servers`). The row is drafted ONLY when exactly one server
+      maps; two providers (`several_providers`), one provider on two servers
+      (`several_servers`) or none (`no_meetings_tool`) draft nothing (M1).
+    * Every run that reached the record overwrites the durable mark
+      `connectors._meetings_draft_ran = {at, status}` (M3), in the same write
+      as a draft. A drafted row is `{server_id, provider, label, job: {state:
+      draft, origin: migration}}`, and one `connector_job_drafted` event
+      narrates it.
+
+    Returns `{drafted, reason, provider?, server_id?}`."""
+    import datetime as _dt
+    ids = [str(t).strip() for t in (tool_ids or []) if isinstance(t, str) and str(t).strip()]
+    ent = _readable_book(workspace_root)   # cr1#1898's reader (155w S3: the second to land adopts it)
+    if ent is None:
+        return {"drafted": False, "reason": "entities_unreadable"}
+    ws = _connectors_home(ent)
+    conn = ws.get("connectors")
+    if conn is not None and not isinstance(conn, dict):
+        # 158cd N4: a connectors value that is not a map is left as it is, never replaced by one
+        return {"drafted": False, "reason": "connectors_unreadable"}
+    row_now = conn.get("meetings") if isinstance(conn, dict) else None
+    if row_now is not None and row_now != {}:
+        return {"drafted": False, "reason": "row_exists"}
+    servers = meetings_servers(ids)
+    now = _dt.datetime.now(_dt.timezone.utc).isoformat()
+    if not isinstance(conn, dict):
+        conn = {}
+        ws["connectors"] = conn
+    if len(servers) != 1:
+        reason = ("no_meetings_tool" if not servers
+                  else "several_servers" if len(set(servers.values())) == 1 else "several_providers")
+        conn[MEETINGS_DRAFT_MARK] = {"at": now, "status": reason}
+        _write_entities(workspace_root, ent, holder)
+        return {"drafted": False, "reason": reason}
+    sid, provider = next(iter(servers.items()))
+    try:
+        from connector_adapters import capabilities as cap
+        prow = cap.provider_row(provider) or {}
+    except Exception:  # noqa: BLE001 - meetings_servers read it a moment ago
+        prow = {}
+    row: Dict[str, Any] = {"server_id": sid, "provider": provider, "label": prow.get("label") or provider}
+    block = _put_job(row, {"state": "draft", "origin": "migration", "set_at": now, "set_by": "migration"})
+    conn["meetings"] = row
+    conn[MEETINGS_DRAFT_MARK] = {"at": now, "status": "drafted"}
+    _write_entities(workspace_root, ent, holder)
+    _job_event(workspace_root, JOB_DRAFTED_EVENT, "meetings", block, "migration")
+    return {"drafted": True, "reason": "drafted", "provider": provider, "server_id": sid}
+
+
+def unconfirmed_jobs_line(workspace_root, entities: Optional[dict] = None, *, jobs=None) -> str:
+    """One plain line naming every job still a draft (152n), or "" when none:
+    shown on the meeting capture's receipt, and daily on the Hub's panel and
+    in the brief (slice 1). Reads the record only; never raises.
+
+    `jobs` (decision 155n, S6): the job names to look at, a list of
+    `JOB_CATEGORIES` names; None (the default) means every job. Slice 1's
+    panel and the morning brief pass `jobs=ENABLED_JOBS`, so a job it does
+    not show yet never silences or crowds its line."""
+    try:
+        conn = declared_backends(workspace_root, entities)
+    except Exception:  # noqa: BLE001 - an unreadable record names nothing here
+        return ""
+    if isinstance(jobs, str):
+        jobs = (jobs,)   # a bare job name is one job, never its letters (155p NIT)
+    wanted = set(JOB_CATEGORIES) if jobs is None else {str(j) for j in jobs}
+    words = []
+    for cat in sorted(JOB_CATEGORIES):
+        if cat not in wanted:
+            continue
+        row = conn.get(cat) if isinstance(conn, dict) else None
+        block = row.get(JOB_KEY) if isinstance(row, dict) else None
+        if isinstance(block, dict) and block.get("state") == "draft":
+            words.append(JOB_WORDS.get(cat, cat))
+    if not words:
+        return ""
+    if len(words) == 1:
+        return f"Your {words[0].lower()} connector was set up for you; confirm it on the Hub."
+    return f"Your {', '.join(w.lower() for w in words[:-1])} and {words[-1].lower()} connectors were set up for you; confirm them on the Hub."
+
+
+__all__ += ["draft_meetings_from_tools", "unconfirmed_jobs_line", "meetings_servers",
+            "meetings_draft_ran", "MEETINGS_DRAFT_MARK"]

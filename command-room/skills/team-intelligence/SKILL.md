@@ -172,7 +172,7 @@ This is the flagship command. Output a brief the CEO reads in 60 seconds before 
 8. **Gmail** (if connected): Last 5 emails to/from this person since last interaction logged
 9. **Calendar** (if connected): Any upcoming meetings with this person beyond this 1:1
 10. **Slack** (if connected): Recent messages from/mentioning this person
-11. **Transcript connector** (if connected — via `discover_transcript_tool()`): Any unprocessed meeting transcripts involving this person
+11. **Meeting-notes connector** (via `tool_discovery.meeting_notes_tool`, cr1#1877 slice 3a; none set up: the one the plain `meeting notes` tool search loads, per the answer's `query`): Any unprocessed meeting transcripts involving this person
 
 **Step 4: Build the brief — ONE generator (SPEC OUT1 §4 / S1 contract)**
 

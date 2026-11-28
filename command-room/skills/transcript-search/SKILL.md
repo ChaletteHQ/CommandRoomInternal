@@ -144,24 +144,14 @@ eval "$([ -n "$PLUGIN_ROOT" ] && cd "$PLUGIN_ROOT" 2>/dev/null && python3 shared
 WORKSPACE=$(find "$SESSION_DIR/mnt" -maxdepth 5 \( -name "_archive" -o -name "_demo-framework" \) -prune -o -type d -name "_hq" -print 2>/dev/null | awk -F/ -v z=0 '{print NF, $z}' | sort -n | head -1 | cut -d" " -f2- | sed 's|/_hq$||'); [ "${CR_LOCAL_FS:-1}" = "1" ] && [ "${CR_ENV:-}" != "merged_cloud" ] || WORKSPACE=""
 [ -n "$PLUGIN_ROOT" ] && cd "$PLUGIN_ROOT" || true
 # <<< CR ACCESS PREAMBLE v6 <<<
-python3 -c "
-import sys
-sys.path.insert(0, 'shared/scripts')
-from tool_discovery import discover_transcript_tool, ToolDescriptor
-# Build the actual tool list from the host's available tools — orchestrator
-# passes the real list at fire time, not stub data (same construction as
-# every other tool_discovery call site).
-tools = [
-    ToolDescriptor(tool_id=t['name'], name=t.get('display', ''), description=t.get('description', ''))
-    for t in CR_AVAILABLE_TOOLS  # injected by orchestrator runtime
-]
-result = discover_transcript_tool(tools)
-print(f'TOOL_ID={result.tool_id}')
-print(f'PLATFORM={result.platform}')
-"
+# cr1#1877 slice 3a: the meetings job's tool, through the read door (the
+# record decides: the server the owner set up, a Refusal's line, or, with none
+# set up, `query` for the plain `meeting notes` search and maybe `ask_line`).
+python3 shared/scripts/workspace_access.py plan run_helper --json '{"name": "tool_discovery:meeting_notes_tool", "args": {"operation": "search", "tools": ["<each tool id visible in THIS session>"], "workspace_root": "<WS>"}}'
+# paste what it prints and run that: its `tool_id`, `platform`, `reason`, `query` and `ask_line`
 ```
 
-If no transcript tool is discovered and Step 0.5 found no rows, surface plain English: *"I don't see a meeting transcript source connected yet. Connect Granola or Fireflies in your settings and I'll be able to search through your meetings."* STOP.
+If no `tool_id` is resolved and the answer carries `query` (no meeting-notes connector set up), load the meetings connector with the host's plain `meeting notes` tool search and use the search tool it loads; when the answer's `ask_line` is set, say it once in chat beside the results, never in a saved file (155p). Otherwise, if no `tool_id` is resolved and Step 0.5 found no rows, say its `reason` in plain English and STOP. Never look for a connector by its name.
 
 ### Step 2 — List candidate meetings
 
@@ -501,7 +491,7 @@ pulled transcript's new people vanish.
 - `people-crm` — `tell me about [Person]`, scoped to where the person was an attendee
 - `decision-log` — `what did we decide about [topic]`, scoped to extracted decisions (smaller corpus, more precise)
 - `shared/scripts/cru_match.py` — the `score_match` function this skill uses for relevance ranking
-- `shared/scripts/tool_discovery.py` — `discover_transcript_tool()` for cross-stack Granola/Fireflies routing
+- `shared/scripts/tool_discovery.py` — `meeting_notes_tool()`: the meetings job's connector, never one found by its name (cr1#1877 slice 3a)
 
 ## The activity log is append-only (MANDATORY — CONTRACT Rule 31)
 

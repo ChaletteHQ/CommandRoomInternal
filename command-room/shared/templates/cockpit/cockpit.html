@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="evening">
+<html lang="en" data-theme="olive">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -26,30 +26,39 @@
 
   LOOK (cr1#1537, owner ruling 2026-11-21: the design board is the reference).
   One masthead row over the page, no band. The board's standard style as
-  tokens, in a Day look and an Evening look; Evening by default (cr1#1634,
-  owner 2026-11-22), drawn by the markup itself so it holds from the first
-  paint; Day is the viewer's own switch, remembered in this browser only (a
-  browser that had saved the white look opens in Day, one that had saved ink
-  in Evening).
+  tokens, in a Day look and a Black Olive look; Black Olive by default (S3
+  5.10, owner ruling 164; it replaces Evening, the default since cr1#1634),
+  drawn by the markup itself so it holds from the first paint; Day is the
+  viewer's own switch, remembered in this browser only (a browser that had
+  saved the white look opens in Day, one that had saved ink or Evening in
+  Black Olive).
   The font stacks name Instrument Sans first (cr1#1783, the design system's
   face), carried in the page as data; the system faces after it are the
   fallback for a seat that cannot use it.
 -->
 <style>
-  /* cr1#1537: the board's standard look as tokens, Day and Evening. The
+  /* cr1#1537: the board's standard look as tokens, Day and Black Olive (S3
+     5.10, owner ruling 164: Black Olive replaces Evening). The
      names the page's older rules use (--paper, --sheet, --rule, --ink-soft,
      --olive, --pen, --red and the band's) are mapped onto them here, never
      renamed through the page. Text that sits on the page or on a quiet fill
      uses the -text tints (the ruled colour with a little ink mixed in), so
-     every text pair still holds 5.5:1 in both looks (LOOK1). */
+     every text pair still holds 5.5:1 in both looks (LOOK1); text never takes
+     raw --soft, --need or --go, and --faint marks only. Pen blue (--info,
+     --sug) means suggested only (S3 5.10, AR-A6). */
   :root {
     --bg: #e3e7e2; --surface: #ecefea; --raise: #f7f8f5; --line: #cad1c9; --ink: #16211d;
-    --soft: #52605a; --faint: #8a958f; --go: #1f6b57; --need: #ae3d22; --info: #3f4fa0;
+    --soft: #52605a; --faint: #8a958f; --go: #1f6b57; --need: #ae3d22; --info: #22397a;
     --soft-text: color-mix(in srgb, var(--soft) 88%, var(--ink));
     --go-text: color-mix(in srgb, var(--go) 78%, var(--ink));
     --need-text: color-mix(in srgb, var(--need) 74%, var(--ink));
     --go-soft: color-mix(in srgb, var(--go) 10%, var(--surface));
     --need-soft: color-mix(in srgb, var(--need) 10%, var(--surface));
+    /* S3 5.10: the suggested fill is pen blue washed into the surface, 8% in Day,
+       10% in Black Olive; the quiet fill and the selected fill are the surface
+       and the raised surface in both looks. */
+    --sug: var(--info); --sug-soft: color-mix(in srgb, var(--sug) 8%, var(--surface));
+    --quiet: var(--surface); --sel: var(--raise);
     --paper: var(--raise); --sheet: var(--surface); --rule: var(--line);
     --ink-soft: var(--soft-text); --olive: var(--go-text); --olive-mark: var(--go); --on-olive: var(--raise);
     --pen: var(--info); --red: var(--need-text);
@@ -62,9 +71,10 @@
     --scrim: rgba(10, 16, 13, .35);   /* the drawer's backdrop, the same in both looks (cr1#1783: a token, not a rule's colour) */
     color-scheme: light;
   }
-  :root[data-theme="evening"] {
-    --bg: #121916; --surface: #19221f; --raise: #212c28; --line: #2e3a35; --ink: #e3e9e4;
-    --soft: #a2afa8; --faint: #66736c; --go: #6cc9a8; --need: #f08660; --info: #a9b6f0;
+  :root[data-theme="olive"] {
+    --bg: #111110; --surface: #1b1a17; --raise: #22211d; --line: #302e29; --ink: #f3efe6;
+    --soft: #aaa498; --faint: #716c62; --go: #a9b67c; --need: #e08a6c; --info: #a9bbe8;
+    --sug-soft: color-mix(in srgb, var(--sug) 10%, var(--surface));
     color-scheme: dark;
   }
   /* cr1#1783: the design system's faces travel inside the page as data, nothing
@@ -114,7 +124,7 @@
   .ringwrap .seg.done { stroke: var(--band-olive); }
   .ringwrap .seg.running { stroke: var(--band-ink); animation: blink 1.2s ease-in-out infinite; }
   .ringwrap .seg.waiting { stroke: var(--band-soft); }
-  .ring { position: relative; height: 30px; padding: 0 16px; border-radius: var(--pill); border: 1px solid var(--band-olive); background: var(--band-olive); color: var(--band); font: 600 13px var(--font-sans); white-space: nowrap; cursor: pointer; transition: transform .25s ease, background .4s ease, color .4s ease; }
+  .ring { position: relative; height: 30px; padding: 0 16px; border-radius: var(--pill); border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font: 600 13px var(--font-sans); white-space: nowrap; cursor: pointer; transition: transform .25s ease, background .4s ease, color .4s ease; }
   .ring:disabled { cursor: default; }
   .ring:disabled:not(.live) { background: var(--band-2); color: var(--band-soft); }
   .ringwrap.starting .ring { transform: scale(.94); }
@@ -131,7 +141,7 @@
   .noteic { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--soft-text); }
   .noteic svg { width: 16px; height: 16px; display: block; }
   .noteic.fail, .noteic.look { color: var(--need-text); }
-  .noteic.info { color: var(--info); }
+  .noteic.info { color: var(--soft-text); }   /* S3 5.10: blue means suggested only (Q41) */
   .notetext { min-width: 0; overflow-wrap: anywhere; }
   .noterow a.act, .noterow button.act { font-size: 12.5px; padding: 3px 11px; }
   .light.rise { animation: rise .45s ease both; }
@@ -143,7 +153,7 @@
   .light.error .dot, .light.no_answer .dot { background: transparent; border: 2px solid var(--band-ink); }
   .light .line { color: var(--band-ink); font-size: 14px; font-weight: 600; }
   .quiet { color: var(--ink-soft); font-size: 13px; padding: 10px 0; }
-  .banner { background: var(--sheet); border-left: 3px solid var(--pen); padding: 8px 12px; margin: 0 0 12px; font-size: 13px; }
+  .banner { background: var(--sheet); border-left: 3px solid var(--line); padding: 8px 12px; margin: 0 0 12px; font-size: 13px; }
   .banner.err { border-left-color: var(--red); }
 
 
@@ -156,9 +166,8 @@
   .row { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 16px; display: flex; gap: 14px; align-items: center; }
   .row .tm { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.02em; min-width: 58px; line-height: 1; }
   .row.ended { background: var(--band); border-color: var(--band); color: var(--band-ink); }
-  .row.ended .tm { color: var(--band-olive); }
   .row.ended .sub { color: var(--band-soft); }
-  .row.ended button.act { background: var(--band-olive); color: var(--band); border-color: var(--band-olive); }
+  .row.ended button.act { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .row.ended .tag, .row.ended .tag.ok { color: var(--band-ink); border-color: var(--band-rule); }
   /* cr1#1758: a meeting the live calendar no longer holds is struck through, never dropped */
   .row.off .title, .nx.off .tt { text-decoration: line-through; }
@@ -204,7 +213,7 @@
   .skeleton + .skeleton { animation-delay: .2s; }
   .skeleton + .skeleton + .skeleton { animation-delay: .4s; }
   button.act { background: transparent; border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 12px; font: 600 13px var(--font-sans); color: var(--ink); cursor: pointer; }
-  button.act.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  button.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   button.act.warn { border-color: var(--ink); color: var(--ink); font-weight: 700; }
   button.act.undo { border-color: transparent; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; padding: 6px 8px; }
   button.act.undo:hover { color: var(--ink); }
@@ -239,7 +248,7 @@
   select.prio { font: 14px var(--font-sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px; }
   .prio-label { font-size: 13px; color: var(--ink-soft); }
   .row.pinned { border-left: 3px solid var(--ink-soft); }
-  .prepbox { display: none; margin: -4px 0 6px; background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; font-size: 14px; max-height: 60vh; overflow: auto; }
+  .prepbox { display: none; margin: -4px 0 6px; background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; font-size: 14px; max-height: 60vh; overflow: auto; }
   .prepbox.on { display: block; }
   .prepbox h4 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); }
   .prepbox h4:first-child { margin-top: 0; }
@@ -332,7 +341,7 @@
   .day .mt .tm { color: var(--ink-soft); margin-right: 4px; }
   /* cr1#1591: the days with nothing due, on one line under the days that have some. */
   .board .bclear { grid-column: 1 / -1; font-size: 12.5px; color: var(--ink-soft); }
-  .card { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 8px; font-size: 12px; }
+  .card { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 8px; font-size: 12px; }
   /* cr1#1591 (Part A 8): two lines of the text; More opens the rest with the menu. */
   .card .ct { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .card.open .ct { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
@@ -437,7 +446,7 @@
   .edfull .edlab { flex-basis: 100%; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
   .edfull input.when { flex: 1 1 240px; min-width: 0; }
   /* Run details: the lights and the notes, behind the status line (Go is in the top bar since cr1#1591). */
-  .rundetails { background: var(--raise); border-radius: var(--card); padding: 0 18px; margin: 0 0 12px; }
+  .rundetails { background: var(--surface); border-radius: var(--card); padding: 0 18px; margin: 0 0 12px; }
   .rundetails:not([open]) { display: none; }
   .rundetails[open] { padding: 14px 18px 16px; }
   .rundetails > summary { cursor: pointer; font: 600 15px var(--font-display); color: var(--ink); list-style: none; }
@@ -460,21 +469,22 @@
   .row.ended { background: var(--surface); color: var(--ink); }
   .row.ended .tm { color: var(--olive); }
   .row.ended .sub { color: var(--ink-soft); }
-  .row.ended button.act { background: var(--go); color: var(--raise); border-color: var(--go); }
+  .row.ended button.act { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .row.ended .tag, .row.ended .tag.ok { color: var(--ink); border-color: var(--line); }
   button.act { border-radius: var(--pill); padding: 7px 14px; font-size: 13px; font-weight: 600; white-space: nowrap; border-color: var(--ink); background: var(--raise); }
   button.act:hover { background: var(--raise); }
-  button.act.primary { background: var(--go); color: var(--raise); border-color: var(--go); font-weight: 600; }
-  button.act.primary:hover { background: var(--go); filter: brightness(1.07); }
+  /* S3 5.10 (LH:38): solid buttons and the toast invert: the fill is the main text colour, the words the page colour */
+  button.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  button.act.primary:hover { background: var(--ink); filter: brightness(.94); }
   button.act.warn { border-color: var(--need); color: var(--need-text); font-weight: 600; }
   button.act.undo { border-color: transparent; background: none; }
   button.act:disabled, button.act.primary:disabled { background: var(--surface); color: var(--ink-soft); border-color: var(--line); filter: none; cursor: default; }
   .tabside button.act.primary:disabled { background: var(--surface); color: var(--ink-soft); border-color: var(--line); }
   a.act { border-radius: var(--pill); border-color: var(--line); color: var(--olive); }
-  .banner a.act.primary { background: var(--go); color: var(--raise); border-color: var(--go); }
+  .banner a.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .tag { border-radius: var(--pill); padding: 1px 9px; }
   .overdueswitch button.on { background: var(--raise); color: var(--ink); border-color: var(--line); box-shadow: 0 0 0 1px var(--ink-soft); }
-  .banner { border-left: 0; border-radius: var(--radius); background: color-mix(in srgb, var(--info) 9%, var(--surface)); }
+  .banner { border-left: 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }   /* S3 5.10: neutral, not blue (Q41) */
   .banner.err { background: var(--need-soft); color: var(--ink); }
   .donestrip { border: 0; border-radius: var(--card); }
   .firstcard { border: 0; border-radius: var(--card); background: var(--go-soft); }
@@ -490,6 +500,8 @@
   .cap.go { color: var(--go-text); }
   .cbar { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); padding: 10px 12px; }
   .cbar .ctitle { font: 650 18px var(--font-display); font-stretch: 92%; letter-spacing: -.01em; color: var(--ink); flex: none; white-space: nowrap; }
+  /* PB12 (S3 5.12 rule 6): a block waiting for its first data holds its place at the height it last drew */
+  .hhph { box-sizing: border-box; }   /* structural only: no fill, no fade on the controls a block already shows */
   .cbar .csum, .cbar .cbarsum { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-soft); }
   .cbar button.act { flex: none; font-size: 12px; padding: 4px 9px; border-color: var(--ink); background: var(--raise); }
   .cbar:hover { border-color: var(--ink); }
@@ -564,10 +576,18 @@
   .fxdone button.act[data-fx-cancel] { border-color: transparent; background: none; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; padding: 7px 4px; }
   .vtabs { margin: 0 0 8px; border-bottom: 1px solid var(--line); }
   .vtabs button { margin-bottom: -1px; }
-  /* the Focus star: off in the secondary colour, on in green */
-  button.chip[data-fx-star], button.chip[aria-pressed="true"][disabled] { border-radius: var(--radius); font: 600 12px var(--font-sans); padding: 4px 9px; }
-  button.chip[data-fx-star][aria-pressed="false"] { color: var(--ink-soft); border-color: var(--line); background: none; }
-  button.chip[data-fx-star][aria-pressed="true"], button.chip[aria-pressed="true"][disabled] { color: var(--go-text); border-color: var(--go); background: none; }
+  /* the bolt (S3 5.10; cr1#1893 PB6): a 20px glyph on a 28px target. The
+     glyph is a mark, so it takes the tokens as its fill: grey out (--soft,
+     which holds 3:1 or better against every row in both looks, since the
+     glyph is the only cue the button is there; --faint did not in Day,
+     158ey), the olive mark in, pen blue suggested (blue means suggested
+     only). */
+  button.bolt { width: 28px; height: 28px; min-width: 28px; padding: 4px; display: inline-flex; align-items: center; justify-content: center; flex: none; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+  button.bolt .boltg { width: 20px; height: 20px; display: block; fill: var(--soft); }
+  button.bolt[aria-pressed="true"] .boltg { fill: var(--olive-mark); }
+  button.bolt[data-bolt="sug"][aria-pressed="false"] .boltg { fill: var(--sug); }
+  button.bolt:hover:not([disabled]) { background: var(--sel); }
+  button.bolt[disabled] { cursor: default; }
   /* Urgent: the heading with its late line and count, the source chip, the chase panel */
   .uxhead { display: flex; align-items: baseline; gap: 10px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--need); }
   .uxhead h3 { margin: 0; font: 650 18px var(--font-display); font-stretch: 92%; letter-spacing: -.01em; color: var(--ink); }
@@ -722,7 +742,7 @@
   .attach .attrow .title a { color: var(--ink); }
   label.attfile { display: inline-block; cursor: pointer; border: 1px solid var(--line); border-radius: var(--pill); padding: 5px 13px; font: 500 13px var(--font-sans); color: var(--ink); white-space: nowrap; }
   label.attfile:focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
-  .nextcard { display: flex; align-items: center; gap: 20px; background: var(--raise); border-radius: var(--card); padding: 18px 22px; margin: 4px 0 18px; flex-wrap: wrap; }
+  .nextcard { display: flex; align-items: center; gap: 20px; background: var(--surface); border-radius: var(--card); padding: 18px 22px; margin: 4px 0 18px; flex-wrap: wrap; }
   .nextcard .cnt { flex: none; min-width: 84px; text-align: center; font-family: var(--font-display); line-height: 1; }
   .nextcard .cnt b { display: block; font-size: 40px; font-weight: 600; letter-spacing: -.03em; color: var(--go-text); }
   .nextcard .cnt span { display: block; font: 400 12.5px var(--font-sans); color: var(--ink-soft); margin-top: 5px; }
@@ -833,7 +853,7 @@
   .cmenu .cmrow + .cmrow { margin-top: 6px; }
   .runacts { margin-top: 10px; }
   .rnone { margin: 2px 0 6px; }
-  .tile { background: var(--raise); border-radius: var(--card); padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  .tile { background: var(--surface); border-radius: var(--card); padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; position: relative; }
   .tile b { font: 600 26px var(--font-display); letter-spacing: -.02em; line-height: 1.1; }
   .tile span { font-size: 13.5px; font-weight: 500; }
   .tile i { font-style: normal; font-size: 12.5px; color: var(--ink-soft); }
@@ -849,7 +869,7 @@
   details.wkfold { margin-top: 14px; }
   details.wkfold summary { cursor: pointer; font: 600 16px var(--font-display); letter-spacing: -.01em; color: var(--ink); }
   .piles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
-  .pile { background: var(--raise); border-radius: var(--card); padding: 14px 16px; min-width: 0; }
+  .pile { background: var(--surface); border-radius: var(--card); padding: 14px 16px; min-width: 0; }
   .pile.off { opacity: .6; }
   .pile .pn { font: 600 22px var(--font-display); line-height: 1.1; }
   .pile .t { font-weight: 600; margin: 2px 0; }
@@ -873,7 +893,7 @@
   .ldot { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--need); }
   .fr.pr .fact { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .thrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
-  .thr { background: var(--raise); border-radius: var(--card); padding: 10px 12px; display: flex; gap: 10px; align-items: center; min-width: 0; }
+  .thr { background: var(--surface); border-radius: var(--card); padding: 10px 12px; display: flex; gap: 10px; align-items: center; min-width: 0; }
   .thr .tb { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .upd { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
   .upd .frt { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
@@ -893,7 +913,7 @@
   a.join { display: inline-block; font-size: 12px; font-weight: 600; color: var(--go-text); background: var(--raise); border-radius: var(--pill); padding: 2px 10px; text-decoration: none; box-shadow: 0 0 0 1px var(--line); }
   a.join:hover { box-shadow: 0 0 0 1px var(--go); }
   a.act { display: inline-block; border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 12px; font: 600 13px var(--font-sans); color: var(--ink); text-decoration: none; }
-  a.act.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  a.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
   .calacts { margin-top: 14px; }
   .caltools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .calnote { font-size: 12.5px; color: var(--ink-soft); margin: 6px 0; }
@@ -963,10 +983,10 @@
      A plan row drags by mouse or pen (a finger uses Find a time); a planned item is a dashed block. */
   .wk2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; margin: 0 0 26px; }
   .wk2 > * { min-width: 0; }
-  /* cr1#1591: what Prep and Jump in do, behind an icon under the list's buttons; it opens toward the page. */
+  /* cr1#1591: what Prep and Open in chat do, behind an icon under the list's buttons; it opens toward the page. */
   .wkfoot { display: flex; justify-content: flex-end; margin: 2px 0 0; }
   .wkfoot .tippop { left: auto; right: -6px; }
-  .wkside { background: var(--raise); border-radius: var(--card); box-shadow: 0 0 0 1px var(--line); padding: 12px 16px; }
+  .wkside { background: var(--surface); border-radius: var(--card); box-shadow: 0 0 0 1px var(--line); padding: 12px 16px; }
   .wkside h2 { margin-top: 2px; }
   .fr.rq { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 0; }
   .fr.plr { grid-template-columns: 12px minmax(0, 1fr) auto; padding: 10px 0; user-select: none; -webkit-user-select: none; cursor: grab; }
@@ -1030,7 +1050,7 @@
   .ir .iwhen { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
   .ir .iread { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ir .iread.need, .pane .pread.need { color: var(--red); }
-  .pane { position: sticky; top: 14px; background: var(--raise); border-radius: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); padding: 18px 20px; }
+  .pane { position: sticky; top: 14px; background: var(--surface); border-radius: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); padding: 18px 20px; }
   .pane h3 { font: 600 19px/1.3 var(--font-display); margin: 4px 0 2px; overflow-wrap: anywhere; }
   .pane .pmeta, .pane .pfrom, .pane .sub { font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
   .pane .pread { margin: 10px 0; font-weight: 600; overflow-wrap: anywhere; }
@@ -1123,6 +1143,17 @@
     nav.tabs .count { margin-left: 2px; font-size: 11.5px; }
   }
   @media (prefers-reduced-motion: reduce) { .beatdot.live { animation: none; } }
+  /* the shared row (S3 5.6; cr1#1893 PB2): one to three title lines, the
+     person and meta line, the press-state line. Colours come from the
+     classes it reuses (.sub, .tag, .act), so no colour is set here. */
+  .rf .title { display: flex; gap: 8px; align-items: flex-start; }
+  .rf .rftt { min-width: 0; max-width: 100%; text-align: left; }
+  .rf .rfclamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .rf[data-rf-lines="1"] .rfclamp { -webkit-line-clamp: 1; line-clamp: 1; }
+  .rf[data-rf-lines="3"] .rfclamp { -webkit-line-clamp: 3; line-clamp: 3; }
+  .rf .rfheld { margin-left: 6px; }
+  .rf .rfline { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; margin-top: 2px; }
+  .rf .rfstate { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -1322,14 +1353,14 @@
   <div class="wkwrap"><div id="weekgrid"></div></div>
   <div id="weekpick"></div>
   <div id="weekchanges"></div>
-  <!-- cr1#1541: under the grid, two columns: every meeting of the week with Prep and Jump in, and the Plan panel. -->
+  <!-- cr1#1541: under the grid, two columns: every meeting of the week with Prep and Open in chat, and the Plan panel. -->
   <div class="wk2">
     <div class="wkready">
       <div class="hhead"><h2>Am I ready</h2><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-sec-ready" aria-label="About Am I ready"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-sec-ready" hidden>Every meeting you have this week, with its brief</span></span></div>
       <div id="wkready"></div>
-      <!-- cr1#1591: what Prep and Jump in do sits behind the icon under the list's buttons, word for word (the heading's
+      <!-- cr1#1591: what Prep and Open in chat do sits behind the icon under the list's buttons, word for word (the heading's
            one icon holds the section's own line, cr1#1591 PR 1). -->
-      <div class="wkfoot"><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-ready-acts" aria-label="About Prep and Jump in"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-ready-acts" hidden>Prep opens the brief. Jump in opens a new chat with that meeting typed in. Nothing runs until you send it.</span></span></div>
+      <div class="wkfoot"><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-ready-acts" aria-label="About Prep and Open in chat"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-ready-acts" hidden>Prep opens the brief. Open in chat starts a new chat with that meeting typed in. Nothing runs until you send it.</span></span></div>
     </div>
     <!-- The Plan panel is the default and, for now, the only one; #1490's panels (results for the week, key relationships) take their place beside it, in #wkpanels. -->
     <div class="wkside" id="wkside">
@@ -1439,7 +1470,7 @@
   <!-- cr1#1643 review: the top bar's Apply sits under this panel and its backdrop -->
   <div class="quiet" id="settingsapply" hidden>Your changes here are saved in about two minutes.</div>
   <!-- cr1#1591 (Part A 11): the look, moved here from the top bar; it changes this browser only, at once, with no Apply. -->
-  <div class="row lookrow"><div class="main"><div class="title">Look</div></div><div class="acts"><div class="viewseg" id="lookrow" role="group" aria-label="Look"><button type="button" data-look="day" aria-pressed="false">Day</button><button type="button" data-look="evening" aria-pressed="true">Evening</button></div></div></div>
+  <div class="row lookrow"><div class="main"><div class="title">Look</div></div><div class="acts"><div class="viewseg" id="lookrow" role="group" aria-label="Look"><button type="button" data-look="olive" aria-pressed="true">Black Olive</button><button type="button" data-look="day" aria-pressed="false">Day</button></div></div></div>
   <!-- cr1#1730: Maintenance speaks here only, and only when it needs the owner -->
   <div class="col" id="maintset" hidden><h2 class="sethead">Maintenance</h2>
     <div class="maintnote" id="oknote" hidden></div>
@@ -1487,8 +1518,8 @@
   "use strict";
   // cr1#1634 review: the page is published through a document skeleton that
   // may not keep the html tag's look, so with no look stored this script
-  // sets Evening first, before anything is drawn, and saves nothing.
-  try { var bootLook = null; try { bootLook = localStorage.getItem("hub.theme"); } catch (e) {} if (bootLook !== "day" && bootLook !== "paper") document.documentElement.setAttribute("data-theme", "evening"); } catch (e) {}
+  // sets Black Olive first, before anything is drawn, and saves nothing.
+  try { var bootLook = null; try { bootLook = localStorage.getItem("hub.theme"); } catch (e) {} if (bootLook !== "day" && bootLook !== "paper") document.documentElement.setAttribute("data-theme", "olive"); } catch (e) {}
   var CFG = {
     server: {{TRIGGER_SERVER_JSON}},
     basename: {{WORKSPACE_BASENAME_JSON}},
@@ -1753,6 +1784,206 @@
   var after = function (iso, since) { if (!iso || !since) return false; var a = new Date(iso), b = new Date(since); return !isNaN(a) && !isNaN(b) && a.getTime() > b.getTime(); };
   var elapsed = function (iso) { var d = new Date(iso); if (isNaN(d)) return ""; var s = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000)); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); };
 
+  // ---- the shared row (S3 5.6 and 5.13; cr1#1893 PB2) ----------------------
+  // rowFrame({object, id, lines, fill}) draws one shared row from its slots:
+  //   lead     "done" (or {done: true}): the Done box; anything else, nothing
+  //   title    text, or {text, href, open}; one to three lines (`lines`:
+  //            Today 2, Work 3). A press opens the item (data-verb "open"); an
+  //            https `href` makes it a link to its source (data-verb
+  //            "source"); `open: false` opens nothing
+  //   person   {id, name, more}: on file, a press opens People; {id} with no
+  //            name, "Someone on file", plain; {name}, typed, plain; "+N" for
+  //            `more`, which the caller counts over the people it may show,
+  //            never a withheld one (S0 5.7); null, nothing ("No one named" is
+  //            a group, not a row)
+  //   meta     text, or {text, n, count, tone}: "Due Fri", "6 days late"; a
+  //            number given as `n` carries data-count="<count key>"
+  //   bolt     true, or {where, suggested}: the bolt (boltBtn), first among
+  //            the actions; never suggested on a held row
+  //   actions  [{verb, title, ref, solid, pressed}], the row's main action;
+  //            `more`, the same, under More. A control's words come from
+  //            VERBS for the row's object, never from its caller, and a verb
+  //            VERBS does not list for that object draws no control (rule 3)
+  //   state    {words, undo, done}: the press-state line and its Undo (5.8);
+  //            `done: true` has the frame write "Done: <title>" itself
+  //   th, ph   (or title_held, person_held; on the row, or inside its title or
+  //            person slot, any truthy value): a held row (S0 5.7, D15). The
+  //            frame holds it whatever else the caller passes. The title reads
+  //            "An item", "details held" and opens nothing; a held person
+  //            draws nothing. The row offers only the presses VERBS marks
+  //            safe on a held row, with no hover text and no ref; meta keeps only the
+  //            date words RF_HELD_META_RE allows, and the state line only
+  //            RF_HELD_STATE_RE's fixed words (PB4's press states extend that
+  //            list), and the id slots (the row's id, Undo's press id, a count
+  //            key) only an id's shape, so no caller text can put a held title
+  //            or name back. A bare `held` on the row holds both.
+  //            data-rf-held names what is held, for the handler that opens the
+  //            item: a held row has no chat.
+  // It is the page's one escape point for outside text (5.13): a slot takes
+  // text, never markup. Every string goes through rfText (control, format and
+  // direction characters dropped, the zero-width joiner and non-joiner kept
+  // for the scripts and emoji that need them; & < > " ' escaped), and every
+  // address through rfHref (https, a public host, no user name or password;
+  // else no link). Controls carry data-verb; a handler finds its row by
+  // data-rf-id. Look-ups are own keys only, so a verb or tone named
+  // "constructor" draws nothing it should not.
+  var RF_WORDS = { held_title: "An item", held_details: "details held", on_file: "Someone on file", more: "More", undo: "Undo", done: "Done" };
+  var RF_DROP_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\xAD\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g;
+  var RF_HREF_RE = /^https:\/\/[^\x00-\x20\x7F-\x9F\xAD"'<>`\\\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]+$/i;
+  var RF_TOKEN_RE = /^[a-z][a-z0-9_-]{0,39}$/;
+  var RF_COUNT_RE = /^[A-Za-z][A-Za-z0-9_.:-]{0,39}$/;
+  // -- verbs by object (S3 5.5, rule 3; cr1#1893 PB3) --
+  // Every press a shared row may offer, by the object it acts on: its words,
+  // and `onHeld`, whether a held row may offer it (S0 5.4 `no_acts`: no
+  // Chase, Draft, copy, title edit or chat; every entry says yes or no). The
+  // frame's own presses (the Done box, the title, a person, Undo, the bolt)
+  // are its own and not listed. The meeting and Prep pages keep their own
+  // builders in version 1 (S3 5.6) and are not listed either.
+  var VERBS = {
+    commitment: {
+      done: { label: "Done", onHeld: true }, drop: { label: "Drop", onHeld: true },
+      later: { label: "Later", onHeld: true }, checkback: { label: "Check back", onHeld: true },
+      date: { label: "Set a date", onHeld: true }, remind: { label: "Remind me", onHeld: true },
+      put: { label: "Put in…", onHeld: true }, assign: { label: "Assign to", onHeld: false },
+      note: { label: "Add a note", onHeld: false }, edit: { label: "Edit", onHeld: false },
+      confirm: { label: "Confirm", onHeld: true }, notwork: { label: "Not a promise", onHeld: true },
+      park: { label: "Park", onHeld: true }, unpark: { label: "Bring back", onHeld: true },
+      chase: { label: "Chase", onHeld: false }, chat: { label: "Open in chat", onHeld: false },
+      unfocus: { label: "Remove from Focus", onHeld: true }
+    },
+    mail: {
+      reply: { label: "Reply", onHeld: false }, send: { label: "Sure? Send", onHeld: false },
+      draft: { label: "Put in my drafts", onHeld: false }, done: { label: "Done", onHeld: true },
+      later: { label: "Later, 3 days", onHeld: true }, hide: { label: "Hide till morning", onHeld: true },
+      todo: { label: "To-do", onHeld: false }, remind: { label: "Remind me", onHeld: false },
+      waiting: { label: "Waiting on them", onHeld: false }, chat: { label: "Open in chat", onHeld: false }
+    },
+    reminder: { done: { label: "Done", onHeld: true }, later: { label: "Later", onHeld: true }, delete: { label: "Delete", onHeld: true } },
+    suggestion: { notnow: { label: "Not now", onHeld: true } }
+  };
+  function verbOf(object, verb) { var o = rfOwn(VERBS, object) ? VERBS[String(object)] : null; return rfOwn(o, verb) ? o[String(verb)] : null; }
+  function verbLabel(object, verb) { var v = verbOf(object, verb); return v ? v.label : ""; }
+  // -- end verbs
+  // the only meta words a held row keeps: its dates and how late it is (S3 5.6)
+  var RF_HELD_META_RE = /^(?:late|no date|(?:due|check back) (?:today|tomorrow|yesterday|(?:mon|tue|wed|thu|fri|sat|sun)(?:day)?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec) \d{1,2})|\d{1,4} days? late)$/i;
+  // the only state words a held row keeps: 5.8's fixed words, with no tail
+  var RF_HELD_STATE_RE = /^(?:Saves soon|Sending in \d{1,3}|Sending|Saving to your book|In your book|Sent|Taken back|Saved \d{1,4} of \d{1,4}|Not saved yet|Could not be confirmed)$/;
+  // on a held row the id slots take only these shapes, else the slot is dropped (158ev): a press id as rid()
+  // makes it; a count key, a plain word or a 5.3 code such as C6; a row id, a short prefix then the id
+  var RF_PRESS_ID_RE = /^[a-z0-9]{20}$/;
+  var RF_HELD_COUNT_RE = /^(?:[a-z][a-z0-9_-]{0,39}|C\d{1,3}[a-z]?)$/;
+  var RF_ROW_ID_RE = /^[a-z][a-z0-9]{0,15}[_:][A-Za-z0-9_:.=+\/-]{1,160}$/;
+  var RF_TONES = { late: "tag err late", due: "tag due", wait: "tag wait" };
+  function rfOwn(o, k) { return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, String(k)); }
+  function rfMark(o, keys) { for (var i = 0; i < keys.length; i++) if (rfOwn(o, keys[i]) && o[keys[i]]) return true; return false; }
+  function rfText(t) { return esc(String(t == null ? "" : t).replace(RF_DROP_RE, "")).replace(/'/g, "&#39;"); }
+  // a host that is this computer or a private network: never a link from a row
+  function rfLocalHost(h) {
+    h = String(h || "").toLowerCase().replace(/^\[|\]$/g, "");
+    if (h === "localhost" || /\.localhost$/.test(h) || h === "::" || h === "::1" || /^::ffff:/.test(h) || /^f[cd][0-9a-f]{0,2}:/.test(h) || /^fe[89ab][0-9a-f]?:/.test(h)) return true;
+    var m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+    if (!m) return false;
+    var a = +m[1], b = +m[2];
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  function rfHref(v) {
+    var s = String(v == null ? "" : v).trim();
+    if (!RF_HREF_RE.test(s)) return "";
+    try {
+      var p = new URL(s);
+      if (p.protocol !== "https:" || !p.hostname || p.username || p.password || rfLocalHost(p.hostname)) return "";
+      return p.href;
+    } catch (e) { return ""; }
+  }
+  function rfCtl(c, held, object) {
+    if (!c || typeof c !== "object" || !RF_TOKEN_RE.test(String(c.verb))) return "";
+    var v = verbOf(object, c.verb);
+    if (!v || (held && v.onHeld !== true)) return "";
+    var label = v.label;
+    return '<button type="button" class="act' + (c.solid === true ? " solid" : "") + '" data-verb="' + rfText(c.verb) + '"'
+      + (!held && c.ref != null && c.ref !== "" ? ' data-ref="' + rfText(c.ref) + '"' : "")
+      + (!held && c.title ? ' title="' + rfText(c.title) + '"' : "")
+      + (c.pressed === true || c.pressed === false ? ' aria-pressed="' + (c.pressed ? "true" : "false") + '"' : "")
+      + ">" + rfText(label) + "</button>";
+  }
+  function rfCtls(list, held, object) {
+    return (Array.isArray(list) ? list : []).map(function (c) { return rfCtl(c, held, object); }).join("");
+  }
+  function rfMore(list, held, object) {
+    var h = rfCtls(list, held, object);
+    return h ? '<details class="rmore"><summary>' + rfText(RF_WORDS.more) + '</summary><div class="pmore">' + h + "</div></details>" : "";
+  }
+  function rfLead(lead, label) {
+    if (!(lead === "done" || (lead && typeof lead === "object" && lead.done === true))) return "";
+    return '<button type="button" class="xcheck" data-verb="done" aria-checked="false" aria-label="' + rfText(RF_WORDS.done + ": " + label) + '" title="' + rfText(RF_WORDS.done) + '"></button>';
+  }
+  function rfTitle(t, label, held, can) {
+    if (held) return '<span class="rftt"><span class="rfclamp"><bdi>' + rfText(RF_WORDS.held_title) + '</bdi></span></span><span class="sub rfheld">' + rfText(RF_WORDS.held_details) + "</span>";
+    var inner = '<span class="rfclamp"><bdi>' + rfText(label) + "</bdi></span>";
+    if (!can || t.open === false) return '<span class="rftt">' + inner + "</span>";
+    var href = rfHref(t.href);
+    if (href) return '<a class="rftt linkish" data-verb="source" href="' + rfText(href) + '" target="_blank" rel="noopener noreferrer">' + inner + "</a>";
+    return '<button type="button" class="rftt linkish" data-verb="open">' + inner + "</button>";
+  }
+  function rfPerson(p, held) {
+    if (held || !p || typeof p !== "object") return "";
+    var id = p.id == null ? "" : String(p.id), name = p.name == null ? "" : String(p.name).trim(), more = Math.floor(num(p.more));
+    var tail = more > 0 ? '<span class="sub">+' + more + "</span>" : "";
+    if (id && name) return '<button type="button" class="linkish rfwho" data-verb="person" data-person="' + rfText(id) + '"><bdi>' + rfText(name) + "</bdi></button>" + tail;
+    if (id) return '<span class="sub rfwho">' + rfText(RF_WORDS.on_file) + "</span>" + tail;
+    if (name) return '<span class="sub rfwho"><bdi>' + rfText(name) + "</bdi></span>" + tail;
+    return "";
+  }
+  function rfMeta(list, held) {
+    return (Array.isArray(list) ? list : list == null ? [] : [list]).map(function (m) {
+      if (m == null || m === "") return "";
+      if (typeof m !== "object") m = { text: m };
+      var text = m.text == null ? "" : String(m.text).trim();
+      if (held && text && !RF_HELD_META_RE.test(text)) text = "";
+      var n = m.n != null && m.n !== "" && isFinite(Number(m.n)) ? String(Math.round(Number(m.n))) : "";
+      var key = n && m.count != null && RF_COUNT_RE.test(String(m.count)) && (!held || RF_HELD_COUNT_RE.test(String(m.count))) ? ' data-count="' + rfText(m.count) + '"' : "";
+      var words = rfText(text), cls = m.tone != null && rfOwn(RF_TONES, m.tone) ? RF_TONES[String(m.tone)] : "tag";
+      if (!n && !words) return "";
+      return '<span class="' + cls + '">' + (n ? "<b" + key + ">" + n + "</b>" + (words ? " " : "") : "") + words + "</span>";
+    }).join("");
+  }
+  function rfState(st, can, held, label) {
+    if (!st || typeof st !== "object") return "";
+    var said = st.done === true ? RF_WORDS.done + ": " + label : st.words == null ? "" : String(st.words).trim();
+    if (held && st.done !== true && !RF_HELD_STATE_RE.test(said)) said = "";
+    var words = rfText(said), undo = can && st.undo != null && st.undo !== "" && (!held || RF_PRESS_ID_RE.test(String(st.undo))) ? '<button type="button" class="act" data-verb="undo" data-choice="' + rfText(st.undo) + '">' + rfText(RF_WORDS.undo) + "</button>" : "";
+    if (!words && !undo) return "";
+    return '<div class="sub rfstate">' + (words ? "<span>" + words + "</span>" : "") + undo + "</div>";
+  }
+  function rfBolt(object, id, b, held) {
+    if (!b || typeof boltBtn !== "function") return "";
+    var o = typeof b === "object" ? b : {};
+    return boltBtn({ kind: object, id: id, where: o.where == null ? "" : String(o.where), suggested: o.suggested === true && !held });
+  }
+  function rowFrame(spec) {
+    var s = spec && typeof spec === "object" ? spec : {}, f = s.fill && typeof s.fill === "object" ? s.fill : {};
+    var object = RF_TOKEN_RE.test(String(s.object)) ? String(s.object) : "item", id = s.id == null ? "" : String(s.id);
+    var lines = s.lines === 1 || s.lines === 3 ? s.lines : 2;
+    var t = f.title && typeof f.title === "object" ? f.title : { text: f.title };
+    // a held mark of any truthy value holds, on the row (where a bare `held` holds both) or inside its slot: a row
+    // the screen marked is never drawn open
+    var th = rfMark(f, ["th", "title_held", "held"]) || rfMark(t, ["th", "title_held", "held"]);
+    var ph = rfMark(f, ["ph", "person_held", "held"]) || rfMark(f.person, ["ph", "person_held", "held"]), held = th || ph;
+    // on a held row the row's id takes only an id's shape (158ev): caller text never rides in it; without one the
+    // row offers nothing
+    if (held && !RF_ROW_ID_RE.test(id)) id = "";
+    var can = id !== "";
+    var label = th ? RF_WORDS.held_title : showTitle(t.text);
+    var line = rfPerson(f.person, ph) + rfMeta(f.meta, held);
+    var marks = (th ? "title" : "") + (th && ph ? " " : "") + (ph ? "person" : "");
+    return '<div class="row one rf" data-rf-object="' + rfText(object) + '"' + (can ? ' data-rf-id="' + rfText(id) + '"' : "") + ' data-rf-lines="' + lines + '"'
+      + (marks ? ' data-rf-held="' + marks + '"' : "") + ">"
+      + '<div class="main"><div class="title">' + (can ? rfLead(f.lead, label) : "") + rfTitle(t, label, th, can) + "</div>"
+      + (line ? '<div class="rfline">' + line + "</div>" : "") + rfState(f.state, can, held, label) + "</div>"
+      + (can ? '<div class="acts">' + rfBolt(object, id, f.bolt, held) + rfCtls(f.actions, held, object) + "</div>" + rfMore(f.more, held, object) : "") + "</div>";
+  }
+  // ---- end shared row
+
   // ---- the shared icon and its popup (cr1#1591, the declutter) --------------
   // Owner, 2026-11-21: fewer words on the Hub, the synthesis still there, "an
   // icon and a click that shows you like a popup". infoTip(label, html) draws
@@ -1955,21 +2186,24 @@
   // ---- end notes
 
   // ---- theme ---------------------------------------------------------------
-  // cr1#1537: Day and Evening replace the white and ink looks, under the same
-  // key: a browser that saved "paper" opens in Day, one that saved "ink" in
-  // Evening. cr1#1591 (Part A 11): the switch is Settings' first row, Look,
-  // with Day and Evening; the one in use is pressed. cr1#1634: Evening is the
-  // default, set on the page's html tag and pressed in the markup; only a stored Day (or
-  // the old "paper") turns the page to Day, and a plain boot stores nothing.
+  // cr1#1537: Day and Evening replaced the white and ink looks, under the same
+  // key; S3 5.10 (owner ruling 164): Black Olive replaces Evening. The key
+  // stores "olive" or "day"; a browser that saved "day" or "paper" opens in Day,
+  // one that saved "evening" or "ink" in Black Olive (and stores "olive" from
+  // then on). cr1#1591 (Part A 11): the switch is Settings' first row, Look,
+  // with Black Olive and Day; the one in use is pressed. cr1#1634: the dark
+  // look is the default, set on the page's html tag and pressed in the markup;
+  // only a stored Day (or the old "paper") turns the page to Day, and a plain
+  // boot stores nothing.
   function setTheme(name) {
-    name = name === "day" || name === "paper" ? "day" : "evening";
+    name = name === "day" || name === "paper" ? "day" : "olive";
     document.documentElement.setAttribute("data-theme", name);
     var looks = document.querySelectorAll("button[data-look]");
     for (var i = 0; i < looks.length; i++) looks[i].setAttribute("aria-pressed", looks[i].getAttribute("data-look") === name ? "true" : "false");
     // A new key (cr1#731): the old one held Ink as everyone's default.
     try { localStorage.setItem("hub.theme", name); } catch (e) {}
   }
-  try { var savedTheme = localStorage.getItem("hub.theme"); if (savedTheme === "paper" || savedTheme === "ink" || savedTheme === "day" || savedTheme === "evening") setTheme(savedTheme); } catch (e) {}
+  try { var savedTheme = localStorage.getItem("hub.theme"); if (savedTheme === "paper" || savedTheme === "ink" || savedTheme === "day" || savedTheme === "evening" || savedTheme === "olive") setTheme(savedTheme); } catch (e) {}
   // a middle click opens the link too, so it takes the same address (review)
   $("missSave").addEventListener("click", problemChat);
   $("missSave").addEventListener("auxclick", problemChat);
@@ -2379,6 +2613,8 @@
   function hhInside(el, n) { for (var k = 0; n && k < HH_INSIDE_MAX; n = n.parentNode, k++) if (n === el) return true; return false; }
   function hhBusy(el) {
     if (!el) return false;
+    // PB12: a draw above the control under the pointer waits, 4 s at most
+    if (hhHeld(el)) return true;
     if (hhDragOn || (S.cal && S.cal.drag && S.cal.drag.on)) return true;
     var menus = el.querySelectorAll("details");
     for (var i = 0; i < menus.length; i++) { var d = menus[i]; if (d.hasAttribute("open") && (d.classList.contains("more") || d.classList.contains("rmore") || d.hasAttribute("data-keep"))) return true; }
@@ -2399,21 +2635,142 @@
     // cr1#1852: what was shown when the draw was first kept; a direct draw since makes the kept one stale (hhFlush)
     if (hhBusy(el)) { if (at < 0) { el.hhKeptOn = el.hubHtml; hhKeep.push(el); } el.hhKept = html; return false; }
     if (at >= 0) { hhKeep.splice(at, 1); el.hhKept = null; }
+    el.hhHoldAt = 0;
     putHtml(el, html);
     return true;
   }
   function hhFlush() {
     // cr1#1852: a kept draw never paints over content drawn directly after it was kept (an owner's own press draws at
     // once); that content is newer, so the kept draw is dropped, and the press lands on what the owner sees
+    var done = false;
     hhKeep.slice().forEach(function (el) {
       var stale = el.hubHtml !== el.hhKeptOn;
-      if (stale || !hhBusy(el)) { var h = el.hhKept; hhKeep.splice(hhKeep.indexOf(el), 1); el.hhKept = null; el.hhKeptOn = undefined; if (!stale) putHtml(el, h); }
+      if (stale || !hhBusy(el)) { var h = el.hhKept; hhKeep.splice(hhKeep.indexOf(el), 1); el.hhKept = null; el.hhKeptOn = undefined; el.hhHoldAt = 0; done = true; if (!stale) putHtml(el, h); }
     });
+    // PB12 (158fd M2): the frame runs again, so a block that hid while its draw waited is in view with what landed
+    if (done && typeof hhFrame === "function") hhFrame();
   }
   function hhLater() { if (hhKeep.length) setTimeout(hhFlush, 0); }
   document.addEventListener("dragstart", function () { hhDragOn = true; }, true);
   ["dragend", "drop"].forEach(function (k) { document.addEventListener(k, function () { hhDragOn = false; hhLater(); }, true); });
   ["focusout", "toggle", "click", "keyup", "input", "change", "pointerup"].forEach(function (k) { document.addEventListener(k, hhLater, true); });
+  // ---- set heights and the pointer hold (PB12; S3 5.12 rule 6, S3c 5.8, H2-14)
+  // Nothing moves unless he pressed. Until a block of Today has read every
+  // feed it draws from (HH_H_FEEDS), it holds a placeholder at the height it
+  // last drew, in pixels kept in this browser (`hub.h.<block>`; one row
+  // when unknown, hhOneRowPx; none when it last drew nothing).
+  // Urgent holds five slots while its feed is unread (136c): the height its
+  // head and five rows last drew, else HH_URGENT_HEAD_PX and five
+  // HH_URGENT_ROW_PX. Those fallbacks are measured on this page as drawn, at
+  // 1440 and at 390 wide (2026-11-28, 158fm): S3c 5.14's 44 and 52 describe
+  // another row, and a first-ever load moved 55 px on them. A
+  // closed card is its head: a closed bar's body reserves nothing. The
+  // placeholder goes in the frame (hhFrame, after the render pass) once its
+  // feeds are read, and the drawn height is kept again after every draw
+  // inside the block. A draw that would land above the control under the
+  // pointer waits in drawKeep until the pointer leaves that control,
+  // HH_HOLD_MS at most; his own presses draw at once (putHtml), never held,
+  // and keys are never held. Only a number of pixels is kept: no name, title
+  // or address.
+  var HH_ROW_PX = 52, HH_URGENT_HEAD_PX = 33.5, HH_URGENT_ROW_PX = 65, HH_URGENT_SLOTS = 5, HH_HOLD_MS = 4000, HH_KEEP_MAX_PX = 2400;
+  // a block's one row as drawn: HH_ROW_PX, but the Calendar list's is its now line and one meeting, measured
+  // 104.6 px wide and 110.6 px at 740 px and under (the page's own breakpoint; 158fs)
+  function hhOneRowPx(key) {
+    if (key !== "calendar") return HH_ROW_PX;
+    var narrow = false; try { narrow = !!(window.matchMedia && window.matchMedia("(max-width: 740px)").matches); } catch (e) {}
+    return narrow ? 110.6 : 104.6;
+  }
+  var HH_H_BLOCKS = { urgent: "urgent", calendar: "nextlist", todo: "todoBody", rem: "remBlock", people: "peopleBody", priorities: "prioBody", comingup: "cominglist" };
+  var HH_H_FEEDS = { urgent: ["urgent"], calendar: ["today"], todo: ["focus", "allopen", "today"], rem: ["mine"], people: ["people", "pfollow"], priorities: ["projects"], comingup: ["today"] };
+  var HH_CTRL = "button, a[href], input, select, textarea, summary, [role=button]";
+  // HH_FEED_WAIT_MS: the page's own wait (10 s, as its load banner). Past it, a store that has answered nothing at all frees
+  // every placeholder (158fm S3); a block whose own feed is only late keeps its space, so an Urgent at 11 s moves nothing (158fs)
+  var HH_FEED_WAIT_MS = 10000;
+  var hhPtr = null, hhFedK = {}, hhMeasQ = [], hhMeasT = 0, hhSettleT = 0, hhUnplaceT = 0;
+  // the pixels kept for a block: a number 0 to HH_KEEP_MAX_PX with at most one decimal, else -1 (unknown)
+  function hhKeptPx(key) {
+    var v = null; try { v = localStorage.getItem("hub.h." + key); } catch (e) {}
+    var n = /^[0-9]{1,4}(\.[0-9])?$/.test(String(v)) ? parseFloat(v) : -1; return n <= HH_KEEP_MAX_PX ? n : -1;
+  }
+  function hhKeepPx(key, px) { px = Math.round(px * 10) / 10; if (px >= 0 && px <= HH_KEEP_MAX_PX) { try { localStorage.setItem("hub.h." + key, String(px)); } catch (e) {} } }
+  function hhSlotsPx() { var k = hhKeptPx("urgent"); return k > 0 ? k : HH_URGENT_HEAD_PX + HH_URGENT_SLOTS * HH_URGENT_ROW_PX; }
+  // every feed the block draws from has been read (or the data stream ended)
+  function hhFed(key) { var fs = HH_H_FEEDS[key] || []; for (var i = 0; i < fs.length; i++) if (!hhFedK[fs[i]]) return false; return true; }
+  // a feed's first snapshot (any snapshot, there or not): the frame runs once more, so the placeholders it held let go
+  function hhFeedRead(k) { if (hhFedK[k]) return; hhFedK[k] = true; if (!hhSettleT) hhSettleT = setTimeout(function () { hhSettleT = 0; if (typeof hhFrame === "function") { hhFrame(); } }, 0); }
+  // no data will come (no store, or the stream ended): no placeholder waits for it
+  function hhFeedsAll() { Object.keys(HH_H_FEEDS).forEach(function (key) { HH_H_FEEDS[key].forEach(hhFeedRead); }); }
+  // at boot, before any feed: each block takes its placeholder
+  function hhPlace() {
+    Object.keys(HH_H_BLOCKS).forEach(function (key) {
+      var el = $(HH_H_BLOCKS[key]); if (!el) return;
+      el.hhKey = key;
+      if (el.hubHtml != null || el.hhPh || hhFed(key)) return;
+      if (HH_BARS[key] && !hhBarOpen(key)) return;
+      var px = key === "urgent" ? hhSlotsPx() : hhKeptPx(key);
+      if (px < 0) px = hhOneRowPx(key);
+      if (px === 0) return;
+      el.hhPh = true; el.classList.add("hhph");
+      el.setAttribute("data-hh-px", String(px));
+      if (el.style) el.style.minHeight = px + "px";
+      if (el.hidden) el.hidden = false;
+    });
+  }
+  function hhUnplace(el) { if (el && el.hhPh) { el.hhPh = false; el.classList.remove("hhph"); el.removeAttribute("data-hh-px"); if (el.style) el.style.minHeight = ""; } }
+  // in the frame: a block whose feeds are all read lets its placeholder go, unless a draw for it is held; its drawn height is kept.
+  // The placeholders go after the whole render pass, not in it: a slice's setBarSummary runs the frame mid-pass, before a
+  // block's own draw has landed or been held (a held Urgent lost its slots that way, and To do slid out from under the pointer).
+  function hhSettle() {
+    var due = false;
+    Object.keys(HH_H_BLOCKS).forEach(function (key) {
+      var el = $(HH_H_BLOCKS[key]); if (!el || !hhFed(key)) return;
+      if (el.hhPh) { if (el.hhKept == null) due = true; } else hhMeasureLater(el);
+    });
+    if (due && !hhUnplaceT) hhUnplaceT = setTimeout(hhUnplaceDue, 0);
+  }
+  function hhUnplaceDue() {
+    hhUnplaceT = 0; var any = false;
+    Object.keys(HH_H_BLOCKS).forEach(function (key) { var el = $(HH_H_BLOCKS[key]); if (el && el.hhPh && el.hhKept == null && hhFed(key)) { hhUnplace(el); any = true; } });
+    if (any) hhFrame();
+  }
+  // a draw in a block, or inside it, once its feeds are read (a press, a held draw landing, Urgent's own triage): its height is kept again
+  function hhDrewIn(el) { for (var n = el, k = 0; n && k < HH_INSIDE_MAX; n = n.parentNode, k++) if (n.hhKey) { if (!n.hhPh && hhFed(n.hhKey)) hhMeasureLater(n); return; } }
+  function hhMeasureLater(el) { if (hhMeasQ.indexOf(el) < 0) hhMeasQ.push(el); if (!hhMeasT) hhMeasT = setTimeout(hhMeasure, 0); }
+  function hhBox(el) { try { return el.getBoundingClientRect(); } catch (e) { return null; } }
+  // after the draws of one pass: each block's drawn height in pixels; a block out of sight (another tab, a meeting's page) keeps what it had
+  function hhMeasure() {
+    hhMeasT = 0;
+    hhMeasQ.splice(0).forEach(function (el) {
+      var key = el.hhKey; if (!key || el.hhPh) return;
+      if (key === "urgent") { var u = hhUrgentPx(el); if (u > 0) hhKeepPx(key, u); return; }
+      var b = hhBox(el), h = b ? b.height : 0; if (h > 0) hhKeepPx(key, h);
+    });
+  }
+  // Urgent's five slots as it draws them: its head, five rows at the rows' own pitch, and its foot; only from a draw with rows
+  function hhUrgentPx(el) {
+    var box = el.querySelector ? el.querySelector(".uxrows") : null, rows = box ? box.children : [], n = rows.length;
+    if (!n) return 0;
+    var r0 = hhBox(el), a = hhBox(rows[0]), b = hhBox(rows[n - 1]), kids = el.children || [], c = kids.length ? hhBox(kids[kids.length - 1]) : b;
+    if (!r0 || !a || !b || !c || !(r0.height > 0)) return 0;
+    var head = a.top - r0.top, pitch = (b.bottom - a.top) / n, foot = r0.bottom - c.bottom;
+    if (!(head >= 0 && pitch > 0 && foot >= 0)) return 0;
+    return Math.min(HH_KEEP_MAX_PX, head + HH_URGENT_SLOTS * pitch + foot);
+  }
+  // el is above the control c: no part of c is in el, and el starts higher in c's column (document order where nothing is laid out)
+  function hhAbove(el, c) {
+    if (!el || !c || c === el || hhInside(el, c)) return false;
+    var a = null, b = null; try { a = el.getBoundingClientRect(); b = c.getBoundingClientRect(); } catch (e) {}
+    if (a && b && (a.width || a.height) && (b.width || b.height)) return a.top <= b.top && a.left < b.right && b.left < a.right;
+    return !!(el.compareDocumentPosition && (el.compareDocumentPosition(c) & 4));
+  }
+  function hhHeld(el) {
+    if (!hhPtr || !hhAbove(el, hhPtr)) { el.hhHoldAt = 0; return false; }
+    var now = Date.now();
+    if (!el.hhHoldAt) { el.hhHoldAt = now; setTimeout(hhFlush, HH_HOLD_MS + 20); }
+    return now - el.hhHoldAt < HH_HOLD_MS;
+  }
+  document.addEventListener("pointerover", function (ev) { var x = ev.target; hhPtr = x && x.closest ? x.closest(HH_CTRL) : null; }, true);
+  document.addEventListener("pointerout", function (ev) { var r = ev.relatedTarget; if (hhPtr && !(r && hhInside(hhPtr, r))) { hhPtr = null; hhLater(); } }, true);
   // toast(text, undo): the one toast (class .toast): bottom centre, about six
   // seconds, with Undo when undo is a function; a new one replaces the old.
   var HH_TOAST_MS = 6000, hhToastTimer = 0;
@@ -2512,14 +2869,18 @@
   // owners draw them; a bar whose body is empty); the middle column's
   // sections out of sight while a meeting's page is open in their place.
   function hhFrame() {
+    // PB12: the placeholders whose feeds are read go first, so the bars below see the blocks as they are
+    if (typeof hhSettle === "function") hhSettle();
     Object.keys(HH_BARS).forEach(function (key) {
       var bar = hhBarEl(key), body = hhBarBody(key); if (!bar) return;
-      var has = key === "todo" || hhBarSum[key] != null || !!(body && String(body.textContent || "").trim());
+      var has = key === "todo" || hhBarSum[key] != null || !!(body && (body.hhPh || String(body.textContent || "").trim()));
       if (bar.hidden !== !has) bar.hidden = !has;
       if (has) closedBar(key); else if (body && !body.hidden) body.hidden = true;
+      // PB12: an open card whose feeds are read and that has nothing to show keeps 0, so the next first frame reserves nothing for it
+      if (!has && HH_H_BLOCKS[key] && typeof hhFed === "function" && hhFed(key) && hhBarOpen(key)) hhKeepPx(key, 0);
       if (key === "comingup") { var cu = $("comingup"); if (cu && cu.hidden !== !has) cu.hidden = !has; }
     });
-    var u = $("urgent"); if (u) { var uh = !u.children.length && !String(u.textContent || "").trim(); if (u.hidden !== uh) u.hidden = uh; }
+    var u = $("urgent"); if (u) { var uh = !u.hhPh && !u.children.length && !String(u.textContent || "").trim(); if (u.hidden !== uh) u.hidden = uh; }
     var hd = $("hubhead"); if (hd) { var hh = !String(($("hubgreet") || {}).textContent || "").trim() && !String(($("hubclock") || {}).textContent || "").trim(); if (hd.hidden !== hh) hd.hidden = hh; }
     var mv = $("meetview"), wv = $("wrapview"), mid = $("hhmid");
     if (mid) { var pg = !!((mv && !mv.hidden) || (wv && !wv.hidden)); if (mid.hidden !== pg) mid.hidden = pg; }
@@ -2568,6 +2929,9 @@
   }
   function heldDrop(key) { var o = heldAll(); if (Object.prototype.hasOwnProperty.call(o, key)) { delete o[key]; heldSave(o); } }
   (function heldSweep() { var o = heldAll(), f = heldFresh(o, Date.now()); if (Object.keys(o).length !== Object.keys(f).length) heldSave(f); })();
+  // PB12: the first frame's placeholders, before any feed is read; past the page's wait none waits on a silent store
+  // (guarded: a suite that copies only the held-state helpers above has no PB12 block)
+  if (typeof hhPlace === "function") { hhPlace(); setTimeout(function () { if (!Object.keys(hhFedK).length) hhFeedsAll(); }, HH_FEED_WAIT_MS); }
   // ---- end the frame's helpers
 
   // ---- the header (cr1#1784 part B) -----------------------------------------
@@ -4091,13 +4455,25 @@
     if (q) rows = rows.filter(function (r) { return [r.title, r.who, r.where].join(" ").toLowerCase().indexOf(q) >= 0; });
     return rows;
   }
-  // The one star for an item (ruling 128i): in Focus it reads "In Focus"; on
-  // a Focus row it takes the item out, elsewhere it is shown pressed and
-  // does nothing. Other slices call it behind a guard (#1787, #1789).
-  function fxStarBtn(kind, id, where) {
-    var on = fxInFocus(id), k = String(kind || "commitment");
-    if (on && where !== "focus") return '<button type="button" class="chip" aria-pressed="true" disabled title="Already in Focus">In Focus</button>';
-    return '<button type="button" class="chip" data-fx-star="' + esc(k + ":" + id) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "Take this out of Focus. Its due date does not change." : "Add to Focus. Its due date does not change.") + '">' + (on ? "In Focus" : "Add to Focus") + "</button>";
+  // The bolt (S3 5.10, owner rulings A4 and A9; cr1#1893 PB6) replaces the
+  // star of 128i: one button for an item and Focus, on every page. Grey, "Add
+  // to Focus"; green, "In Focus. Take it out"; pen blue, "Suggested for
+  // Focus. Add it" (blue means suggested only, and only a caller that may
+  // suggest passes `suggested`: never Today, D21). A 20px glyph on a 28px
+  // target, its state in aria-pressed and data-bolt, its name in aria-label.
+  // A press adds or takes out at once (fxOnClick reads data-fx-star). The
+  // meeting page holds its choices until Apply and has no take-out, so there
+  // an item already in Focus is shown in Focus, pressed and disabled. Focus
+  // never changes a due date (A4). Words go through rfText, the shared row's
+  // one escape, so the bolt keeps the frame's rules inside a row.
+  function boltBtn(item) {
+    var it = item && typeof item === "object" ? item : {}, k = String(it.kind || "commitment"), id = String(it.id == null ? "" : it.id);
+    var on = fxInFocus(id), sug = !on && it.suggested === true;
+    var glyph = '<svg class="boltg" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M11.3 1.6 4.4 11.2h4.7l-.8 7.2 7.3-9.8h-4.8l.5-7z"></path></svg>';
+    if (on && it.where === "meeting") return '<button type="button" class="bolt" data-bolt="in" aria-pressed="true" disabled aria-label="In Focus" title="Already in Focus">' + glyph + "</button>";
+    var name = on ? "In Focus. Take it out" : sug ? "Suggested for Focus. Add it" : "Add to Focus";
+    return '<button type="button" class="bolt" data-fx-star="' + rfText(k + ":" + id) + '" data-bolt="' + (on ? "in" : sug ? "sug" : "out") + '" aria-pressed="' + (on ? "true" : "false")
+      + '" aria-label="' + rfText(name) + '" title="' + rfText(name + ". Its due date does not change.") + '">' + glyph + "</button>";
   }
   function fxTags(r) {
     return (r.late ? '<span class="tag err late">Late</span>' : r.due_today ? '<span class="tag due">Due today</span>' : r.due ? '<span class="tag">' + esc("due " + fmtDate(r.due)) + "</span>" : "")
@@ -4162,7 +4538,7 @@
       + (st.src === id ? fxSourceBox(r) : "") + (st.done === id ? fxDoneBox(id) : "")
       // More's Later and Remind me open their box here (onPlateAct, slotHtml)
       + '<div class="slot">' + (typeof slotHtml === "function" ? slotHtml(id) : "") + "</div>"
-      + '</div><div class="acts">' + (typeof looksDoneBtn === "function" ? looksDoneBtn(id) : "") + fxStarBtn("commitment", id, where) + "</div>" + more + "</div>";
+      + '</div><div class="acts">' + (typeof looksDoneBtn === "function" ? looksDoneBtn(id) : "") + boltBtn({ kind: "commitment", id: id, where: where }) + "</div>" + more + "</div>";
     return h;
   }
   // A list that could not be read has no count (audit of #1823, F3), and nor
@@ -4496,6 +4872,15 @@
     return m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : null;
   }
   function mmNoon(d) { var x = d ? new Date(d.getTime()) : (mmWsToday() || new Date()); x.setHours(12, 0, 0, 0); return x; }
+  // S1-P23 (D50): the workspace's zone when a feed names one this browser can use, else "".
+  // A typed day travels as a date only on it: the feed's own day is stale after
+  // midnight until the Morning, and the browser's day is not the workspace's.
+  function mmWsZone() {
+    var s = typeof S !== "undefined" && S ? S : {};
+    var tz = (s.board && s.board.tz) || (s.today && s.today.week && s.today.week.tz) || (s.brief && s.brief.tz) || null;
+    if (!tz) return "";
+    try { new Intl.DateTimeFormat("en-CA", { timeZone: tz }); return String(tz); } catch (e) { return ""; }
+  }
   function mmPlus(d, k) { var x = new Date(d.getTime()); x.setDate(x.getDate() + k); return x; }
   // The Monday of next week, as the book reads "next week" (commitment_state.day_word).
   function mmNextWeek(t) { return mmPlus(t, ((8 - t.getDay()) % 7) || 7); }
@@ -4968,6 +5353,9 @@
     var refuse = "", day = v ? readDay(v, kind === "remind") : null, today = mmIso(mmNoon());
     if (kind === "remind" && v) refuse = !day ? mmRefuse(v) : day < today ? MM_PAST.remind : "";
     if (kind === "snooze" && v && !mmWaitWords(v)) refuse = !day ? mmRefuse(v) : day <= today ? MM_PAST.later : "";
+    // S1-P23 (D50, H2-41): the day the words mean, dated now on the workspace clock,
+    // travels with them, so a late save writes it; the run dates the words only without it
+    var dated = day && !mmWaitWords(v) && mmWsZone() ? day : "";
     if (refuse) {
       // review round 2: the keyboard goes back to this view's box, not the first copy of the item anywhere on the page
       var holder = b && b.closest ? b.closest("[id]") : null, holderId = holder ? holder.id : "";
@@ -4982,7 +5370,9 @@
       delete S.open[cid];
       var input = { summary: titleOf(cid), when: v, ref: String(cid) };
       if (!v) input.undated = true;
-      saveChoice({ kind: "reminder", src: "hub", n: "new", action: "add", input: input, title: titleOf(cid) });
+      var rdoc = { kind: "reminder", src: "hub", n: "new", action: "add", input: input, title: titleOf(cid) };
+      if (dated) rdoc.date = dated;
+      saveChoice(rdoc);
       return;
     }
     if (!v) return;
@@ -4991,7 +5381,9 @@
     // Take back (`commitment_edit` `context`), as a thread's or a person's does.
     if (kind === "context") { saveChoice({ kind: "commitment_edit", src: "cockpit", n: cid, action: "context", input: { text: v }, title: v }); return; }
     if (typeof needBackFrom === "function") needBackFrom(b, "undo");   // cr1#1644: a snooze from a Needs you row
-    saveChoice({ kind: "commitment", src: "commitment-triage", n: cid, action: kind, input: v, title: titleOf(cid) });
+    var doc = { kind: "commitment", src: "commitment-triage", n: cid, action: kind, input: v, title: titleOf(cid) };
+    if (dated) doc.date = dated;
+    saveChoice(doc);
   }
 
   // ---- inbox ---------------------------------------------------------------
@@ -6212,7 +6604,7 @@
   }
   function noHomeActs(r) {
     var w = choiceFor("commitment", r.id), res = latestResult("commitment", r.id);
-    if (w) return { tag: waitTag(w, w.action === "assign" ? "move waiting" : w.action === "newstream" ? "new " + word("work_stream") + " " + String(w.input || "") + " waiting" : w.action === "unassign" ? "undo waiting" : "not work waiting"), acts: undoBtn(w, "Take this back before it reaches your book") };
+    if (w) return { tag: waitTag(w, w.action === "assign" ? "move waiting" : w.action === "newstream" ? "new " + word("work_stream") + " " + String(w.input || "") + " waiting" : w.action === "unassign" ? "undo waiting" : "not a promise waiting"), acts: undoBtn(w, "Take this back before it reaches your book") };
     var homeRes = res && (res.action === "assign" || res.action === "notwork" || res.action === "newstream");
     var tag = homeRes || (res && res.action === "unassign") ? resultTag(res) : "";
     if (homeRes && isHomePress(res)) { var hu = homeUndoActs(res); return { tag: tag + hu.tag, acts: hu.acts }; }
@@ -6227,7 +6619,7 @@
     }
     var opts = noHomeStreams().map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + "</option>"; }).join("");
     var pick = '<select class="act" data-nhassign="' + esc(r.id) + '" aria-label="Assign to a ' + esc(word("work_stream")) + '" title="Give this a home"><option value="">Assign to</option>' + opts + '<option value="' + NEW_STREAM + '">New ' + esc(word("work_stream")) + "</option></select>";
-    return { tag: tag, acts: pick + '<button class="act" data-nhact="notwork" data-nhid="' + esc(r.id) + '" data-nhfrom="' + esc(r.from || "") + '" title="Take it off the list">Not a work item</button>' };
+    return { tag: tag, acts: pick + '<button class="act" data-nhact="notwork" data-nhid="' + esc(r.id) + '" data-nhfrom="' + esc(r.from || "") + '" title="Take it off the list">Not a promise</button>' };
   }
   function noHomeChoice(r, action, value) {
     // The doc a press saves; null when there is nothing to save.
@@ -6581,7 +6973,8 @@
   // first time its tab is opened: the note stays for that visit and is gone
   // on the next, remembered in this browser only. A page with no storage
   // still renders, with its notes.
-  var DEFAULT_WORDS = { thread: { one: "thread", many: "threads" }, work_stream: { one: "work stream", many: "work streams" } };
+  var DEFAULT_WORDS = { thread: { one: "thread", many: "threads" }, work_stream: { one: "work stream", many: "work streams" },
+    priority: { one: "priority", many: "priorities" } };
   var WORD_FEEDS = ["projects", "today", "plate", "inbox", "review", "week", "settings", "people", "mine", "mailrules", "brief"];
   function seatWords() {
     for (var i = 0; i < WORD_FEEDS.length; i++) { var f = S[WORD_FEEDS[i]]; if (f && f.words && typeof f.words === "object") return f.words; }
@@ -8088,7 +8481,7 @@
   }
   // cr1#1541: THE one builder of a new-chat link, for every link the page
   // opens a chat with: Something is wrong, Ask for a change, Finish update, the
-  // calendar's chat links, Prep and Jump in, and the notes' actions (cr1#1590). The fixed prefix plus the
+  // calendar's chat links, Prep and Open in chat, and the notes' actions (cr1#1590). The fixed prefix plus the
   // encoded words, or "" when the words cannot be encoded (a half character
   // makes the encoding throw) or the link would pass the ceiling: the caller
   // then leaves the link out.
@@ -8314,9 +8707,9 @@
           + (opts ? '<select class="prio" data-bmovepick="' + esc(cid) + '" aria-label="Move to a day"><option value="">Move to…</option>' + opts + "</select>"
             + '<button class="act" data-bmovego="' + esc(cid) + '" disabled title="Move it to the day picked">Move</button>' : "") + '</div><div class="cmrow">'
           + '<button class="act" data-bact="drop" data-bcid="' + esc(cid) + '" title="Take this off your list without marking it done">Drop</button>'
-          // cr1#1216: Jump in, as on a Plan row: a new chat naming the item and
+          // cr1#1216: Open in chat, as on a Plan row: a new chat naming the item and
           // where it came from. Inside More, so the card itself says no more.
-          + (typeof jumpLink === "function" ? jumpLink(itemText(c.title, plSource(cid)), "Jump in") : "")
+          + (typeof jumpLink === "function" ? jumpLink(itemText(c.title, plSource(cid)), "Open in chat") : "")
           + '<button class="act" data-bact="close" data-bcid="' + esc(cid) + '">Close</button></div></div>';
       }
     }
@@ -9053,7 +9446,7 @@
     }
     var by = {}, order = [];
     rows.forEach(function (r) {
-      var name = S.wk.group === "person" ? String(r.who || "Nobody named") : String(r.project || "No " + word("thread"));
+      var name = S.wk.group === "person" ? String(r.who || "No one named") : String(r.project || "No " + word("thread"));
       if (!by[name]) { by[name] = []; order.push(name); }
       by[name].push(r);
     });
@@ -9212,8 +9605,8 @@
       + '<button type="button" class="chip" data-wkmove="down" data-wkpid="' + esc(p.id) + '" aria-label="Move down: ' + esc(p.statement) + '"' + (at === n - 1 ? " disabled" : "") + ">Down</button>" : "";
     return '<div class="fr pr" data-prio="' + esc(p.id) + '"><span class="fnum">' + (at + 1) + '</span><div><div class="frt">' + name + '</div><div class="frw">' + stat + (last ? " · " + esc(last) : "") + '</div></div><div class="fact">'
       + moves
-      // cr1#1541: Jump in opens a new chat on this priority, through the one link builder
-      + (typeof jumpLink === "function" ? jumpLink(jumpText("thread", p.statement), "Jump in") : "") + "</div></div>";
+      // cr1#1541: Open in chat opens a new chat on this priority, through the one link builder
+      + (typeof jumpLink === "function" ? jumpLink(jumpText("thread", p.statement), "Open in chat") : "") + "</div></div>";
   }
   function wkThreadTile(r) {
     var stat = r.open == null ? "" : wkOpenStat(num(r.you_owe), num(r.owed_to_you), num(r.overdue));
@@ -9337,8 +9730,8 @@
     var p = r.panel || {}, ups = wkUpdates(r.id);
     var h = '<div class="sub">' + esc([cap1(r.status), r.org, ago(r.last_activity)].filter(Boolean).join(" · ")) + "</div>"
       + '<div class="parts">' + wkStarBtn(r, true) + (num(r.open) ? '<button class="act" data-wkfind="' + esc(r.name) + '" title="Show the commitments on this ' + esc(word("thread")) + '">See commitments</button>' : "") + wkAsk(r)
-      // cr1#1541: Jump in opens a new chat on this thread, through the one link builder
-      + (typeof jumpLink === "function" ? jumpLink(jumpText("thread", r.name), "Jump in") : "") + "</div>"
+      // cr1#1541: Open in chat opens a new chat on this thread, through the one link builder
+      + (typeof jumpLink === "function" ? jumpLink(jumpText("thread", r.name), "Open in chat") : "") + "</div>"
       + (S.wk.note ? '<div class="quiet wknote" role="status">' + esc(S.wk.note) + "</div>" : "")
       // cr1#1658 change 6: a to-do added here is on this project; none on a personal project (fix check of round 1)
       + (r.work_lane === false ? "" : '<div class="ph">Add a to-do here</div><div class="addrow"><input class="when" data-wktodo="' + esc(r.id) + '" maxlength="240" aria-label="A to-do on this ' + esc(word("thread")) + '" placeholder="A to-do on this ' + esc(word("thread")) + '" value="' + esc((S.wk.todo || {})[r.id] || "") + '"><button class="act" type="button" data-wktodoadd="' + esc(r.id) + '">Add</button></div>')
@@ -9919,7 +10312,7 @@
   // The rail, its lists and the next-meeting card are also redrawn by the
   // clock. A redraw that changes nothing leaves the nodes alone, so the focus
   // stays where it was and an opened captured line stays open.
-  function putHtml(el, h) { if (el && el.hubHtml !== h) { el.innerHTML = h; el.hubHtml = h; } }
+  function putHtml(el, h) { if (el && el.hubHtml !== h) { el.innerHTML = h; el.hubHtml = h; if (typeof hhDrewIn === "function") hhDrewIn(el); } }
   function meetIndex() {
     var ms = S.today && S.today.meetings ? S.today.meetings : [];
     if (S.meetOpen) for (var i = 0; i < ms.length; i++) if (meetKey(ms[i]) === S.meetOpen) return i;
@@ -11726,11 +12119,11 @@
       + '" data-eddueval="" title="Give it a date; it is saved in about two minutes">Add date</button>';
   }
   function mdStar(m, cid, act) {
-    if (typeof fxStarBtn !== "function") return "";
-    var b = String(fxStarBtn("commitment", cid, "meeting") || "");
+    if (typeof boltBtn !== "function") return "";
+    var b = String(boltBtn({ kind: "commitment", id: cid, where: "meeting" }) || "");
     if (b.indexOf("data-fx-star") < 0) return b;   // already in Focus: its own pressed, disabled button
     b = b.replace('<button type="button"', '<button type="button" data-mdstar="' + esc(cid) + '"');
-    return act === "star" ? b.replace('aria-pressed="false"', 'aria-pressed="true"') : b;
+    return act === "star" ? b.replace('aria-pressed="false"', 'aria-pressed="true"').replace('data-bolt="out"', 'data-bolt="in"') : b;
   }
   function mdNotDone(m, cid) {
     var p = mdPart(m);
@@ -12105,7 +12498,9 @@
   function renderUrgent() {
     var el = $("urgent"); if (!el) return;
     var f = uxFeed(), rows = uxRows(), waiting = uxWaiting(), h = "";
-    if (!f && !rows.length) { el.hidden = true; return; }
+    // PB12 (136c, 158fd M1): until the Urgent feed is read its five slots hold the place (S.urgent is null from the
+    // start, so the frame's own record of the feed is asked); read and absent, it hides as before
+    if (!f && !rows.length) { if (el.hhPh && !hhFed("urgent")) return; hhUnplace(el); el.hidden = true; return; }
     var shown = S.ux.more ? rows : rows.slice(0, UX_SHOW);
     // feed-shape audit (U2): the feed carries its ranked rows up to its cap and counts the rest in n_more
     var beyond = f && !f.held && typeof f.n_more === "number" && f.n_more > 0 ? f.n_more : 0;
@@ -12213,7 +12608,7 @@
     var link = typeof calLink === "function" ? calLink(m) : "", acts = "";
     if (link && mins <= NEXT_JOIN_MS / 60000) acts += '<a class="act primary join" href="' + esc(link) + '" target="_blank" rel="noopener">Join</a>';
     if (ready && m.prep_text) acts += '<button class="act' + (acts ? "" : " primary") + '" type="button" data-meet="' + key + '">Prep</button>';
-    else if (!personal && typeof jumpLink === "function") acts += jumpLink(jumpText("upcoming", m.title, typeof jumpWhen === "function" ? jumpWhen(m) : ""), "Jump in", acts ? "" : "primary");
+    else if (!personal && typeof jumpLink === "function") acts += jumpLink(jumpText("upcoming", m.title, typeof jumpWhen === "function" ? jumpWhen(m) : ""), "Open in chat", acts ? "" : "primary");
     else acts += '<button class="act' + (acts ? "" : " primary") + '" type="button" data-meet="' + key + '">Open</button>';
     putHtml(el, '<div class="nextcard"><div class="cnt"><b>' + esc(big) + "</b><span>" + esc(small) + '</span></div><div class="nmain"><div class="nk">Next</div><button class="nt pm" type="button" data-meet="' + key + '" title="Open this meeting">' + esc(showTitle(m.title, { kind: "meeting" })) + "</button>"
       + '<span class="tag' + (ready ? " ok" : "") + '">' + (ready ? "Prep ready" : "No prep yet") + "</span>" + (m.live === "moved" && typeof tlMovedLine === "function" ? '<span class="tag">' + esc(tlMovedLine(m)) + "</span>" : "") + '</div><div class="acts">' + acts + "</div></div>");
@@ -13720,9 +14115,9 @@
     if (S.cal.changesStale && ev.target && ev.target.getAttribute && ev.target.getAttribute("data-calnote")) setTimeout(function () { if (S.cal.changesStale) renderCalChanges(); }, 0);
   });
   // ---- end of calendar actions
-  // ---- the Week: Am I ready, the Plan panel, Prep and Jump in (cr1#1541) ------
+  // ---- the Week: Am I ready, the Plan panel, Prep and Open in chat (cr1#1541) ------
   // Owner rulings 2026-11-21. Under the Week grid: every meeting of the week
-  // with Prep and Jump in, and the Plan panel, where the owner places what is
+  // with Prep and Open in chat, and the Plan panel, where the owner places what is
   // late and his to-dos into the week's free time. The page writes nothing to
   // the book: a planned item is the one move-to-a-day press (a snooze to that
   // date, the row the Week board's Move to saves) with the time he put it at
@@ -13736,7 +14131,7 @@
   // the batch its moves share. Free time is the calendar read's (`free`, the
   // gaps stage 3's feed gives), never invented, never on a day away, never
   // before now and never outside the hours drawn.
-  // Prep and Jump in open a new chat through the one link builder (chatHref),
+  // Prep and Open in chat open a new chat through the one link builder (chatHref),
   // with the words typed in and nothing sent. A title that cannot be put in a
   // link leaves the link out and shows the words, to copy.
   var PL_LENS = [60, 120, 30], PL_LEN_WORDS = { 30: "30 min", 60: "1 hour", 120: "2 hours" }, PL_DRAG_PX = 5, PL_DROP_MS = 400, PL_BATCH = "hubplan:";
@@ -13879,11 +14274,11 @@
     else if (typeof toOff === "function" && toOff(m)) acts = '<span class="tag">' + TO_TAG + "</span>";
     else {
       // cr1#1645 item 5: one press a row (Prep, Hide the brief or Wrap up);
-      // Jump in is one press away, under the row's More.
+      // Open in chat is one press away, under the row's More.
       if (over) acts += jumpLink(jumpText("wrap", m.title, when), "Wrap up", "primary");
       else if (brief) acts += '<button class="act primary" type="button" data-wprep="' + esc(k) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide the brief" : "Prep") + "</button>";
       else acts += jumpLink(jumpText("prep", m.title, when), "Prep", "primary");
-      acts += '<details class="rmore"><summary title="Open a chat about this meeting">More</summary><div class="acts">' + jumpLink(jumpText(over ? "past" : "upcoming", m.title, when), "Jump in") + "</div></details>";
+      acts += '<details class="rmore"><summary title="Open a chat about this meeting">More</summary><div class="acts">' + jumpLink(jumpText(over ? "past" : "upcoming", m.title, when), "Open in chat") + "</div></details>";
     }
     return '<div class="fr rq" data-ready="' + esc(k) + '"><div><div class="frt">' + esc(showTitle(m.title, { kind: "meeting" })) + '</div><div class="frw">' + sub + '</div></div><div class="fact">' + acts + "</div>"
       + (brief && open ? '<div class="fro"><div class="prepbox on">' + prepHtml(brief) + "</div></div>" : "") + "</div>";
@@ -14248,7 +14643,7 @@
   function plHrs(x) { var r = Math.round(x * 2) / 2; return r === 1 ? "1 hour" : r + " hours"; }
   function plRowHtml(x, planned) {
     var cid = x.id, on = !!S.pl.open[cid], title = x.title || plTitle(cid), prow = plateRowOf(cid);
-    var jump = jumpLink(itemText(title, plSource(cid)), "Jump in"), acts, sub, rest = "";
+    var jump = jumpLink(itemText(title, plSource(cid)), "Open in chat"), acts, sub, rest = "";
     if (planned) {
       sub = '<span class="ok">' + esc(plShowWhen(planned.start, planned.end)) + "</span>" + (planned.state === "proposed" ? " · proposed" : planned.state === "waiting" ? " · saving soon" : "");
       acts = (planned.state === "proposed" ? '<button class="chip" type="button" data-plact="leave" data-plid="' + esc(cid) + '" title="Leave this one out of the plan">Leave out</button>'
@@ -14256,7 +14651,7 @@
     } else {
       sub = x.sub;
       // cr1#1641 item 13: one action on the row, Find a time; how long to
-      // plan for and Jump in are one press away, with Done and Drop.
+      // plan for and Open in chat are one press away, with Done and Drop.
       acts = '<button class="act" type="button" data-plfind="' + esc(cid) + '">Find a time</button>';
       rest = '<div class="parts"><button class="chip" type="button" data-pllen="' + esc(cid) + '" title="How long to plan for it">' + esc(PL_LEN_WORDS[plLen(cid)]) + "</button>" + jump + "</div>";
     }
@@ -17612,18 +18007,18 @@ var pwVoice = (function () {
   var loadTimer = setTimeout(function () { if (!dbReady) banner("The page's data has not answered yet; what you see may be out of date."); }, 10000);
   if (window.claude && window.claude.use) {
     window.claude.use("db").then(function (d) {
-      db = d; if (!db) { dbMissing = true; clearTimeout(loadTimer); renderWaiting(); banner("This view cannot reach the page's data, so choices cannot be saved here.", true); return; }
+      db = d; if (!db) { dbMissing = true; clearTimeout(loadTimer); if (typeof hhFeedsAll === "function") hhFeedsAll(); renderWaiting(); banner("This view cannot reach the page's data, so choices cannot be saved here.", true); return; }
       // One banner when the data stream ends, however many lists were listening.
       var errShown = false;
-      var onErr = function (e) { statusReady = measureReady = true; if (errShown) return; errShown = true; banner("The page's data stream ended. Reload to reconnect.", true, errText(e)); };
-      ["today", "plate", "inbox", "projects"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { S[k] = snap.exists ? (k === "plate" || k === "projects" ? piScrub(snap.data()) : snap.data()) : null; if (k === "today") { S.todayFeed = S.today; calRefresh(); tlKick(); } else if (k === "plate") calRefresh(); if (!snap.metadata.fromCache) { dbReady = true; clearTimeout(loadTimer); } renderAll(); }, onErr); });
+      var onErr = function (e) { statusReady = measureReady = true; if (typeof hhFeedsAll === "function") hhFeedsAll(); if (errShown) return; errShown = true; banner("The page's data stream ended. Reload to reconnect.", true, errText(e)); };
+      ["today", "plate", "inbox", "projects"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { hhFeedRead(k); S[k] = snap.exists ? (k === "plate" || k === "projects" ? piScrub(snap.data()) : snap.data()) : null; if (k === "today") { S.todayFeed = S.today; calRefresh(); tlKick(); } else if (k === "plate") calRefresh(); if (!snap.metadata.fromCache) { dbReady = true; clearTimeout(loadTimer); } renderAll(); }, onErr); });
       db.collection("status").onSnapshot(function (snap) { var st = {}; snap.docs.forEach(function (d) { st[d.id] = d.data(); }); var prev = S.status.update, was = !!(prev && prev.state === "running"); S.status = st; var first = !statusReady; statusReady = true; renderLights(); maybeFireQueued(); if (first) applySoonEnsure(); else if (was && !(st.update && st.update.state === "running")) applySoonEnsure(prev.at || "0"); }, onErr);
       db.collection("choices").onSnapshot(function (snap) { S.choices = snap.docs.map(function (d) { return d.data(); }).filter(withinWindow); calRefresh(); renderAll(); if (!choicesReady) { choicesReady = true; applySoonEnsure(); } }, onErr);
       db.doc("feed/brief").onSnapshot(function (snap) { S.brief = snap.exists ? snap.data() : null; renderBriefTab(); }, onErr);
       db.doc("feed/week").onSnapshot(function (snap) { S.week = snap.exists ? piScrub(snap.data()) : null; renderWeek(); }, onErr);
       db.doc("feed/review").onSnapshot(function (snap) { S.review = snap.exists ? piScrub(snap.data()) : null; renderReview(); renderBrief(); }, onErr);
       db.doc("feed/settings").onSnapshot(function (snap) { S.settings = snap.exists ? snap.data() : null; renderSettings(); renderUpdate(); if (typeof renderHubHead === "function") renderHubHead(); }, onErr);
-      db.doc("feed/mine").onSnapshot(function (snap) { S.mine = snap.exists ? piScrub(snap.data()) : null; S.mineErr = false; renderToday(); }, function (e) { S.mineErr = true; renderToday(); onErr(e); });
+      db.doc("feed/mine").onSnapshot(function (snap) { hhFeedRead("mine"); S.mine = snap.exists ? piScrub(snap.data()) : null; S.mineErr = false; renderToday(); }, function (e) { S.mineErr = true; renderToday(); onErr(e); });
       db.doc("feed/mail_rules").onSnapshot(function (snap) { S.mailrules = snap.exists ? snap.data() : null; liveWallMoved(); tlWallMoved(); renderInbox(); renderLiveSetup(); liveKick(); tlKick(); if (typeof toWallMoved === "function") toWallMoved(); }, onErr);
       // cr1#1765: the off-limits wall on its own, and what set-up asked of each live source
       db.doc("feed/wall").onSnapshot(function (snap) { S.wall = snap.exists ? snap.data() : null; liveWallMoved(); tlWallMoved(); renderInbox(); renderLiveSetup(); liveKick(); tlKick(); if (typeof toWallMoved === "function") toWallMoved(); }, onErr);
@@ -17640,7 +18035,7 @@ var pwVoice = (function () {
       }, function (e) { S.livesrcReady = false; renderLiveSetup(); onErr(e);
         // ...and a document that stops being readable takes the layer down at once.
         if (CALLIVE && CALLIVE.via) tlCheck(); });
-      db.doc("feed/people").onSnapshot(function (snap) { S.people = snap.exists ? piScrub(snap.data()) : null; renderPeople(); renderInboxLive(); if (S.tlive.layers.calendar) tlShow(); }, onErr);
+      db.doc("feed/people").onSnapshot(function (snap) { hhFeedRead("people"); S.people = snap.exists ? piScrub(snap.data()) : null; renderPeople(); renderInboxLive(); if (S.tlive.layers.calendar) tlShow(); }, onErr);
       // cr1#1758: the "Prep this one" presses and what the Prep run said of each
       db.doc("config/prep_one").onSnapshot(function (snap) { S.prepOne = snap.exists ? snap.data() : null; renderToday(); }, onErr);
       // cr1#1788: the Prep page's own edits, laid over each meeting's prep
@@ -17651,12 +18046,16 @@ var pwVoice = (function () {
       // cr1#1706: the Still yours? review's own small doc
       db.doc("feed/stillyours").onSnapshot(function (snap) { S.stillyours = snap.exists ? piScrub(snap.data()) : null; if (S.wk) renderStillYours(); }, onErr);
       // cr1#1784 part A: the new sections' documents, one snapshot each; a missing one is null and draws nothing
-      ["focus", "urgent", "pfollow", "allopen"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { S[k] = snap.exists ? piScrub(snap.data()) : null; renderTodayParts(); }, onErr); });
+      ["focus", "urgent", "pfollow", "allopen"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { S[k] = snap.exists ? piScrub(snap.data()) : null; hhFeedRead(k); renderTodayParts(); }, onErr); });
       // cr1#1017: the page's own measure, the last seven days of it; this load is one open.
       var since = new Date(); since.setDate(since.getDate() - MEASURE_DAYS);
       db.collection("measure").where("day", ">=", measureDay(since)).onSnapshot(function (snap) { var m = {}; snap.docs.forEach(function (d) { var x = d.data(); m[x.day || d.id] = x; }); S.measure = m; measureReady = true; renderMeasure(); renderLights(); }, onErr);
       measureOpen();
       livePrune();   // cr1#1671
+    }, function (e) {
+      // PB12 (158fm S3): the store could not be reached at all: no placeholder waits for it
+      if (typeof hhFeedsAll === "function") hhFeedsAll();
+      try { if (typeof console !== "undefined" && console.error) console.error("Hub: the page's data could not be reached", e); } catch (x) {}
     });
     window.claude.use("mcp").then(function (m) {
       mcp = m; if (!mcp) { banner("This view cannot reach your connectors, so the buttons stay off. Open the page signed in on claude.ai.", true); return; }
@@ -17687,6 +18086,8 @@ var pwVoice = (function () {
     var pm = window.claude.use("permissions");
     if (pm && pm.then) pm.then(function (p) { perms = p && typeof p.state === "function" ? p : null; }, function () { perms = null; });
   } else {
+    // PB12 (158fm S3): outside claude.ai no data comes (the sample preview): no placeholder waits for it
+    if (typeof hhFeedsAll === "function") hhFeedsAll();
     banner("Open this page on claude.ai to use the buttons.", true);
   }
   // The tick also checks the refresh waiting on Apply, so a light that times

@@ -4323,8 +4323,11 @@ def _capture_steps(pair: str, fire: str = MAINT_FIRE) -> str:
         "M3; a run that can reach the connection reads this window. "
         "Otherwise CONNECTOR (here): load the meetings connector with the "
         "host's tool search for each of the plan's `connector_queries` "
+        # cr1#1877 slice 3a, 155h (M3, S1): the plain search stays for a seat
+        # with no meetings row; a declared row is searched by its server id
         "(with no meetings connector declared it is a plain `meeting notes` "
-        "search). No meetings tool loaded by those searches -> the same: "
+        "search; with one declared it is every server id it routes on, then its label). "
+        "No meetings tool loaded by those searches -> the same: "
         "fetch nothing, no receipt, leave it due and name `meetings` under "
         "`connectors_unreachable` in M3. A meetings tool that loaded is "
         "never unreachable: when its FIRST read errored, refused or timed "

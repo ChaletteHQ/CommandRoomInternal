@@ -95,7 +95,7 @@ A `pack_run` event still writes at the end of every fire (for audit trail), but 
 
 - Today's date is `clock["today"]` from the Phase 2.9 return (CLOCK1) — the corroborated instant, already expressed in the workspace timezone by code. Never compute it from this computer's clock: an unsynced sandbox clock reading two days behind is what surfaced a meeting that had already happened as upcoming. Connector timestamps you render later still go through `shared/scripts/tz.py` `to_local(value, workspace_path=<WORKSPACE>)` exactly as before (REQUIRED `workspace_path`; on `TZResolutionError`, proceed with UTC and note it).
 - Read entities.json + aliases.json + voice calibration (cache).
-- Discover Granola MCP tool ID (`mcp__<uuid>__list_meetings` or similar).
+- Resolve the meetings tools with `tool_discovery.meeting_notes_tool(workspace_root, tools, "list")` (cr1#1877 slice 3a): only the connector the owner set up for meeting notes, never one found by its name. With none set up the answer carries `query` (`meeting notes`) and no tool: use the meetings tools the capture's plain `meeting notes` search loaded (their list tool in Phase 3, their transcript tool in Phase 4), and nothing else; this pass is silent, so it never says the answer's `ask_line`: nobody reads it here, and it never goes into a write-up, a session note or any file (155p); a refused job answers its own line and nothing else is tried (and `"get_transcript"` for Phase 4).
 - Discover Gmail MCP IDs (or Outlook equivalents on M365).
 - M's `person_id` from entities.json.
 
@@ -385,7 +385,7 @@ Use the returned **`start_aware` and `end_aware`** as the Granola query bounds �
 
 Catch-up applies on EVERY fire here, scheduled or manual, because re-processing is idempotent (the `meeting_processed` / `meeting_skipped` gate below) and catching the backlog up is the point of a manual re-run too.
 
-Call Granola MCP for meetings in `[start_aware, end_aware]`. For each:
+Call the meetings connector's list tool (resolved above, never by its name; with `query`, the list tool the plain `meeting notes` search loaded) for meetings in `[start_aware, end_aware]`. For each:
 - **A RECORD IS NOT A RECEIPT.** Whether a meeting is already processed is decided by `meeting_capture.already_processed` — a `meeting_processed` receipt on disk — and never by the existence of a bare `meeting` event. The two used to disagree: the discovery leg counted a record as processed while the process-the-last-call path required a receipt, so a meeting whose receipt landed a day after its record was invisible to this fire AND unprocessed to the manual path at the same moment (records seq 9462/9468, receipts 9680/9681). A `meeting_skipped` event DOES retire a meeting — a deliberate exclusion is handled, not owed.
 - Filter out personal calls (no business attendees, single 1:1 with non-business contact).
 - Filter out internal-only meetings UNLESS they have decisions worth committing.
@@ -587,7 +587,7 @@ Never hand-roll either verdict, and never re-derive the dedup key in prose: the 
 
 For each meeting:
 
-1. **Fetch transcript** via Granola MCP.
+1. **Fetch transcript** via the meetings job's transcript tool (`meeting_notes_tool(..., "get_transcript")`; with `query`, the transcript tool the plain `meeting notes` search loaded).
 2. **Run `meeting-notes` skill** silently. Extracts decisions, commitments (with owner/due/requester per shared/COMMITMENT_SCHEMA.md), action items, discussion topics.
 3. **Run `follow-up-ritual` skill** silently. Drafts per-attendee follow-up emails (voice-calibrated). Lazy creation per EMAIL_DRAFT_PROTOCOL — TEXT only.
 4. **Score each extracted item's `classification_confidence`** (existing scan-for-commitments / meeting-notes scoring) and pass it on the item — it is the ONE confidence field (ATTRIB1-A A2; there is no `data.confidence`):

@@ -91,7 +91,7 @@ from brief_path import get_brief_path, get_brief_filename, _slugify  # noqa: E40
 from tool_discovery import (  # noqa: E402
     _CHAT_PLATFORM_HINTS,
     _MAIL_PLATFORM_HINTS,
-    _TRANSCRIPT_PLATFORM_HINTS,
+    meeting_provider_words,
 )
 # The receipt side OWNS the per-source state vocabulary and its cleaner
 # (SPEC PREPSEAM1 DD-3 / REVIEW_PREPSEAM1 N-3) — imported, never re-declared,
@@ -507,7 +507,9 @@ _SUBSTRATE_SOURCE_KEY = "substrate"
 _FAMILY_TABLE = (
     ("mail", ("email",), _MAIL_SOURCE_WORDS),
     ("transcripts", (r"(?<!pre-)meeting", "transcript"),
-     tuple(sorted(_TRANSCRIPT_PLATFORM_HINTS))),
+     # cr1#1877 slice 3: the register is the manifest's meetings providers, by their
+     # labels in lower case, with a floor (N4)
+     meeting_provider_words()),
     (_SUBSTRATE_SOURCE_KEY, ("commitment", "decision", "sweep"), ()),
     ("calendar", ("calendar",), ()),
     ("chat", ("chat",), ("teams",) + tuple(sorted(_CHAT_PLATFORM_HINTS))),

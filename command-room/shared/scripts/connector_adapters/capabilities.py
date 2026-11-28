@@ -130,6 +130,12 @@ def match_fingerprint(tool_ids: Iterable[str], *, min_overlap: int = 2
     scored: List[Tuple[str, int]] = []
     for name, row in providers().items():
         fp = row.get("fingerprint") or []
+        # cr1#1877 slice 3a (155h, M1): a row whose generic tools any other
+        # connector could carry names the tools that mark it as itself; one of
+        # them must be present, or the row is not a match at all
+        need = [str(x).lower() for x in (row.get("fingerprint_requires") or [])]
+        if need and not any(x in ops for x in need):
+            continue
         hits = sum(1 for f in fp if f.lower() in ops)
         if hits >= min_overlap:
             scored.append((name, hits))

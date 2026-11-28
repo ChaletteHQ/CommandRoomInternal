@@ -408,12 +408,17 @@ NO_RUN_ID_LINE = "This Apply run did not say which run it is, so a claimed press
 ALREADY_CLOSED_LINE = "That one was already closed; nothing was written."
 NOT_OPEN_LINE = "That one is not open; nothing to reopen."
 EMPTY_NOTE_LINE = "The note was empty; nothing was written."
+#: S3r-9a (decision 158bx, SHOULD 1): the note screen's two refusal lines, bound here so the
+#: held-press check (`_fixed_lines`) keeps them on an older page's refused Add context.
+from note_screen import NOTE_HELD_LINE, NOTE_HELD_MARKS_LINE, NOTE_HELD_UNREAD_LINE  # noqa: E402
 NO_HOME_LINE = "No person or project to attach the note to; nothing was written."
 SUBITEMS_LINE = "That item has open sub-items; close them first in chat."
 SNOOZE_NEEDS_DATE_LINE = "Later needs a day: a date, a day like Thursday, or a number of days; nothing moved."
 
 STATUS_RUNNING_LINE = "Started."
 STATUS_NO_ANSWER_LINE = "No answer for {minutes} minutes. Is your computer on?"
+#: 158l (S5): the same line for a run in the cloud, where the computer is not the question.
+STATUS_NO_ANSWER_CLOUD_LINE = "No answer for {minutes} minutes."
 
 
 # ---------------------------------------------------------------------------
@@ -1925,10 +1930,16 @@ def version_answer(workspace_root=None, *, plugin_version: Optional[str] = None,
 
 def status_doc(workspace_root=None, leg: str = "refresh", state: str = "idle",
                line: str = "", *, now_iso=None, run_id: Optional[str] = None,
-               stop_reason: Optional[str] = None) -> Dict[str, Any]:
+               stop_reason: Optional[str] = None, limits: Optional[Dict[str, Any]] = None,
+               path: Optional[str] = None, beat_at: Optional[str] = None, beat_n: Optional[int] = None,
+               answers_req: Optional[str] = None, runner: Optional[str] = None) -> Dict[str, Any]:
     """One status row for one leg: `{leg, state, line, at, run_id,
     stop_reason}`. States are `STATUS_STATES`; an unknown one is an error
-    line, never a fourth state."""
+    line, never a fourth state.
+
+    S1-P07 (5.10, 5.11): `limits`, `path`, `beat_at`, `beat_n`,
+    `answers_req` and `runner` are added fields, each written only when
+    given, so a light without them is byte for byte today's."""
     leg_id = str(leg or "").strip()
     if leg_id not in LEGS and leg_id != "maintenance":
         raise ValueError(f"status_doc: unknown leg {leg!r}")
@@ -1938,22 +1949,273 @@ def status_doc(workspace_root=None, leg: str = "refresh", state: str = "idle",
     text = str(line or "").strip()
     if st == "running" and not text:
         text = STATUS_RUNNING_LINE
-    return {"leg": leg_id, "state": st, "line": text[:300],
-            "at": _iso(_now(now_iso)), "run_id": run_id or None,
-            "stop_reason": (str(stop_reason)[:300] if stop_reason else None)}
+    doc = {"leg": leg_id, "state": st, "line": text[:300],
+           "at": _iso(_now(now_iso)), "run_id": run_id or None,
+           "stop_reason": (str(stop_reason)[:300] if stop_reason else None)}
+    if limits is not None:
+        doc["limits"] = dict(limits)
+    for key, val in (("path", path), ("beat_at", beat_at), ("beat_n", beat_n),
+                     ("answers_req", answers_req), ("runner", runner)):
+        if val is not None:
+            doc[key] = val
+    return doc
+
+
+#: S1-P07 (5.11, 5.18; D6): the beat's limits, published on the light. The
+#: script path dies 3 minutes after its last sign of life; a slow call's
+#: mark stretches that to 15; the Morning and the prose path keep today's
+#: 15 minutes, and a beating light whose limits cannot be read reads 15 too.
+UPDATE_BEAT_DEAD_S = 180
+UPDATE_SLOW_DEAD_S = 900
+UPDATE_SLOW_STRETCH_S = 600
+UPDATE_LEGACY_DEAD_S = 900
+REQUEST_NO_CLAIM_S = 180
+REQUEST_NO_CLAIM_PROSE_S = 240
+#: One clock skew for the whole run (158cm, folded at wave 1): how far a
+#: stamp written on another clock may read ahead of this one before it is
+#: treated as ahead. Its uses: `light_dead` (a beat ahead, and an `at`
+#: ahead, count fresh), `light_sighting` (a stamp ahead is recorded), and
+#: `_press_clock` (a press's own `created_at` ahead is not trusted, and the
+#: page's `date` it dated is dropped). Bound: it stays under the send page's
+#: lapse margin, `CLOCK_SKEW_LOG_S < SEND_PAGE_LAPSE_MARGIN_S` (P10's, not
+#: on this train), so a press inside the skew never reads as lapsed.
+CLOCK_SKEW_LOG_S = 60
+UPDATE_LIMITS_SCRIPT = {"beat_dead_s": UPDATE_BEAT_DEAD_S, "claim_stale_s": 1200, "no_claim_s": REQUEST_NO_CLAIM_S}
+UPDATE_LIMITS_PROSE = {"beat_dead_s": UPDATE_LEGACY_DEAD_S, "claim_stale_s": 1200,
+                       "no_claim_s": REQUEST_NO_CLAIM_PROSE_S}
+UPDATE_PATHS = ("script", "prose")
+
+
+def _beat_dead_s(doc: Dict[str, Any]) -> int:
+    """A beating light's own dead limit: `limits.beat_dead_s` when it reads as
+    a positive whole number, else 900 s, whatever the light's `path` says (no
+    live run is ever called dead on a guess)."""
+    lim = doc.get("limits") if isinstance(doc.get("limits"), dict) else {}
+    val = lim.get("beat_dead_s")
+    return int(val) if isinstance(val, int) and not isinstance(val, bool) and val > 0 else UPDATE_LEGACY_DEAD_S
+
+
+def light_dead(doc: Dict[str, Any], now: _dt.datetime, *,
+               minutes: int = RUNNING_TIMEOUT_MINUTES) -> Tuple[bool, Optional[int]]:
+    """S1-P07 (5.11; D6): THE rule for a running light with no answer, for
+    every reader (`running_timed_out` is its caller). `(dead, skew_s)`:
+
+      * a light that beats (`beat_at`) is dead once its last beat is older
+        than its own `limits.beat_dead_s` (`_beat_dead_s`); a beat more than
+        `CLOCK_SKEW_LOG_S` ahead of this clock counts fresh, and `skew_s`
+        says by how much;
+      * a light with no beat is judged as today: `minutes` from its `at`.
+
+    A light that is not running is never dead. Pure."""
+    if not isinstance(doc, dict) or doc.get("state") != "running":
+        return False, None
+    beat = _parse(doc.get("beat_at")) if doc.get("beat_at") else None
+    if beat is not None:
+        age = (now - beat).total_seconds()
+        if age < -CLOCK_SKEW_LOG_S:
+            return False, int(round(-age))
+        return age > _beat_dead_s(doc), None
+    at = _parse(doc.get("at"))
+    if at is None:
+        return True, None
+    if (now - at).total_seconds() < -CLOCK_SKEW_LOG_S:
+        # 158l (S6): `at` ahead reads as now (fresh), and says by how much
+        return False, int(round((at - now).total_seconds()))
+    return (now - at) >= _dt.timedelta(minutes=minutes), None
+
+
+def light_sighting(light_read: Any, *, now_iso=None,
+                   minutes: int = RUNNING_TIMEOUT_MINUTES) -> Optional[Dict[str, Any]]:
+    """158aj: PURE PLANNER. The record a stopper keeps of a running light whose
+    judged time (`beat_at` when it reads as a time, else `at`) is more than
+    `CLOCK_SKEW_LOG_S` ahead of this clock: `{field, stamp, version, seen_at,
+    limit_s}`, `seen_at` on this clock. 158cj: `limit_s` is the light's own
+    limit as `light_dead` judges it: `_beat_dead_s` for a beat, `minutes` (the
+    caller's, as it passes them to `light_dead`) for a light with no beat.
+    None when the light is not ahead, not running, or no version was read."""
+    light, version = _light_of(light_read)
+    if version is None or str(light.get("state") or "") != "running":
+        return None
+    now = _now(now_iso)
+    field = "beat_at" if _parse(light.get("beat_at")) is not None else "at"
+    t = _parse(light.get(field))
+    if t is None or (t - now).total_seconds() <= CLOCK_SKEW_LOG_S:
+        return None
+    limit_s = _beat_dead_s(light) if field == "beat_at" else int(minutes) * 60
+    return {"field": field, "stamp": str(light.get(field)), "version": version, "seen_at": _iso(now),
+            "limit_s": limit_s}
+
+
+def light_clamp(light_read: Any, *, now_iso=None, doc_id: str = "",
+                seen: Optional[Dict[str, Any]] = None,
+                minutes: int = RUNNING_TIMEOUT_MINUTES) -> Optional[Dict[str, Any]]:
+    """158l (S6), as decided in 158aj: PURE PLANNER. A running light whose
+    judged time is more than `CLOCK_SKEW_LOG_S` ahead of this clock is set
+    back to this clock's now, by one pinned `update` of that one field, ONLY
+    on a second sighting: `seen` (this computer's record from
+    `light_sighting`) names the same field, stamp and version, and at least
+    the light's own limit (158cj: `limit_s`, the one `light_dead` uses; never
+    less than now's own reading of it) of this clock has passed since. A
+    live run writes its light inside its own limit, which changes its stamp
+    and its version, so a live light is never clamped, whichever clock is
+    off; a stopped one is, and is then taken over on real time. No sighting (another computer, or the first
+    look): no clamp, as before. `doc_id` is the document that was read, never
+    the light's own `leg`. None when there is nothing to clamp or no version
+    was read (never an unpinned write)."""
+    now_rec = light_sighting(light_read, now_iso=now_iso, minutes=minutes)
+    if now_rec is None or not doc_id or not isinstance(seen, dict):
+        return None
+    if any(str(seen.get(k)) != str(now_rec[k]) for k in ("field", "stamp", "version")):
+        return None
+    first = _parse(seen.get("seen_at"))
+    kept = seen.get("limit_s")
+    gap_s = max(now_rec["limit_s"], kept if isinstance(kept, int) and not isinstance(kept, bool) else 0)
+    if first is None or (_now(now_iso) - first).total_seconds() < gap_s:
+        return None
+    return {"op": "update", "collection": "status", "doc_id": str(doc_id), "if_version": now_rec["version"],
+            "data": {now_rec["field"]: _iso(_now(now_iso))}}
+
+
+#: 158aj: this computer's first sightings of lights ahead of its clock, in
+#: its own temporary folder (never the workspace), by document and run.
+CLOCK_SIGHTINGS_FILE = "cr-clock-sightings.json"
+CLOCK_SIGHTINGS_KEEP_S = 24 * 3600
+
+
+def _sightings_path() -> Path:
+    return _refresh_base() / CLOCK_SIGHTINGS_FILE
+
+
+def _sightings_read() -> Dict[str, Any]:
+    try:
+        val = json.loads(_sightings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
+def _sightings_write(val: Dict[str, Any], now: _dt.datetime) -> None:
+    """Best effort: a record that cannot be kept means no clamp, as before."""
+    from atomic_write import atomic_write_text
+
+    keep = {}
+    for k, v in val.items():
+        t = _parse((v or {}).get("seen_at")) if isinstance(v, dict) else None
+        if t is not None and abs((now - t).total_seconds()) <= CLOCK_SIGHTINGS_KEEP_S:
+            keep[k] = v
+    try:
+        atomic_write_text(_sightings_path(), json.dumps(keep, sort_keys=True))
+    except OSError:
+        pass
+
+
+def _clock_clamp_of(light: Dict[str, Any], version: Any, doc_id: str, now_s: str,
+                    minutes: int = RUNNING_TIMEOUT_MINUTES) -> Optional[Dict[str, Any]]:
+    """158aj: the busy stop's clamp, with this computer's sighting kept: the
+    first sighting is recorded (no clamp); the second, unchanged and at least
+    the light's own limit later (158cj), is clamped and its record dropped."""
+    read = dict(light, _version=version)
+    rec = light_sighting(read, now_iso=now_s, minutes=minutes)
+    if rec is None:
+        return None
+    key = str(doc_id) + "|" + str(light.get("claimed_by") or "")
+    all_seen = _sightings_read()
+    seen = all_seen.get(key) if isinstance(all_seen.get(key), dict) else None
+    clamp = light_clamp(read, now_iso=now_s, doc_id=doc_id, seen=seen, minutes=minutes)
+    if clamp is not None:
+        all_seen.pop(key, None)
+    elif not (seen and all(str(seen.get(k)) == str(rec[k]) for k in ("field", "stamp", "version"))):
+        all_seen[key] = rec
+    else:
+        return None  # the same sighting, too soon: nothing to write
+    _sightings_write(all_seen, _now(now_s))
+    return clamp
+
+
+def light_resend(out_dir: str, versions_dir: str, run_id: str) -> Dict[str, Any]:
+    """158ag (MUST 2): step 8's final light, refused because `status/update`
+    changed after the versions were read. With the page's `status` read again
+    into `versions_dir`: when the light is still this run's and running, the
+    same light file `unpack-refresh` wrote, pinned to the new version
+    (`resend: true`); otherwise another run holds it now and nothing is sent.
+    Never an unpinned write."""
+    target = Path(str(out_dir)) / "status__update.json"
+    fresh = next(((f, v) for d, f, v in _saved_docs(versions_dir, "status") if d == "update"), (None, None))
+    light, version = fresh
+    rid = str(run_id or "")
+    if not target.is_file():
+        return {"ok": False, "resend": False, "batches": [], "line": LIGHT_RESEND_NO_FILE_LINE}
+    if not isinstance(light, dict) or version is None:
+        return {"ok": True, "resend": False, "batches": [], "line": LIGHT_RESEND_UNREAD_LINE}
+    if not rid or str(light.get("claimed_by") or "") != rid or str(light.get("state") or "") != "running":
+        return {"ok": True, "resend": False, "batches": [], "line": LIGHT_RESEND_OTHER_LINE}
+    return {"ok": True, "resend": True, "line": LIGHT_RESEND_LINE,
+            "batches": [[{"op": "set", "collection": "status", "doc_id": "update", "if_version": version,
+                          "file_path": str(target)}]]}
+
+
+LIGHT_RESEND_LINE = "The light is still this run's; it is sent again on the version read now."
+LIGHT_RESEND_OTHER_LINE = "Another run holds the light now; it is left as it is."
+LIGHT_RESEND_UNREAD_LINE = "The light could not be read again; it is left as it is."
+LIGHT_RESEND_NO_FILE_LINE = "The light's file from unpack-refresh is not there; nothing is sent."
 
 
 def running_timed_out(doc: Dict[str, Any], *, now_iso=None,
                       minutes: int = RUNNING_TIMEOUT_MINUTES) -> bool:
     """A light stuck on running past the timeout has no answer: a bootloader
     stop posts a line and writes nothing (cr1#603), so the page cannot wait
-    forever."""
-    if not isinstance(doc, dict) or doc.get("state") != "running":
-        return False
-    at = _parse(doc.get("at"))
-    if at is None:
-        return True
-    return (_now(now_iso) - at) >= _dt.timedelta(minutes=minutes)
+    forever. S1-P07: judged by `light_dead`, so a light that beats is judged
+    by its beat and its own limits, and one that does not by `minutes`."""
+    return light_dead(doc, _now(now_iso), minutes=minutes)[0]
+
+
+def _light_of(read: Any) -> Tuple[Dict[str, Any], Any]:
+    """A light as read (`{data, version}` or the fields with `version`):
+    the fields, and the version to pin to (None when none was read)."""
+    flat = _flat_choice(read) or {}
+    return flat, flat.get("_version")
+
+
+def update_beat(light_read: Any, run_id: str, n: int, *, now_iso=None,
+                limits: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """S1-P07 (5.11; D6), PURE PLANNER (the script's `cbeat`): one pinned
+    `update` of `status/update` carrying `beat_at`, `beat_n` and `limits`
+    WHOLE (all three, every time), pinned to the light as an earlier turn
+    read it. None, nothing to write, when that light is not this run's, not
+    running, or was read with no version (never an unpinned write). It never
+    touches `claimed_at` or a press. A plain beat carries the script's
+    limits, which also restores 180 s after a slow mark."""
+    light, version = _light_of(light_read)
+    rid = str(run_id or "").strip()
+    if not rid or str(light.get("claimed_by") or "") != rid or str(light.get("state") or "") != "running":
+        return None
+    if version is None:
+        return None
+    lim = dict(UPDATE_LIMITS_SCRIPT)
+    lim.update({k: v for k, v in (limits or {}).items() if k in lim})
+    return {"op": "update", "collection": "status", "doc_id": "update", "if_version": version,
+            "data": {"beat_at": _iso(_now(now_iso)), "beat_n": int(n), "limits": lim}}
+
+
+def update_slow_mark(light_read: Any, run_id: str, n: int, *, now_iso=None) -> Optional[Dict[str, Any]]:
+    """S1-P07 (5.11, TX): the slow mark IS a beat, with `beat_dead_s` at
+    `UPDATE_SLOW_DEAD_S` (900) and the other two limits as the light has them
+    (the script's when it has none). The next plain beat writes 180 back.
+    Nothing else changes `beat_dead_s`."""
+    light, _v = _light_of(light_read)
+    have = light.get("limits") if isinstance(light.get("limits"), dict) else {}
+    lim = {k: have.get(k, UPDATE_LIMITS_SCRIPT[k]) for k in UPDATE_LIMITS_SCRIPT}
+    lim["beat_dead_s"] = UPDATE_SLOW_DEAD_S
+    return update_beat(light_read, run_id, n, now_iso=now_iso, limits=lim)
+
+
+def beat_refused_next(light_now: Any, run_id: str) -> str:
+    """S1-P07 (5.11): after a refused beat and a fresh read, `go_on` when the
+    light is still this run's and running, else `stand_down` (the run sends
+    the results it made, no feeds, `finish none`, `stood_down`)."""
+    light, _v = _light_of(light_now)
+    mine = str(light.get("claimed_by") or "") == str(run_id or "").strip() and bool(str(run_id or "").strip())
+    return "go_on" if mine and str(light.get("state") or "") == "running" else "stand_down"
 
 
 def settle_statuses(workspace_root=None, docs: Optional[List[Dict[str, Any]]] = None,
@@ -1972,8 +2234,14 @@ def settle_statuses(workspace_root=None, docs: Optional[List[Dict[str, Any]]] = 
             continue
         minutes = RUNNING_TIMEOUT_BY_LEG.get(str(doc.get("leg") or ""), RUNNING_TIMEOUT_MINUTES)
         if running_timed_out(doc, now_iso=now_iso, minutes=minutes):
+            said = minutes
+            if doc.get("beat_at"):
+                # 158l (S5): judged by its beat, so its words say its own limit
+                said = -(-_beat_dead_s(doc) // 60)
+            words = (STATUS_NO_ANSWER_CLOUD_LINE if str(doc.get("runner") or "") == "cloud"
+                     else STATUS_NO_ANSWER_LINE).format(minutes=said)
             settled = _carry_full_at(doc, status_doc(workspace_root, doc.get("leg"), "no_answer",
-                                                     STATUS_NO_ANSWER_LINE.format(minutes=minutes),
+                                                     words,
                                                      now_iso=now_iso, run_id=doc.get("run_id"),
                                                      stop_reason=doc.get("stop_reason")), now)
             # Fix check of #1776 (must): a dead morning's record of the parts it
@@ -4568,14 +4836,16 @@ def _done_for_you(workspace_root, now: _dt.datetime, days: int = DONE_DAYS) -> D
     return {"as_of": _iso(now), "since": _iso(since), "days": days, "kinds": kinds}
 
 
-def _thread_names(workspace_root) -> Dict[str, str]:
+def _thread_names(workspace_root, *, cap: Optional[int] = 160) -> Dict[str, str]:
+    """Each thread's name by its id, cut to `cap` characters (None: uncut,
+    for a screen that must read the whole name, cr1#1943)."""
     from entities_io import entities_collection, read_entities_json
 
     try:
         ent = read_entities_json(Path(str(workspace_root)) / "_hq" / "data" / "entities.json")
     except (FileNotFoundError, ValueError, OSError):
         return {}
-    return {str(t["id"]): str(t.get("display_name") or t.get("canonical_name") or t.get("name") or "")[:160]
+    return {str(t["id"]): str(t.get("display_name") or t.get("canonical_name") or t.get("name") or "")[:cap]
             for t in entities_collection(ent, "projects") if isinstance(t, dict) and t.get("id")}
 
 
@@ -8724,18 +8994,31 @@ def _lead_rows(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str,
     return out[:LEAD_CAP]
 
 
-def feed_plate(workspace_root, *, now_iso=None) -> Dict[str, Any]:
+def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A WRITER (building the plate mints display numbers). The Commitments
     tab, the Overdue tab and the Today tab's Move these today: the plate's own
     data view, serialized, never re-derived (`plate_view.plate_data_view` is
     the one grouping). Rows beyond `PLATE_ROW_CAP` are counted, not sent, but
     for the rows past their date, which ride `late_rows` for the Overdue tab
-    (cr1#877; `_overdue_facts`)."""
+    (cr1#877; `_overdue_facts`).
+
+    PA3 (decisions 158ae, 158da): `view_out` is handed to `plate_data_view`,
+    which clears it and fills it with the plate view it builds; it is passed
+    on only when given, so the call is exactly as before without it. The view
+    stays with the caller: it never enters this answer. It is the UNSCREENED
+    build (it names people this feed hides and carries rows it leaves out), so
+    only ids and lanes may leave it, and nothing from it reaches a page, a
+    feed or a chat unscreened. It is filled before this feed's later steps, so
+    a call that raises can still leave it filled: read it only once the call
+    has returned."""
     from plate_view import plate_data_view
 
+    if isinstance(view_out, dict):
+        view_out.pop("view", None)  # cleared here too, before anything here can raise (158ec NIT 3)
     now = _now(now_iso)
+    _out = {} if view_out is None else {"view_out": view_out}
     dv = plate_data_view(str(workspace_root), now_iso=_iso(now), measure_pages=False,
-                         source_skill=COMMITMENT_SRC)
+                         source_skill=COMMITMENT_SRC, **_out)
     rows = _plate_rows(dv)
     # cr1#725: each row's own record, read once, from the same open set the
     # plate draws (personal rows included: the page is the owner's own).
@@ -10339,7 +10622,9 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
                                   and not isinstance(raw.get("back_seq"), bool) else {}),
                                # cr1#1541: a planned move's plan and time of day,
                                # as the page sent them; the writer's own gate reads them
-                               **{k: raw[k] for k in ("plan", "at", "mins") if k in raw}})
+                               **{k: raw[k] for k in ("plan", "at", "mins") if k in raw},
+                               # S1-P23 (D50): the day a typed Later meant, dated at press
+                               **_press_date_field(raw)})
         elif kind == "person":
             # cr1#1020 slice 3: a star or an unstar on the People tab.
             if verb not in PERSON_VERBS:
@@ -10593,6 +10878,13 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
                 # Review of #1606: when the Edit was pressed, so a date press can
                 # tell a Week plan this run landed first (`hub_edit._just_planned`).
                 row["created_at"] = str(raw.get("created_at"))[:40]
+            if kind == "reminder":
+                # S1-P23 (D50): a typed Remind me day, dated at press, and the
+                # press's clock its words are dated on without it (reminders only:
+                # no other hub writer reads either)
+                row.update(_press_date_field(raw))
+                if raw.get("created_at"):
+                    row["created_at"] = str(raw.get("created_at"))[:40]
             hub.append(row)
         else:
             refused.append({"id": cid, "line": UNKNOWN_VERB_LINE.format(verb=kind or "none"),
@@ -11960,6 +12252,78 @@ def add_chat_priority(workspace_root, *, title: str = "", priority=None,
             "line": CHAT_PRIORITY_LINE.format(level=PRIORITY_NAMES[level].lower())}
 
 
+def _press_date_field(raw) -> Dict[str, str]:
+    """S1-P23: `{"date": ...}` when a page document carries a `date` shaped
+    `YYYY-MM-DD`, else `{}`. Whether it is a real day is `_press_day`'s."""
+    d = raw.get("date") if isinstance(raw, dict) else None
+    return {"date": d} if isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) else {}
+
+
+def _press_clock(c, now: _dt.datetime) -> Tuple[Optional[_dt.datetime], bool]:
+    """S1-P23 (decisions 157b, 158m), one read of the press's own clock (fix
+    check N5, 158q): `(trusted, ahead)`.
+
+    `trusted` is its `created_at` when that reads as a stamped instant no more
+    than `CLOCK_SKEW_LOG_S` ahead of the run's `now` (exactly 60 seconds ahead
+    is still trusted), else None and the caller uses the run's clock. `ahead`
+    is True only for a stamped instant more than `CLOCK_SKEW_LOG_S` ahead: the
+    page's `date` came off that same browser clock, so it is dropped too. A
+    missing, unreadable or naive (no zone) `created_at` is neither trusted
+    nor ahead: the `date` then stands."""
+    raw = str((c or {}).get("created_at") or "").strip()
+    if not raw:
+        return None, False
+    try:
+        t = _dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None, False
+    if t.tzinfo is None:
+        return None, False
+    if t > now + _dt.timedelta(seconds=CLOCK_SKEW_LOG_S):
+        return None, True
+    return t, False
+
+
+def _press_day(c, now: _dt.datetime, root, words, reminder: bool = False) -> Optional[str]:
+    """S1-P23 (D50, H2-41): the day a typed day press meant, as an ISO date,
+    or None when its words name no day.
+
+    Wait words win: they name no day, whatever else the press carries. Then
+    the page's `date`, dated when the owner pressed on the workspace clock,
+    when it is a real day not before the press's own day (that check only
+    when the press's clock can be trusted). A press clock read more than
+    `CLOCK_SKEW_LOG_S` ahead of the run's drops the `date` as well (review
+    S-P23-1), since that clock dated it; a missing, unreadable or naive one
+    is not ahead, so its `date` is used unchecked. Else the words, dated on the
+    press's clock (`created_at`, read in the workspace zone by
+    `commitment_state._now_calendar_day`), else on the run's. Floors ("that
+    day has passed") are the caller's and stay on the run's clock."""
+    import commitment_state as cs
+    from commitment_wait import parse_wait_text
+
+    text = str(words or "")
+    if parse_wait_text(text):
+        return None
+    pressed, ahead = _press_clock(c, now)
+    pressed_day = cs._now_calendar_day(_iso(pressed), workspace_path=str(root)) if pressed else None
+    d = (c or {}).get("date")
+    # review S-P23-1: a press clock found ahead drops the `date` it dated
+    if isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) and not ahead:
+        try:
+            meant = _dt.date.fromisoformat(d)
+        except ValueError:
+            meant = None
+        if meant is not None and (pressed_day is None or meant >= pressed_day):
+            return meant.isoformat()
+    clock = pressed or now
+    if reminder:
+        try:  # review N-P23-1: a raise here is this row's, never the whole hub list's
+            return _hub_day(text, clock, root)
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return cs.parse_later_when(text[:80], _iso(clock), workspace_path=str(root))
+
+
 def _hub_day(value, now, root) -> Optional[str]:
     """The day a reminder is for: an ISO date as the page sends it, "today"
     or 0 for today, else `parse_later_when` (days from today, or a date)."""
@@ -12605,7 +12969,8 @@ def _miss_terms(text: str) -> List[str]:
 
 def _miss_find(root: Path, text: str, now: _dt.datetime, *, skip_ref: str = "") -> Dict[str, Any]:
     """What the book holds for a missed item, and why the Hub did not show
-    it: `{why, terms, found_seq, found_id, source, title, thread, day}`. Read
+    it: `{why, terms, found_seq, found_id, found_n, source, title, thread,
+    day, _title_full, _thread_full}` (the last two private, see below). Read
     only.
 
     The book is read on the owner's tier (the Hub is the owner's own page, so
@@ -12624,7 +12989,13 @@ def _miss_find(root: Path, text: str, now: _dt.datetime, *, skip_ref: str = "") 
     reopened one is open) and the open list (snoozed, waiting for a yes,
     held back); a promise not open is `closed`, dated by its closing row
     (`closure_index`). A close row found by its words stands for its promise.
-    `skip_ref` leaves out the to-do this same press filed (a retry)."""
+    `skip_ref` leaves out the to-do this same press filed (a retry).
+
+    cr1#1943 (158em MUST 1): `title` and `thread` are cut to 160 characters
+    for the line; the uncut text rides beside them as `_title_full` and
+    `_thread_full`, private fields for `_miss_book_screen` alone, which
+    screens them (a name across the cut is still a name) and drops them
+    before anything is shown or written."""
     import open_list as ol
     import reminders as rm
     from closure_index import CLOSER_TYPES, closer_target_id
@@ -12668,7 +13039,7 @@ def _miss_find(root: Path, text: str, now: _dt.datetime, *, skip_ref: str = "") 
         live_reminders = {str(r.get("id")) for r in rm.load_active_reminders(root, today, surface="m_facing")}
     except Exception:  # noqa: BLE001
         live_reminders = set()
-    threads = _thread_names(root)
+    threads = _thread_names(root, cap=None)   # uncut: the screen reads the whole name (cr1#1943)
     from connector_adapters.provenance import dedup_key_of
     skip_key = dedup_key_of(skip_ref) if skip_ref else None
 
@@ -12731,10 +13102,12 @@ def _miss_find(root: Path, text: str, now: _dt.datetime, *, skip_ref: str = "") 
         d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
         th = str(ev.get("primary_thread_id") or d.get("primary_thread_id") or "")
         out.update(v)
+        full = " ".join(str(d.get("title") or d.get("summary") or d.get("subject") or "").split())
+        tfull = threads.get(th) or ""
         out.update(found_seq=ev.get("seq"), found_id=str(d.get("id") or "") or None, found_n=n,
-                   title=" ".join(str(d.get("title") or d.get("summary") or d.get("subject") or "").split())[:160],
+                   title=full[:160], _title_full=full,
                    source=str(d.get("source_ref") or ev.get("source_ref") or ""),
-                   thread=threads.get(th) or None)
+                   thread=tfull[:160] or None, _thread_full=tfull)
         if not out.get("day"):
             out["day"] = str(ev.get("ts") or "")[:10] if v["why"] != "closed" else None
         return out
@@ -12748,13 +13121,16 @@ def _miss_line(found: Dict[str, Any], filed: bool, *, tail: Optional[str] = None
              "until": found.get("until") or "later", "day": found.get("day") or "an earlier day",
              "source": (" in " + src) if src else "", "by": found.get("by") or "",
              "title": str(found.get("title") or "").strip()[:160]}
-    head = ("Found it: " + str(found.get("title") or "").strip()[:160] + ". ") if why != "not_found" else ""
+    shown = why != "not_found" and not found.get("book_held")   # cr1#1943: a held title has no head
+    head = ("Found it: " + str(found.get("title") or "").strip()[:160] + ". ") if shown else ""
     body = (MISS_LIVE_WHY.get(why) or MISS_WHY[why]).format(**words)
     searched = MISS_SEARCHED_WORDS.get(tuple(found.get("searched") or ()))
     if why == "not_found" and searched:
         body = MISS_WHY["not_found"].replace(", so it", f", nor does anything in {searched}, so it")
     if why == "not_found" and found.get("personal"):
         body += " " + MISS_PERSONAL_LINE
+    if found.get("held") or found.get("book_held"):
+        body += " " + (MISS_UNREAD_HELD_LINE if found.get("held_unread") else MISS_HELD_LINE)   # counted, never named
     if tail is None:
         tail = " Added to your list." if filed else " Nothing new was added."
     return (head + body + tail).strip()
@@ -12770,7 +13146,13 @@ def miss_search_plan(workspace_root=None, choices: Optional[List[Dict[str, Any]]
     it). The run searches the business mailbox and the meetings connector
     with each query, through the personal-source wall it read at the start
     (`connector_reads:chat_wall`): never a personal connector, never a
-    walled mailbox. At most `limit` results each, from the last `days`."""
+    walled mailbox. At most `limit` results each, from the last `days`.
+
+    cr1#1877 slice 3a: `meetings` is the meetings job's leg
+    (`miss_meetings_leg`): the server the owner set up and that
+    connector's own search spellings; with none set up, the plain
+    `meeting notes` search (and the ask beside it once the release action
+    ran, 155h); or a refused job's `line` and no meetings search at all."""
     out: List[Dict[str, Any]] = []
     seen = set()
     for c in choices or []:
@@ -12784,7 +13166,49 @@ def miss_search_plan(workspace_root=None, choices: Optional[List[Dict[str, Any]]
             continue
         seen.add(cid)
         out.append({"id": cid, "query": " ".join(terms), "terms": terms})
-    return {"searches": out, "limit": MISS_SEARCH_LIMIT, "days": MISS_SEARCH_DAYS}
+    return {"searches": out, "limit": MISS_SEARCH_LIMIT, "days": MISS_SEARCH_DAYS,
+            "meetings": miss_meetings_leg(workspace_root)}
+
+
+def miss_meetings_leg(workspace_root) -> Dict[str, Any]:
+    """The meetings half of a "Missed something?" search (cr1#1877 slice 3a),
+    from the same reader every meetings consumer uses
+    (`connector_config.connector_job("meetings", purpose="read")`):
+
+      * set: `{server_ids, search_ops}`: search only a tool on those servers,
+        by the first spelling the connector has (exact names, never a write
+        tool);
+      * refused: `{line}`, the Refusal's own line, and no meetings search;
+      * none set up: `{query: "meeting notes"}`, the plain search a seat with
+        no meetings row keeps (155h, M3 and S1), with `ask_line`
+        (`tool_discovery.MEETINGS_ASK_LINE`) beside it once the release
+        action has run (`connector_config.meetings_draft_ran`), never
+        instead of it.
+
+    Read only."""
+    from eod_helpers import UNDECLARED_MEETINGS_QUERY
+    from tool_discovery import (MEETINGS_ASK_LINE, MEETINGS_PERSONAL_LINE, MEETINGS_REFUSED_LINE,
+                                _meetings_op_candidates, meetings_row_personal)
+    try:
+        import connector_config as _cc
+        job = _cc.connector_job("meetings", workspace_root, purpose="read") if workspace_root else None
+    except Exception:  # noqa: BLE001 - an unread job is not a set one
+        job = None
+    if job is not None and _cc.is_refused(job):
+        return {"line": str(job.get("line") or MEETINGS_REFUSED_LINE)}   # 158cd N1: a refusal sentence
+    row = job.get("row") if isinstance(job, dict) else None
+    if meetings_row_personal(row):
+        return {"line": MEETINGS_PERSONAL_LINE}   # 158cd S2: a personal meetings row is searched nowhere here
+    if isinstance(row, dict) and row.get("server_id"):
+        ids = [str(x) for x in (row.get("server_ids") or [row["server_id"]]) if x]
+        return {"server_ids": ids, "search_ops": _meetings_op_candidates(row.get("provider"), "search")}
+    out: Dict[str, Any] = {"query": UNDECLARED_MEETINGS_QUERY}
+    try:
+        if workspace_root and _cc.meetings_draft_ran(workspace_root):
+            out["ask_line"] = MEETINGS_ASK_LINE
+    except Exception:  # noqa: BLE001 - no mark read, no ask
+        pass
+    return out
 
 
 #: cr1#1315: the chat the Hub's Ask, Something is wrong opens (cr1#1288;
@@ -12903,13 +13327,19 @@ def _miss_open_sources(workspace_root) -> List[str]:
     unless the mail connector is personal (a walled mailbox on a business
     server still leaves the business mailbox open), `meetings` unless the
     meetings connector is personal. An unread wall leaves both listed; the
-    skill still follows the wall it read, and every hit is held to it."""
+    skill still follows the wall it read, and every hit is held to it.
+    cr1#1877 slice 3a: `meetings` is also left out when the meetings job
+    is refused (`miss_meetings_leg` answers a line); a seat with none set up
+    keeps it (the plain search stays, 155h)."""
+    meet_ok = "line" not in miss_meetings_leg(workspace_root)
     try:
         import connector_reads as _cr
         wall = _cr.chat_wall(Path(str(workspace_root)))
     except Exception:  # noqa: BLE001
-        return ["mail", "meetings"]
+        return ["mail", "meetings"] if meet_ok else ["mail"]
     shut = {str(c.get("category") or "") for c in wall.get("connectors") or [] if isinstance(c, dict)}
+    if not meet_ok:
+        shut.add("meetings")
     return [k for k, cat in (("mail", "email"), ("meetings", "meetings")) if cat not in shut]
 
 
@@ -12940,13 +13370,14 @@ def miss_chat_answer(workspace_root=None, choice: Optional[Dict[str, Any]] = Non
     done = _miss_written(root).get(cid)
     if done:
         return {"ok": True, "already": True, "would_file": False, "why": done.get("why"),
-                "line": str(done.get("line") or "").strip()}
+                "line": _miss_replay_line(root, done)}
     now = _now(now_iso)
     ref = f"{MISS_REF_SCHEME}:{cid}"
-    found = _miss_find(root, text, now, skip_ref=ref)
+    hidden = _miss_hidden(root)   # cr1#1943: read once, for the book and the live hits
+    found = _miss_book_screen(_miss_find(root, text, now, skip_ref=ref), hidden)
     entry = (live or {}).get(cid) if isinstance(live, dict) else None
     if isinstance(entry, dict):
-        found = _miss_live(root, found, entry, inbox)
+        found = _miss_live(root, found, entry, inbox, hidden=hidden)
     # A to-do a yes filed whose record did not land is reused by the writer
     # (`_apply_miss`), which then says it was added: so this answer asks too.
     would = found["why"] in MISS_FILES or found["why"] in MISS_LIVE_FILES
@@ -12957,6 +13388,8 @@ def miss_chat_answer(workspace_root=None, choice: Optional[Dict[str, Any]] = Non
     for k in ("found_where", "title", "day", "searched"):
         if found.get(k) not in (None, "", []) and (k != "title" or found["why"] != "not_found"):
             out[k] = found[k]
+    if _miss_held_count(found):
+        out["held"] = _miss_held_count(found)   # cr1#1937, cr1#1943: a count only
     # a link only: a stored pointer from the book is not one to open
     if str(found.get("source") or "").startswith(("https://", "http://")):
         out["source"] = found["source"]
@@ -12991,8 +13424,73 @@ def _miss_walled(wall: Dict[str, Any], hit: Dict[str, Any]) -> bool:
     return False
 
 
+#: cr1#1937: what the answer adds when a match (a meeting or an email) was held because
+#: it names someone off limits or on the personal side. It never says who, or which one.
+MISS_HELD_LINE = ("A match was held back because it names someone you keep off limits or personal, "
+                  "so it is not shown here.")
+#: cr1#1937, 158do (MUST 2, NIT 7): every field of a live hit that scoring, the answer or
+#: the ledger row reads, screened for both kinds (a mail hit's sender is screened as well).
+MISS_HIT_TEXT = ("subject", "title", "snippet", "url")
+#: 158do (SHOULD 2): when who is hidden cannot be read, a held match may name no one.
+MISS_UNREAD_HELD_LINE = ("A match could not be checked against your off-limits list, so it is not shown "
+                         "here.")
+#: 158do (SHOULD 1, raised): a stored answer that names someone hidden is never replayed.
+#: 158ee (SHOULD 2): when who is hidden cannot be read, the stored answer may name no one.
+MISS_REPLAY_UNREAD_LINE = ("Command Room answered this before, but that answer could not be checked against "
+                           "your off-limits list, so it is not shown here.")
+MISS_REPLAY_HELD_LINE = ("Command Room answered this before, but that answer names someone you keep off "
+                         "limits or personal, so it is not shown here.")
+
+
+def _miss_sender(hit: Dict[str, Any]) -> Dict[str, Any]:
+    """A mail hit's sender as the Filtered list's rule reads one: the address
+    and the display name, from `sender` written as `Name <address>` or bare."""
+    raw = str(hit.get("sender") or "").strip()
+    name = str(hit.get("sender_name") or "").strip()
+    if not name and "<" in raw:
+        name = raw.split("<", 1)[0].strip().strip('"').strip()
+    return {"sender": raw, "sender_email": hit.get("sender_email") or raw, "sender_name": name,
+            "sender_person_id": hit.get("sender_person_id")}
+
+
+def _miss_held(hit: Dict[str, Any], hidden: Optional[Dict[str, Any]]) -> bool:
+    """cr1#1937: a live hit that names someone hidden (off limits or on the
+    personal side), or any hit when who is hidden cannot be read (`hidden`
+    None: fail closed). `hidden` is `_filtered_hidden`'s answer, the Inbox
+    Filtered list's own reader. Held when:
+
+    - any field that scoring, the answer or the ledger row reads
+      (`MISS_HIT_TEXT`: subject, title, snippet, url; both kinds, 158do
+      MUST 2) trips `followup_draft.title_hidden` with the hidden addresses
+      folded in, the one check every Hub reader of such a title uses;
+    - for a mail hit, its sender is hidden by the Filtered list's rule
+      (`_filtered_is_hidden`: an off-limits or personal-side address, the
+      person id, or the display name), whatever its subject (158do MUST 1),
+      or the sender line itself names someone.
+
+    The sender wall (`_miss_walled`) still runs first. A held hit is counted,
+    never named and never written."""
+    src = str(hit.get("source") or "")
+    if src not in ("mail", "meeting"):
+        return False
+    if hidden is None:
+        return True
+    import followup_draft as _fd
+    hw = hidden.get("hw")
+    texts = [hit.get(k) for k in MISS_HIT_TEXT]
+    if src == "mail":
+        texts += [hit.get("sender"), hit.get("sender_name")]
+        if _filtered_is_hidden(_miss_sender(hit), hidden):
+            return True
+    return any(_fd.title_hidden(str(t), hw) for t in texts if str(t or "").strip())
+
+
+#: cr1#1943: `_miss_live` called without the caller's read of who is hidden reads it itself.
+_MISS_UNSET: Any = object()
+
+
 def _miss_live(root: Path, found: Dict[str, Any], entry: Dict[str, Any],
-               inbox: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+               inbox: Optional[Dict[str, Any]], *, hidden: Any = _MISS_UNSET) -> Dict[str, Any]:
     """cr1#1202: the book's answer, bettered by what the live search found.
 
     `entry` is `{searched, hits}` for this press: what the run searched
@@ -13045,16 +13543,29 @@ def _miss_live(root: Path, found: Dict[str, Any], entry: Dict[str, Any],
     items = inbox.get("items") if isinstance(inbox.get("items"), list) else []
     on_tab = {str(i.get("thread_id")) for i in items if isinstance(i, dict) and i.get("thread_id")}
     hits = entry.get("hits") if isinstance(entry.get("hits"), list) else []
+    # cr1#1937: who is hidden, read once (the Inbox Filtered list's own reader); a hit naming one is held.
+    # cr1#1943: the caller reads it once for the book screen too and passes it here.
+    if hidden is _MISS_UNSET:
+        hidden = _miss_hidden(root)
+    held_n: List[int] = []
     scored = []
     for h in hits:
         if not isinstance(h, dict) or h.get("source") not in ("mail", "meeting") or _miss_walled(wall, h):
             continue
         words = set(_tokens(" ".join(str(h.get(k) or "") for k in ("subject", "title", "snippet"))))
         n = sum(1 for t in terms if t in words)
-        if n >= need:
-            scored.append((-n, 0 if h["source"] == "mail" else 1, n, h))
+        if n < need:
+            continue   # 158do SHOULD 2: a hit that could never have counted is not counted as held
+        if _miss_held(h, hidden):
+            held_n.append(n)
+            continue
+        scored.append((-n, 0 if h["source"] == "mail" else 1, n, h))
     scored.sort(key=lambda x: (x[0], x[1]))
     book_n = found.get("found_n") or 0
+    # only a held hit that could have been the answer is counted (a filing verdict it would better)
+    held = sum(1 for n in held_n if found["why"] in MISS_FILES and (found["why"] == "not_found" or n > book_n))
+    if held and hidden is None:
+        out["held_unread"] = True
     for _neg, _k, n, h in scored:
         if found["why"] not in MISS_FILES or (found["why"] != "not_found" and n <= book_n):
             break
@@ -13091,9 +13602,91 @@ def _miss_live(root: Path, found: Dict[str, Any], entry: Dict[str, Any],
             v.update(found_where="meeting", source=str(h.get("url") or "") or (f"meeting:{mid}" if mid else ""),
                      why="meeting_no_promise" if mid and _meeting_processed(root, mid) else "meeting_unprocessed")
         out.update(v)
+        out.pop("book_held", None)   # cr1#1943: the live hit answers; the book's title is not shown at all
+        if not held:
+            out.pop("held_unread", None)
+        if held:
+            out["held"] = held
         return out
     out["personal"] = personal
+    if held:
+        out["held"] = held
     return out
+
+
+def _miss_hidden(root: Path) -> Optional[Dict[str, Any]]:
+    """cr1#1943: who is hidden, read once per press (`_filtered_hidden`, the
+    Inbox Filtered list's own reader) and passed to the book screen and the
+    live search alike. None, which holds everything, when it cannot be read."""
+    try:
+        return _filtered_hidden(root)
+    except Exception:  # noqa: BLE001 - unread: hold every title
+        return None
+
+
+def _miss_book_screen(found: Dict[str, Any], hidden: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """cr1#1943: the book's match, held to the same screen as a live hit
+    (`followup_draft.title_hidden`, the hidden addresses folded in). When
+    the text the answer or the ledger row would show of the book entry (its
+    title, the thread it sits under, its pointer) names someone off limits
+    or on the personal side, or who is hidden cannot be read (`hidden` None:
+    fail closed), the verdict stands but the title, the thread and the
+    pointer are dropped, the "Found it: <title>." head goes, and the held
+    line is added (`book_held`). A verdict of "not found" shows nothing of
+    the book and is left alone.
+
+    The uncut title and thread name (`_title_full`, `_thread_full`) are what
+    is screened, never the 160-character cut (158em MUST 1), and they are
+    dropped here, whatever the verdict, so they never reach an answer or a
+    row. A screen that raises holds the match and says it could not be
+    checked (158em N2)."""
+    full = [found.get("_title_full"), found.get("_thread_full")]
+    out = {k: v for k, v in found.items() if k not in ("_title_full", "_thread_full")}
+    if out.get("why") == "not_found":
+        return out
+    texts = [full[0] or out.get("title"), full[1] or out.get("thread"), out.get("source")]
+    if not any(str(t or "").strip() for t in texts):
+        return out
+    unread = hidden is None
+    if not unread:
+        try:
+            import followup_draft as _fd
+            if not any(_fd.title_hidden(str(t), hidden.get("hw")) for t in texts if str(t or "").strip()):
+                return out
+        except Exception:  # noqa: BLE001 - a title that cannot be checked is held, and says so
+            unread = True
+    out.update(title="", thread=None, source="", book_held=1)
+    if unread:
+        out["held_unread"] = True
+    return out
+
+
+def _miss_held_count(found: Dict[str, Any]) -> Optional[int]:
+    """How many matches the answer held back: live hits (`held`) and a held
+    book title (`book_held`). A number only."""
+    n = int(found.get("held") or 0) + int(found.get("book_held") or 0)
+    return n or None
+
+
+def _miss_replay_line(root: Path, stored: Dict[str, Any]) -> str:
+    """158do (SHOULD 1, raised): a stored answer's line, screened again at read
+    time before the chat or the Hub's retry replays it: written before this
+    fix, or before the owner put that person off limits. When it names
+    someone hidden, or who is hidden cannot be read, `MISS_REPLAY_HELD_LINE`
+    instead, never the stored words."""
+    line = str((stored or {}).get("line") or "").strip()
+    if not line:
+        return ""
+    try:
+        import followup_draft as _fd
+        hidden = _filtered_hidden(root)
+        if hidden is None:
+            return MISS_REPLAY_UNREAD_LINE
+        if _fd.title_hidden(line, hidden.get("hw")):
+            return MISS_REPLAY_HELD_LINE
+    except Exception:  # noqa: BLE001 - a line that cannot be checked is not replayed
+        return MISS_REPLAY_UNREAD_LINE
+    return line
 
 
 def _meeting_processed(root: Path, meeting_id: str) -> bool:
@@ -13141,7 +13734,7 @@ def _apply_miss(root: Path, c: Dict[str, Any], actor: str, now: _dt.datetime,
     choice_id = str(c.get("id") or "").strip()
     if choice_id and choice_id in answered:
         d = answered[choice_id]
-        return {"outcome": "applied", "replayed": True, "line": d.get("line") or "",
+        return {"outcome": "applied", "replayed": True, "line": _miss_replay_line(root, d),
                 "why": d.get("why"), "commitment_id": d.get("filed_id")}
     if not text:
         return {"outcome": "error", "line": MISS_NEEDS_TEXT_LINE}
@@ -13150,10 +13743,11 @@ def _apply_miss(root: Path, c: Dict[str, Any], actor: str, now: _dt.datetime,
     # A retry after the to-do landed but the record did not: reuse that
     # to-do, and leave it out of the search so it is not its own answer.
     filed_id = _todo_id(events_path, ref) if choice_id else None
-    found = _miss_find(root, text, now, skip_ref=ref)
+    hidden = _miss_hidden(root)   # cr1#1943: read once, for the book and the live hits
+    found = _miss_book_screen(_miss_find(root, text, now, skip_ref=ref), hidden)
     entry = (live or {}).get(choice_id) if isinstance(live, dict) and choice_id else None
     if isinstance(entry, dict):
-        found = _miss_live(root, found, entry, inbox)
+        found = _miss_live(root, found, entry, inbox, hidden=hidden)
     if (found["why"] in MISS_FILES or found["why"] in MISS_LIVE_FILES) and not filed_id:
         out = cs.create_personal_task(str(root), title=text[:240], owner_id=actor, source_ref=ref,
                                       source_skill=SOURCE_SKILL, source=TODO_SOURCE)
@@ -13164,7 +13758,8 @@ def _apply_miss(root: Path, c: Dict[str, Any], actor: str, now: _dt.datetime,
             "found_seq": found.get("found_seq"), "found_id": found.get("found_id"),
             "found_source": found.get("source") or None, "filed_id": filed_id,
             "terms": found.get("terms") or [], "found_where": found.get("found_where"),
-            "filter": found.get("filter"), "rule": found.get("rule"), "searched": found.get("searched")}
+            "filter": found.get("filter"), "rule": found.get("rule"), "searched": found.get("searched"),
+            "held": _miss_held_count(found)}
     append_event(root / "_hq" / "data" / "events.jsonl",
                  {"type": MISS_EVENT, "source_skill": SOURCE_SKILL, "person_ids": [actor] if actor else [],
                   "data": {k: v for k, v in data.items() if v not in (None, "", [])}},
@@ -13282,7 +13877,9 @@ def apply_hub_choices(workspace_root, choices: Optional[List[Dict[str, Any]]] = 
                     results.append(r)
                     continue
                 undated = inp.get("undated") is True and not str(inp.get("when") or "").strip()
-                when, why = (None, None) if undated else _hub_day_checked(inp.get("when"), now, root)
+                # S1-P23: the day meant at press; the floor stays on the run's clock
+                when, why = (None, None) if undated else _hub_day_checked(
+                    _press_day(c, now, root, inp.get("when"), reminder=True) or inp.get("when"), now, root)
                 # owner ruling 153 (cr1#1867): "Remind me" on an item whose words are held keeps none of them
                 if text and _reminder_ref_held(root, ref, text, _rem_memo):
                     text = HELD_ITEM_WORDS
@@ -14456,7 +15053,8 @@ def _pile_gate(workspace_root, c: Dict[str, Any], cid: str, verb: str, now: _dt.
     if verb == "snooze":
         import commitment_state as cs
 
-        when = cs.parse_later_when(str(c.get("input") or "")[:80], _iso(now), workspace_path=str(workspace_root))
+        # S1-P23: the day meant at press; the floor (`day`) stays on the run's clock
+        when = _press_day(c, now, workspace_root, c.get("input"))
         day = cs._now_calendar_day(_iso(now), workspace_path=str(workspace_root))
         # Review of #1663 (item 1): a pile's move goes to a day after today. A
         # move to today, from a feed read on an earlier day, would leave the
@@ -14629,6 +15227,74 @@ def apply_commitment_choices(workspace_root, choices: Optional[List[Dict[str, An
                                              now_iso=now_iso, batch_id=batch_id, run_id=run_id)
 
 
+#: The order the commitment writer lands a batch in: notes, then snoozes,
+#: then the rest, each by `created_at` (so a note and a close pressed
+#: together both land). S1-P06 review (158l, S1): the save sorts each
+#: writer's rows by that writer's own key before it chunks them.
+COMMITMENT_APPLY_ORDER = {"context": 0, "snooze": 1}
+
+
+def _commitment_apply_key(c: Dict[str, Any]) -> Tuple[int, str]:
+    """The commitment writer's sort key: `(order_rank, created_at)`."""
+    return (COMMITMENT_APPLY_ORDER.get(str(c.get("action") or ""), 2), str(c.get("created_at") or ""))
+
+
+def _created_key(c: Dict[str, Any]) -> str:
+    """The pressed-order key the Meeting plan writer sorts by."""
+    return str(c.get("created_at") or "")
+
+
+def _verb_of(c: Dict[str, Any]) -> str:
+    return str(c.get("action") or "").strip().lower()
+
+
+def _prepedit_apply_key(c: Dict[str, Any]) -> Tuple[bool, str]:
+    """The prep-edit writer's key (`hub_prep_edit.apply_choices`): in the order
+    pressed, every Undo last."""
+    return (_verb_of(c) == "undo", str(c.get("created_at") or ""))
+
+
+def _stillyours_apply_key(c: Dict[str, Any]) -> bool:
+    """The "Still yours?" writer's key (`still_yours.review_apply`): every Undo
+    first, the rest in the order given (a stable sort keeps read order)."""
+    return _verb_of(c) != "undo"
+
+
+#: S1-P06 review (158l, S1; finished in 158ag): each writer that orders its
+#: batch, by the key it orders by. A writer not named keeps the page's read
+#: order, as it does itself. Focus is ordered by `_focus_in_order`.
+SAVE_ROW_KEYS = {"commitment": _commitment_apply_key, "meetplan": _created_key, "prepedit": _prepedit_apply_key,
+                 "stillyours": _stillyours_apply_key}
+
+
+def _focus_in_order(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """158ag (S1): Focus presses in `hub_focus.sequence`'s order across the
+    whole save, before they are chunked: every add, remove and Undo in the
+    order pressed, then the orders in the order pressed, then any Undo of an
+    order. A chunk boundary then never runs "Out X" before the "Add X"
+    pressed ahead of it, and two orders land newest last. One difference
+    from one call (158cj NIT 1): two orders split by a boundary both run, so
+    an Undo of the newer one returns to the older one (what the page showed),
+    where one call replaces the older one and the Undo returns past it."""
+    order_ids = {str(c.get("id") or "") for c in rows if _verb_of(c) == "order"}
+
+    def rank(c: Dict[str, Any]) -> int:
+        if _verb_of(c) == "order":
+            return 1
+        if _verb_of(c) == "undo" and str(c.get("back_of") or "") in order_ids:
+            return 2
+        return 0
+    return sorted(rows, key=lambda c: (rank(c), str(c.get("created_at") or "")))
+
+
+def _hub_row_weight(r: Dict[str, Any]) -> int:
+    """158ag (SHOULD 3): the writes one Hub press costs in its chunk. An "Add
+    to my list" to-do is two: the to-do, and its Focus pick written inside the
+    same chunk (S2a)."""
+    inp = r.get("input") if isinstance(r.get("input"), dict) else {}
+    return 2 if (r.get("kind") == "todo" and r.get("action") == "add" and inp.get("focus") is True) else 1
+
+
 def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_iso,
                                   batch_id, run_id) -> Dict[str, Any]:
     """`apply_commitment_choices`' work, inside its one log read."""
@@ -14683,7 +15349,7 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
         ledger_open = set()
     # A note and a snooze land first; a close and a reopen land in the order
     # they were pressed, against the state the batch has written so far.
-    order = {"context": 0, "snooze": 1}
+    order = COMMITMENT_APPLY_ORDER
     counted_now: Optional[set] = None  # the overdue verdict, read once if a snooze needs it
     pile_memo: Dict[str, Any] = {}  # cr1#1540: the piles as the book stands, and what this batch wrote
     from hub_work import pile_batch as _pile_batch
@@ -14763,8 +15429,7 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
             pile_memo.pop("sets", None)
 
     _held_memo: Dict[str, Any] = {}
-    for c in sorted(rows, key=lambda c: (order.get(str(c.get("action") or ""), 2),
-                                         str(c.get("created_at") or ""))):
+    for c in sorted(rows, key=_commitment_apply_key):
         cid = str(c.get("commitment_id") or "").strip()
         verb = str(c.get("action") or "").strip().lower()
         deferred: Optional[Dict[str, Any]] = None
@@ -14967,20 +15632,30 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                     handler = {"status": "needs_input", "error": "empty_note",
                                "commitment_id": cid}
                 else:
+                    import note_screen as _note_screen
                     from orphan_note import reroute_orphan_note
 
-                    handler = reroute_orphan_note(str(workspace_root), text,
-                                                  source_event_seq=seqs[cid],
-                                                  source_skill=COMMITMENT_SRC)
-                    st = (handler or {}).get("status")
-                    if st in ("noted", "already_noted"):
-                        r.update(outcome="applied",
-                                 line=f"Note saved on {handler.get('target_kind')} {handler.get('target_id')}.")
+                    # S3r-9a (decision 158av, S2a): an older page's Add context still
+                    # lands here, so its words are screened as every Add context is,
+                    # failing closed; a held note writes nothing and names no one.
+                    held = _note_screen.screen_note_words(workspace_root, c.get("input"), stored=text)
+                    if held is not None:
+                        handler = dict(held, commitment_id=cid)
+                        r.update(outcome="refused", line=held["line"])
                     else:
-                        r.update(outcome="error", line=(handler or {}).get("line") or NO_HOME_LINE)
+                        handler = reroute_orphan_note(str(workspace_root), text,
+                                                      source_event_seq=seqs[cid],
+                                                      source_skill=COMMITMENT_SRC)
+                        st = (handler or {}).get("status")
+                        if st in ("noted", "already_noted"):
+                            r.update(outcome="applied",
+                                     line=f"Note saved on {handler.get('target_kind')} {handler.get('target_id')}.")
+                        else:
+                            r.update(outcome="error", line=(handler or {}).get("line") or NO_HOME_LINE)
             elif verb == "snooze":
-                when = cs.parse_later_when(str(c.get("input") or "")[:80], _iso(now),
-                                           workspace_path=str(workspace_root))
+                # S1-P23 (D50): the day meant at press (wait words name none);
+                # `apply_later`'s floor stays on the run's clock
+                when = _press_day(c, now, workspace_root, c.get("input"))
                 # cr1#1291: "waiting on <event>" holds it with no date.
                 waited = None if when else _wait_typed(workspace_root, cid, c, actor, now, label)
                 if waited:
@@ -15511,10 +16186,60 @@ def _apply_line(applied: int, refused: int, failed: List[str], recorded: int, mo
     return (line + (" " + more if more else "")).strip()
 
 
+#: S1-P06 (S1_Speed 5.11, 5.18; D6): the save's time budget on the script
+#: path, from the call's own start on a monotonic clock: the quick call and
+#: the slow call. `None` (the prose path, the Morning) is no budget.
+UPDATE_SAVE_BUDGET_S = 50
+UPDATE_SAVE_SLOW_BUDGET_S = 90
+#: The device call bound the quick call must stay under (5.18).
+DEVICE_CALL_BUDGET_S = 80
+#: The budget is checked between chunks of this many presses, never inside a
+#: writer call: a chunk that starts always finishes (about 18 s at the
+#: measured worst rate of 88 s per 50 presses, 5.19).
+SAVE_CHUNK_MAX = 10
+#: The claim-age fence: a press this run claimed is not written once its
+#: claim is this close to lapsing (20 minutes less this margin, 1,080 s), so
+#: a run that paused never writes a press another run may already hold.
+CLAIM_FENCE_MARGIN_S = 120
+#: The light and receipt line for fenced presses (never a row's).
+SAVE_FENCED_LINE = "{n} more are saved by the next update."
+#: The save's answer when the light it was handed is not this run's.
+SAVE_STOOD_DOWN_LINE = "Another update holds the light now, so this one wrote nothing."
+#: 5.19: the end of the budgeted call, on the monotonic clock, for a writer
+#: that keeps its own deadline (clean_start.second_pass); None outside one.
+SAVE_DEADLINE: "contextvars.ContextVar[Optional[float]]" = contextvars.ContextVar("SAVE_DEADLINE", default=None)
+
+
+def _save_clock() -> float:
+    """The save budget's clock: monotonic, so a wall-clock step can neither
+    stretch nor cut a call. One seam, replaced in tests."""
+    import time as _time
+
+    return _time.monotonic()
+
+
+def _claim_fenced(at_value: Any, now: _dt.datetime, minutes: Optional[int] = None) -> bool:
+    """S1-P06 (D6): this run's own claim is too old to write on: claimed over
+    `minutes*60 - CLAIM_FENCE_MARGIN_S` seconds ago (`minutes` is the claim's
+    own limit: `CLAIM_STALE_MINUTES` for a choice, `PAGE_RECORD_CLAIM_MINUTES`
+    for a page record), or with no readable time (which `_claim_live` reads
+    as unclaimed). A time in the future is not fenced, as `_claim_live`
+    treats it."""
+    at = _parse(at_value) if at_value else None
+    if at is None:
+        return True
+    lim = CLAIM_STALE_MINUTES if minutes is None else int(minutes)
+    return (now - at).total_seconds() > lim * 60 - CLAIM_FENCE_MARGIN_S
+
+
+#: 158l (NIT3): each claim field the fence reads, and the limit it lapses at.
+_FENCE_MINUTES = {"claimed_at": CLAIM_STALE_MINUTES, "record_claimed_at": PAGE_RECORD_CLAIM_MINUTES}
+
+
 def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
               page: Optional[List[Any]] = None, status: Optional[Dict[str, Any]] = None, *,
               run_id: str = "", fired_via: str = "scheduled", n_more: int = 0,
-              now_iso=None, task: str = "apply") -> Dict[str, Any]:
+              now_iso=None, task: str = "apply", budget_s: Optional[float] = None) -> Dict[str, Any]:
     """A WRITER. The second of Apply's two calls (cr1#1608): everything the
     old leg did one step at a time, in one call under one read of the log.
 
@@ -15550,9 +16275,19 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
         the receipt at its end; nothing is written for those here;
       * the receipt is written here when `next` is `done`.
 
-    No time is passed in by the run: every stamp is this call's own clock."""
+    No time is passed in by the run: every stamp is this call's own clock.
+
+    S1-P06 (D6): every list is written in chunks of `SAVE_CHUNK_MAX`, and at
+    each chunk's start a press whose own claim is too old (`_claim_fenced`)
+    is left out: not written, still claimed, counted as `fenced`. With
+    `budget_s` (the script path) a chunk is started only within that many
+    seconds of the call's start; the presses not reached stay claimed and
+    unwritten, and the answer is `next: "continue"` with `left`, no
+    connectors (those go with the call that finishes the save)."""
     rid = str(run_id or "").strip()
     now = _now(now_iso)
+    # 158l (NIT1): the budget and the fence clock start beside `now`, at the call's own start
+    t0 = _save_clock()
     now_s = _iso(now)
     if len(rid) < 8:
         bad = "A claim needs this run's own id (8 characters or more)."
@@ -15569,7 +16304,50 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
     recs = plan_page_records(workspace_root, page, run_id=rid, now_iso=now_s)
     held_recs = set(recs.get("held") or [])
     results: Dict[str, Dict[str, Any]] = {}
-    for r in plan.get("refused") or []:
+    deadline = (t0 + float(budget_s)) if budget_s is not None else None
+    fenced: List[str] = []
+    stopped = [False]
+
+    def _fence_now() -> _dt.datetime:
+        # the computer's clock at this chunk: the call's own instant plus the time spent
+        return now + _dt.timedelta(seconds=max(0.0, _save_clock() - t0))
+
+    def _keep(rows: List[Dict[str, Any]], field: str = "claimed_at") -> List[Dict[str, Any]]:
+        at = _fence_now()
+        out_rows = []
+        for row in rows:
+            did = str(row.get("id") or "")
+            if did and _claim_fenced((docs.get(did) or {}).get(field), at, _FENCE_MINUTES[field]):
+                if did not in fenced:
+                    fenced.append(did)
+                continue
+            out_rows.append(row)
+        return out_rows
+
+    def _chunked(rows: List[Dict[str, Any]], field: str = "claimed_at", weight=None):
+        # 158ag (SHOULD 3): `weight` is the writes a row costs; a chunk never
+        # holds more than SAVE_CHUNK_MAX writes (one row always fits)
+        groups: List[List[Dict[str, Any]]] = []
+        cur: List[Dict[str, Any]] = []
+        used = 0
+        for r in rows:
+            w = max(1, int(weight(r))) if weight is not None else 1
+            if cur and used + w > SAVE_CHUNK_MAX:
+                groups.append(cur)
+                cur, used = [], 0
+            cur.append(r)
+            used += w
+        if cur:
+            groups.append(cur)
+        for g in groups:
+            if deadline is not None and _save_clock() >= deadline:
+                stopped[0] = True
+                return
+            kept_rows = _keep(g, field)
+            if kept_rows:
+                yield kept_rows
+
+    for r in _keep([x for x in plan.get("refused") or [] if isinstance(x, dict) and x.get("id")]):
         if isinstance(r, dict) and r.get("id"):
             results[str(r["id"])] = {"outcome": "refused", "line": r.get("line") or ""}
 
@@ -15594,32 +16372,79 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
                ("stillyours", _apply_still_yours), ("meetplan", _apply_meetplan), ("prepedit", _apply_prepedit),
                (PAGE_DRAFT_KIND, apply_page_drafts))
     hub_rows = [r for r in plan.get("hub") or [] if str(r.get("kind") or "") != "miss"]
-    miss_ids = [str(r.get("id")) for r in plan.get("hub") or [] if str(r.get("kind") or "") == "miss"]
-    inbox_ids = [str(r.get("id")) for r in plan.get("inbox") or [] if r.get("id")]
+    miss_rows = [r for r in plan.get("hub") or [] if str(r.get("kind") or "") == "miss" and r.get("id")]
+    inbox_rows = [r for r in plan.get("inbox") or [] if isinstance(r, dict) and r.get("id")]
+    connector_ids = {str(r.get("id")) for r in miss_rows + inbox_rows}
+    miss_ids: List[str] = []
+    inbox_ids: List[str] = []
     rec_entries = [e for e in recs.get("entries") or [] if str(e.get("id")) in held_recs]
     cal_entries = [e for e in recs.get("calendar") or [] if str(e.get("id")) in held_recs]
     rec_results: Dict[str, Dict[str, Any]] = {}
     from events_io import OneLogRead
 
-    with OneLogRead():
+    _deadline_tok = SAVE_DEADLINE.set(deadline)
+    try:
+      with OneLogRead():
         for kind, fn in writers:
             rows = list(plan.get(kind) or [])
             if not rows:
                 continue
+            if kind in SAVE_ROW_KEYS:
+                # 158l (S1): the writer's own order across the whole batch, so a
+                # chunk boundary never puts a close before its note
+                rows = sorted(rows, key=SAVE_ROW_KEYS[kind])
             kw: Dict[str, Any] = {"resolved_by": "", "now_iso": now_s}
             if kind == "commitment":
                 kw["run_id"] = rid
+            for chunk in _chunked(rows):
+                try:
+                    ans = fn(workspace_root, chunk, **kw)
+                except Exception as exc:  # noqa: BLE001 - this list failed; the others still land
+                    ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
+                _take(kind, chunk, ans or {})
+            if stopped[0]:
+                break
+        # review round 1 of #1823 (should-fix 4): "Add to my list" (and a row
+        # dropped into To do) is ONE to-do press with `input.focus`; the to-do
+        # it lands is put in Focus here, in the same run, under the press's own
+        # id, so a replay is applied once and a reload can never split the two.
+        # 158l (S2a): the picks are written inside the chunk that landed their
+        # to-dos, so the budget counts them and the pair never splits
+        def _picks_of(chunk_rows: List[Dict[str, Any]]) -> None:
+            picks = []
+            for r in chunk_rows:
+                inp_ = r.get("input") if isinstance(r.get("input"), dict) else {}
+                got_ = results.get(str(r.get("id") or "")) or {}
+                if (r.get("kind") == "todo" and r.get("action") == "add" and inp_.get("focus") is True
+                        and got_.get("outcome") in ("applied", "already") and got_.get("commitment_id")):
+                    picks.append({"id": str(r["id"]) + ":focus", "action": "add", "title": str(r.get("title") or "")[:200],
+                                  "commitment_id": str(got_["commitment_id"])[:80],
+                                  "created_at": str((docs.get(str(r["id"])) or {}).get("created_at") or "")[:40],
+                                  "_of": str(r["id"])})
+            if not picks:
+                return
             try:
-                ans = fn(workspace_root, rows, **kw)
-            except Exception as exc:  # noqa: BLE001 - this list failed; the others still land
-                ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
-            _take(kind, rows, ans or {})
-        if hub_rows:
-            try:
-                ans = apply_hub_choices(workspace_root, hub_rows, resolved_by="", now_iso=now_s)
+                ans_f = _apply_focus(workspace_root, [{k: v for k, v in p_.items() if k != "_of"} for p_ in picks],
+                                     resolved_by="", now_iso=now_s) or {}
             except Exception as exc:  # noqa: BLE001
-                ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
-            _take("hub", hub_rows, ans or {})
+                ans_f = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
+            got_f = {str(x.get("id")): x for x in ans_f.get("results") or [] if isinstance(x, dict)}
+            for p_ in picks:
+                f_ = got_f.get(p_["id"]) or {}
+                ok_ = f_.get("outcome") in ("applied", "already")
+                results[p_["_of"]]["in_focus"] = ok_
+                if not ok_:
+                    # the to-do landed; say plainly it is not in Focus
+                    results[p_["_of"]]["line"] = (str(results[p_["_of"]].get("line") or "") + " " + TODO_NOT_IN_FOCUS_LINE).strip()
+
+        if hub_rows and not stopped[0]:
+            for chunk in _chunked(hub_rows, weight=_hub_row_weight):
+                try:
+                    ans = apply_hub_choices(workspace_root, chunk, resolved_by="", now_iso=now_s)
+                except Exception as exc:  # noqa: BLE001
+                    ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
+                _take("hub", chunk, ans or {})
+                _picks_of(chunk)
         # cr1#1785 page part: Focus after the Hub's presses, so "Add to my list"
         # lands the typed to-do first and its pick then names the new item
         focus_rows = [dict(r) for r in plan.get("focus") or []]
@@ -15635,52 +16460,34 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
                                                       f"{TODO_REF_SCHEME}:{fc}") or "")[:80]
                 except Exception:  # noqa: BLE001 - unnamed: the store refuses the pick, as before
                     pass
-        if focus_rows:
-            try:
-                ans = _apply_focus(workspace_root, focus_rows, resolved_by="", now_iso=now_s)
-            except Exception as exc:  # noqa: BLE001
-                ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
-            _take("focus", focus_rows, ans or {})
-        # review round 1 of #1823 (should-fix 4): "Add to my list" (and a row
-        # dropped into To do) is ONE to-do press with `input.focus`; the to-do
-        # it lands is put in Focus here, in the same run, under the press's own
-        # id, so a replay is applied once and a reload can never split the two
-        _picks = []
-        for r in hub_rows:
-            inp_ = r.get("input") if isinstance(r.get("input"), dict) else {}
-            got_ = results.get(str(r.get("id") or "")) or {}
-            if (r.get("kind") == "todo" and r.get("action") == "add" and inp_.get("focus") is True
-                    and got_.get("outcome") in ("applied", "already") and got_.get("commitment_id")):
-                _picks.append({"id": str(r["id"]) + ":focus", "action": "add", "title": str(r.get("title") or "")[:200],
-                               "commitment_id": str(got_["commitment_id"])[:80],
-                               "created_at": str((docs.get(str(r["id"])) or {}).get("created_at") or "")[:40],
-                               "_of": str(r["id"])})
-        if _picks:
-            try:
-                ans = _apply_focus(workspace_root, [{k: v for k, v in p_.items() if k != "_of"} for p_ in _picks],
-                                   resolved_by="", now_iso=now_s) or {}
-            except Exception as exc:  # noqa: BLE001
-                ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
-            got_f = {str(x.get("id")): x for x in ans.get("results") or [] if isinstance(x, dict)}
-            for p_ in _picks:
-                f_ = got_f.get(p_["id"]) or {}
-                ok_ = f_.get("outcome") in ("applied", "already")
-                results[p_["_of"]]["in_focus"] = ok_
-                if not ok_:
-                    # the to-do landed; say plainly it is not in Focus
-                    results[p_["_of"]]["line"] = (str(results[p_["_of"]].get("line") or "") + " " + TODO_NOT_IN_FOCUS_LINE).strip()
+        if focus_rows and not stopped[0]:
+            # 158ag (S1): the Focus writer's own order across the whole save
+            for chunk in _chunked(_focus_in_order(focus_rows)):
+                try:
+                    ans = _apply_focus(workspace_root, chunk, resolved_by="", now_iso=now_s)
+                except Exception as exc:  # noqa: BLE001
+                    ans = {"ok": False, "line": ROW_ERROR_LINE, "error": f"{type(exc).__name__}: {exc}"[:240]}
+                _take("focus", chunk, ans or {})
         for entries, fn in ((rec_entries, record_page_sends), (cal_entries, record_calendar_changes)):
-            if not entries:
+            if not entries or stopped[0]:
                 continue
-            try:
-                ans = fn(workspace_root, entries, now_iso=now_s) or {}
-            except Exception as exc:  # noqa: BLE001
-                ans = {"ok": False, "line": ROW_ERROR_LINE}
-            got = {str(x.get("id")): x for x in (ans.get("results") or []) if isinstance(x, dict)}
-            for e in entries:
-                did = str(e.get("id"))
-                x = got.get(did) or {"outcome": "error", "line": RECORD_UNCONFIRMED_LINE}
-                rec_results[did] = dict(x, _cal=fn is record_calendar_changes)
+            for chunk in _chunked(entries, "record_claimed_at"):
+                try:
+                    ans = fn(workspace_root, chunk, now_iso=now_s) or {}
+                except Exception as exc:  # noqa: BLE001
+                    ans = {"ok": False, "line": ROW_ERROR_LINE}
+                got = {str(x.get("id")): x for x in (ans.get("results") or []) if isinstance(x, dict)}
+                for e in chunk:
+                    did = str(e.get("id"))
+                    x = got.get(did) or {"outcome": "error", "line": RECORD_UNCONFIRMED_LINE}
+                    rec_results[did] = dict(x, _cal=fn is record_calendar_changes)
+        if not stopped[0]:
+            # 158l (S4): a connector press is fenced at hand-off like every other,
+            # so a run that paused never drafts or sends what another run now holds
+            miss_ids = [str(r.get("id")) for r in _keep(miss_rows)]
+            inbox_ids = [str(r.get("id")) for r in _keep(inbox_rows)]
+    finally:
+        SAVE_DEADLINE.reset(_deadline_tok)
 
     writes: List[Dict[str, Any]] = []
     applied = refused = recorded = 0
@@ -15738,11 +16545,16 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
             writes.append(_pinned(did, {"book_record_line": RECORD_UNCONFIRMED_LINE}, doc.get("_version")))
     more = CLAIM_MORE_LINE.format(n=int(n_more)) if int(n_more or 0) > 0 else ""
     line = _apply_line(applied, refused, failed, recorded, more, partial)
+    if fenced:
+        line = (line + " " + SAVE_FENCED_LINE.format(n=len(fenced))).strip()
     counts = _apply_counts(applied, refused, len(failed), recorded)
     updating = str(task or "") == "update"
     # cr1#1722: the Update's own rebuild does the feeds, so only a connector
     # part is left for the detail steps.
     left = bool(inbox_ids or miss_ids) if updating else bool(inbox_ids or miss_ids or feeds)
+    if stopped[0]:
+        # S1-P06: `continue` before `detail`; the connectors go with the call that finishes
+        inbox_ids, miss_ids, left = [], [], False
     light = None
     if not left and not updating:
         light = _apply_light(workspace_root, status, rid, line, bool(failed), now_s)
@@ -15752,6 +16564,16 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
               "next": "detail" if left else "done", "line": line, "counts": counts,
               "connectors": {"inbox": inbox_ids, "miss": miss_ids}, "feeds": feeds,
               "results": {k: v for k, v in results.items()}}
+    # S1-P06: new keys only when they say something, so an answer with none is today's
+    if fenced:
+        answer["fenced"] = len(fenced)
+    if stopped[0]:
+        planned = {str(r.get("id")) for k in [w for w, _f in writers] + ["hub", "focus"]
+                   for r in plan.get(k) or [] if isinstance(r, dict) and r.get("id")}
+        planned |= {str(e.get("id")) for e in rec_entries + cal_entries}
+        planned |= connector_ids  # 158l (NIT2): a stopped call defers its connector presses too
+        answer["next"] = "continue"
+        answer["left"] = len(planned - set(results) - set(rec_results) - set(fenced))
     if updating:
         answer["feeds"] = []
         answer["touched"] = touched
@@ -15760,6 +16582,10 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
         answer["keys"] = sorted(set(pkeys))
         answer["first_failed"] = failed[0] if failed else ""
         answer["first_partial"] = partial[0] if partial else ""
+        # S1-P06: the ids this call wrote (results and page records), for the run's own record
+        answer["written"] = sorted({str(w.get("doc_id")) for w in writes if w.get("doc_id")})
+        # 158l (M1): the ids it fenced, kept by the run as a union across its calls
+        answer["fenced_ids"] = sorted(fenced)
     return answer
 
 
@@ -17173,7 +17999,8 @@ def _saved_docs(reads_dir: str, coll: str) -> List[Tuple[str, Dict[str, Any], Op
 
 
 def refresh_start(reads_dir: str, out_dir: str, *, now_iso=None, leg: str = "refresh",
-                  whole: bool = False) -> Dict[str, Any]:
+                  whole: bool = False, path: str = "prose", answers_req: Optional[str] = None,
+                  runner: Optional[str] = None) -> Dict[str, Any]:
     """cr1#1638: the refresh's page-side start, run where the page's database
     tool runs, from the page's own reads saved as files (`list` on `status`
     and `query` on applied `choices`, each with `out_dir`), so no page
@@ -17205,7 +18032,23 @@ def refresh_start(reads_dir: str, out_dir: str, *, now_iso=None, leg: str = "ref
     light, a light it settles, a choice it clears) with no version found is
     never written unpinned: the answer is `ok: false` with
     `PAGE_VERSIONS_UNREAD_LINE`, the documents in `unversioned`, and no
-    batches. A light not in the read is new and its claim carries no pin."""
+    batches. A light not in the read is new and its claim carries no pin.
+
+    S1-P07 (5.10, 5.11; D6): the Update's claim publishes its limits. `path:
+    "script"` writes `UPDATE_LIMITS_SCRIPT` with the claim's own time as the
+    first beat (`beat_at`, `beat_n: 0`); the prose path and `whole` (the
+    Morning) write `UPDATE_LIMITS_PROSE` and no beat. The busy check is
+    `light_dead`'s: a beating light is taken over once its last beat is older
+    than its own limit, a light with no beat after 15 minutes as before. A
+    beat (or, with none, an `at`) ahead of this clock counts fresh and the
+    answer says `clock_skew_s`; 158l (S6) as decided in 158aj: on this
+    computer's second sighting of the same stamp and version, at least the
+    light's own limit after its first (158cj), that busy stop also carries
+    `batches[0]`, one pinned `light_clamp` write setting the field to this
+    clock's now, for the run to send before it stops, so a stopped run is
+    taken over on real time; a live run beats between sightings and is never
+    clamped. Either leg. `answers_req` and `runner` (P08) ride the
+    claim when given."""
     now = _now(now_iso)
     now_s = _iso(now)
     leg = "update" if str(leg or "") == "update" else "refresh"
@@ -17215,17 +18058,27 @@ def refresh_start(reads_dir: str, out_dir: str, *, now_iso=None, leg: str = "ref
     if leg == "update":
         # the Update's page read holds waiting choices too; only applied ones are cleared
         choices = [(d, f, v) for d, f, v in choices if f.get("applied") is True]
-    own = next(((f, v) for d, f, v in statuses if d == leg), (None, None))
-    light, light_v = own
+    own = next(((d, f, v) for d, f, v in statuses if d == leg), (None, None, None))
+    own_doc, light, light_v = own
     run_id = ""
     scope = "all"
+    skew = light_dead(light, now, minutes=REFRESH_CLAIM_MINUTES)[1] if isinstance(light, dict) else None
     if isinstance(light, dict) and str(light.get("state") or "") == "running" \
             and not running_timed_out(light, now_iso=now_s, minutes=REFRESH_CLAIM_MINUTES):
         if light.get("claimed_by"):
             busy = REFRESH_BUSY_LINE
             if leg == "update":
                 busy = UPDATE_BUSY_LINE if str(light.get("scope") or "") == "all" else UPDATE_BUSY_NARROW_LINE
-            return {"ok": True, "stop": True, "run_id": "", "line": busy, "batches": []}
+            stop = {"ok": True, "stop": True, "run_id": "", "line": busy, "batches": []}
+            if skew is not None:
+                stop["clock_skew_s"] = skew
+                # 158l (S6) as decided in 158aj: the light ahead of this clock is set
+                # back to it, pinned, only on this computer's second sighting of
+                # the same stamp, so a live run (which beats between) never is
+                clamp = _clock_clamp_of(light, light_v, str(own_doc or leg), now_s, minutes=REFRESH_CLAIM_MINUTES)
+                if clamp is not None:
+                    stop["batches"] = [[clamp]]
+            return stop
         if light.get("by_page") and light.get("run_id"):
             run_id = str(light["run_id"])
             if leg == "update" and str(light.get("scope") or "") == "touched" and not whole:
@@ -17247,6 +18100,17 @@ def refresh_start(reads_dir: str, out_dir: str, *, now_iso=None, leg: str = "ref
     claim["claimed_by"] = run_id
     if leg == "update":
         claim["scope"] = scope  # early review of #1776 (must 2): what a busy stop behind it reads
+        # S1-P07: the limits as data; only the script path beats
+        script = str(path or "") == "script" and not whole
+        claim["limits"] = dict(UPDATE_LIMITS_SCRIPT if script else UPDATE_LIMITS_PROSE)
+        claim["path"] = "script" if script else "prose"
+        if script:
+            claim["beat_at"] = now_s
+            claim["beat_n"] = 0
+        if answers_req is not None:
+            claim["answers_req"] = str(answers_req)
+        if runner is not None:
+            claim["runner"] = str(runner)
     claim_file = out / ("status__" + leg + ".json")
     claim_file.write_text(json.dumps(claim, separators=(",", ":")), encoding="utf-8")
     first: Dict[str, Any] = {"op": "set", "collection": "status", "doc_id": leg, "file_path": str(claim_file)}
@@ -17795,15 +18659,59 @@ def _refresh_start_cli(argv: List[str], leg: str = "refresh") -> int:
 # scratch files, by the run's id, so the run never types a list of feeds: the
 # rebuild reads it there.
 
-UPDATE_STATE = "_run.json"
+UPDATE_STATE = "_run.json"  # the legacy one shared file; swept, never written
 UPDATE_SCOPES = ("all", "touched")
+#: 158ag (was SHOULD 1): the run state is one file per run id, so a takeover's
+#: claim never overwrites what an earlier run's quick call kept; files of runs
+#: older than this are swept when a run claims.
+UPDATE_STATE_PREFIX = "_run-"
+UPDATE_STATE_SWEEP_S = 6 * 3600
+
+
+def _update_state_name(run_id: str) -> str:
+    """The run's own state file name: its id when it is plain, else a hash."""
+    rid = str(run_id or "")
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", rid):
+        return UPDATE_STATE_PREFIX + rid + ".json"
+    return UPDATE_STATE_PREFIX + hashlib.sha256(rid.encode("utf-8")).hexdigest()[:32] + ".json"
+
+
+def _update_state_sweep(scratch: Path, keep: str, now_ts: float) -> None:
+    """Drop other runs' state files older than UPDATE_STATE_SWEEP_S, and the
+    legacy shared file. Best effort: the first file that cannot be removed
+    stays, says one line, and ends the sweep."""
+    try:
+        names = list(scratch.iterdir())
+    except OSError:
+        return
+    for f in names:
+        n = f.name
+        if n == keep or not (n == UPDATE_STATE or (n.startswith(UPDATE_STATE_PREFIX) and n.endswith(".json"))):
+            continue
+        try:
+            old = n == UPDATE_STATE or now_ts - f.stat().st_mtime > UPDATE_STATE_SWEEP_S
+        except OSError:
+            continue
+        if not old:
+            continue
+        try:
+            f.unlink()
+        except OSError as exc:
+            # 158cj (SHOULD): a folder that refuses deletes costs one refused
+            # delete and one line per write, never one per old file
+            from atomic_write import left_in_place
+
+            left_in_place("update state sweep", f, exc)
+            return
 
 
 def _update_state(workspace_root, run_id: str) -> Dict[str, Any]:
     """What this run's earlier calls kept (`{run_id, scope, saved, touched,
     all}`), or `{}` when the file is another run's or cannot be read."""
+    if not run_id:
+        return {}
     try:
-        val = json.loads((_task_scratch(workspace_root, "update") / UPDATE_STATE).read_text(encoding="utf-8"))
+        val = json.loads((_task_scratch(workspace_root, "update") / _update_state_name(run_id)).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(val, dict) or not run_id or str(val.get("run_id") or "") != str(run_id):
@@ -17826,7 +18734,13 @@ def _update_state_write(workspace_root, state: Dict[str, Any]) -> bool:
         else:
             return False
         scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-        atomic_write_text(scratch / UPDATE_STATE, json.dumps(state, default=str))
+        name = _update_state_name(str(state.get("run_id") or ""))
+        if not str(state.get("run_id") or ""):
+            return False
+        atomic_write_text(scratch / name, json.dumps(state, default=str))
+        import time as _t
+
+        _update_state_sweep(scratch, name, _t.time())
     except OSError:
         return False
     return True
@@ -17838,10 +18752,27 @@ def _update_saved(man: Dict[str, Any]) -> Dict[str, int]:
     return {k: int(sv.get(k) or 0) for k in ("applied", "refused", "failed", "recorded", "n_more")}
 
 
+def _fenced_words(saved: Any) -> str:
+    """158l (M1): "{n} more are saved by the next update." for the presses
+    the run's saves fenced (the union kept in `saved`), else ""."""
+    ids = (saved or {}).get(UPDATE_FENCED_IDS) if isinstance(saved, dict) else None
+    n = len({str(i) for i in ids or []})
+    return SAVE_FENCED_LINE.format(n=n) if n else ""
+
+
 def _update_light_words(man: Dict[str, Any], state: str, line: str) -> Tuple[str, str]:
     """The Update's light: what it saved, then what the rebuild said. A press
     that could not be saved makes the light an error whatever the rebuild
-    did, and the line says how many of how many, and the first reason."""
+    did, and the line says how many of how many, and the first reason.
+    158l (M1): the presses its saves fenced are said at the end, once."""
+    st, words = _update_light_words_core(man, state, line)
+    tail = _fenced_words(man.get("saved"))
+    if tail and tail not in words:
+        words = (words + " " + tail).strip()
+    return st, words
+
+
+def _update_light_words_core(man: Dict[str, Any], state: str, line: str) -> Tuple[str, str]:
     sv = _update_saved(man)
     raw = man.get("saved") if isinstance(man.get("saved"), dict) else {}
     landed = sv["applied"] + sv["recorded"]
@@ -17902,9 +18833,40 @@ def update_claim(workspace_root, waiting: Optional[List[Any]] = None,
     return ans
 
 
+#: S1-P06: the run state's record of every id this run's save calls wrote
+#: (choice results and page records). `run --continue` gets the same input
+#: (5.3), so the record, not a fresh read, is what keeps a press from being
+#: written twice. P05 reads it for `feed/counts.applied_ids` (5.3).
+UPDATE_SAVED_IDS = "saved_ids"
+#: The counts a save sums across the run's calls.
+_SAVE_SUM_KEYS = ("applied", "refused", "failed", "recorded")
+#: 158l (M1): the presses the fence left for the next update, by id, in the
+#: run's `saved`: a union across its calls, read by the light's words.
+UPDATE_FENCED_IDS = "fenced_ids"
+
+
+def _merge_saved(prior: Optional[Dict[str, Any]], new: Dict[str, Any]) -> Dict[str, Any]:
+    """S1-P06: one run's save counts across its calls: numbers summed, the
+    first failure and the first partial kept, `n_more` the latest. Pure."""
+    prior = dict(prior or {})
+    out = dict(new)
+    for k in _SAVE_SUM_KEYS:
+        if k in prior or k in new:
+            out[k] = int(prior.get(k) or 0) + int(new.get(k) or 0)
+    for k in ("first_failed", "first_partial"):
+        out[k] = str(prior.get(k) or "") or str(new.get(k) or "")
+    # 158l (M1): a union, never a sum: the continue call fences the same ids again
+    ids = sorted({str(i) for i in (prior.get(UPDATE_FENCED_IDS) or [])} | {str(i) for i in (new.get(UPDATE_FENCED_IDS) or [])})
+    if ids:
+        out[UPDATE_FENCED_IDS] = ids
+    return out
+
+
 def update_save(workspace_root, waiting: Optional[List[Any]] = None,
                 page: Optional[List[Any]] = None, *, run_id: str = "",
-                fired_via: str = "scheduled", n_more: int = 0, now_iso=None) -> Dict[str, Any]:
+                fired_via: str = "scheduled", n_more: int = 0, now_iso=None,
+                budget_s: Optional[float] = None,
+                light: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A WRITER. The Update's save (cr1#1722): Apply's `apply_run`, every
     claimed press written through its owning writer in one call, with no
     light and no receipt of its own. Answers what `apply_run` answers
@@ -17912,17 +18874,41 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
     `results`), with `light` always null, plus `touched` and `all`: what the
     rebuild will build, kept for it here by the run's id. `next: detail` is
     left only for a connector part (a confirmed send or draft, a "Missed
-    something?" search)."""
+    something?" search).
+
+    S1-P06: `budget_s` is the script's call budget (`apply_run`'s), and
+    `next: "continue"` asks for another call on the SAME input; the ids this
+    run wrote are kept (`UPDATE_SAVED_IDS`) and never handed to a writer
+    again, and the counts, `touched` and `all` add up across the calls.
+    `light` is in2's read of `status/update` (5.3): when it is given and is
+    not this run's running light, nothing is written (`stood_down`)."""
     kept = _update_state(workspace_root, run_id)
+    if light is not None:
+        lf = _flat_choice(light) or {}
+        if str(lf.get("claimed_by") or "") != str(run_id or "") or str(lf.get("state") or "") != "running":
+            return {"ok": True, "stood_down": True, "run_id": str(run_id or ""), "batches": [], "light": None,
+                    "next": "done", "line": SAVE_STOOD_DOWN_LINE, "counts": _apply_counts(),
+                    "connectors": {"inbox": [], "miss": []}, "feeds": [], "results": {}, "touched": [],
+                    "all": False, "kept": False, "wall_again": False}
+    done = {str(i) for i in ((kept or {}).get(UPDATE_SAVED_IDS) or [])}
+
+    def _unsaved(docs_in: Optional[List[Any]]) -> Optional[List[Any]]:
+        if docs_in is None or not done:
+            return docs_in
+        return [d for d in docs_in if str((_flat_choice(d) or {}).get("id") or "") not in done]
     tok = _PAGE_INBOX_SENDERS.set(page_inbox_senders_ok((kept or {}).get("inbox_senders")) or None)
     try:
-        ans = apply_run(workspace_root, waiting, page, None, run_id=run_id, fired_via=fired_via,
-                        n_more=n_more, now_iso=now_iso, task="update")
+        ans = apply_run(workspace_root, _unsaved(waiting), _unsaved(page), None, run_id=run_id, fired_via=fired_via,
+                        n_more=n_more, now_iso=now_iso, task="update", budget_s=budget_s)
     finally:
         _PAGE_INBOX_SENDERS.reset(tok)
     ans["light"] = None
+    written = list(ans.pop("written", None) or [])
+    fenced_now = sorted({str(i) for i in (ans.pop("fenced_ids", None) or [])})
     state = kept or {"run_id": str(run_id or ""), "scope": "all"}
     saved = dict(ans.get("counts") or {})
+    if fenced_now:
+        saved[UPDATE_FENCED_IDS] = fenced_now
     saved["first_failed"] = str(ans.get("first_failed") or (ans.get("line") if ans.get("ok") is False else "") or "")
     saved["first_partial"] = str(ans.get("first_partial") or "")
     saved["n_more"] = int(n_more or 0)
@@ -17933,9 +18919,25 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
     # run that does it rebuilds everything.
     conn = ans.get("connectors") or {}
     every = bool(ans.get("all")) or bool(conn.get("inbox") or conn.get("miss"))
+    # S1-P06: a call after the first adds to what the run's earlier calls saved
+    if done or (kept or {}).get("saved"):
+        saved = _merge_saved((kept or {}).get("saved"), saved)
+        touched = list(dict.fromkeys([str(d) for d in (kept or {}).get("touched") or []]
+                                     + [str(d) for d in ans.get("touched") or []]))
+        every = every or bool((kept or {}).get("all"))
+    else:
+        touched = list(ans.get("touched") or [])
     ans["all"] = every
-    state.update(saved=saved, touched=list(ans.get("touched") or []), all=every)
+    ans["touched"] = touched
+    state.update(saved=saved, touched=touched, all=every)
+    if written or done:
+        state[UPDATE_SAVED_IDS] = sorted(done | set(written))
     ans["kept"] = _update_state_write(workspace_root, state) if str(run_id or "") else False
+    if ans.get("next") == "continue" and not ans["kept"]:
+        # 158l (S3): with no record of what this call wrote, a continue call
+        # would hand those presses to their writers again; the rest keep
+        # their claims and the next update saves them
+        ans["next"] = "done"
     # cr1#1765: a save that changed the mail rules (or one whose reach is not
     # known) publishes the off-limits wall again before the rebuild.
     ans["wall_again"] = bool(ans.get("all")) or "feed/mail_rules" in [str(d) for d in ans.get("touched") or []]
@@ -18130,7 +19132,8 @@ def _with_next_call(ans: Dict[str, Any], workspace_root, run_id: str) -> Dict[st
 
 
 def update_finish(workspace_root, *, run_id: str = "", token: str = "", error: str = "",
-                  fired_via: str = "scheduled", now_iso=None, wall_sent: Optional[bool] = None) -> Dict[str, Any]:
+                  fired_via: str = "scheduled", now_iso=None, wall_sent: Optional[bool] = None,
+                  path: str = "prose") -> Dict[str, Any]:
     """A WRITER (the run's ONE receipt). Every way an Update ends
     (cr1#1722): after the documents are sent, and after any call that said
     no. Counts in code from what the run kept: the save's counts (by
@@ -18204,6 +19207,9 @@ def update_finish(workspace_root, *, run_id: str = "", token: str = "", error: s
         if not isinstance(kept_light, dict) or not run_id or str(kept_light.get("run_id") or "") != str(run_id):
             kept_light = {}
     line = err or str(kept_light.get("line") or "")
+    fenced_tail = _fenced_words((man.get("saved") if mine and man.get("saved") else state.get("saved")) or {})
+    if err and fenced_tail and fenced_tail not in line:
+        line = (line + " " + fenced_tail).strip()  # 158l (M1): the error light says it too
     if not line and mine and not wrote:
         line = UPDATE_STAGE_MISSING_LINE.format(what="; ".join(
             REFRESH_STAGE_WORDS[s] for s in counts.get("not_finished") or ["record"]))
@@ -18217,7 +19223,10 @@ def update_finish(workspace_root, *, run_id: str = "", token: str = "", error: s
                     task_id="cockpit-update", now_iso=now_s, status="partial" if bad else "complete")
     light = None
     if err:
-        light = status_doc(workspace_root, "update", "error", err, now_iso=now_s, run_id=run_id or None,
+        light = status_doc(workspace_root, "update", "error", line, now_iso=now_s, run_id=run_id or None,
+                           # S1-P07: this path's limits, from the constants (no light read)
+                           limits=dict(UPDATE_LIMITS_SCRIPT if str(path or "") == "script" else UPDATE_LIMITS_PROSE),
+                           path="script" if str(path or "") == "script" else "prose",
                            stop_reason=err)
         light["saved"] = saved
         # cr1#1809: the record of the last whole rebuild this run was given
@@ -19261,6 +20270,18 @@ if __name__ == "__main__":  # pragma: no cover - the chat's own render, cr1#925
         _sys.exit(_refresh_start_cli(_sys.argv[2:], "update"))
     if len(_sys.argv) >= 2 and _sys.argv[1] in ("morning-start", "morning-mark", "morning-finish"):  # cr1#1722 step 2
         _sys.exit(_morning_cli(_sys.argv[2:], _sys.argv[1].split("-", 1)[1]))
+    if len(_sys.argv) >= 2 and _sys.argv[1] == "relight":  # 158ag (MUST 2): step 8's refused light
+        _ra = _sys.argv[2:]
+
+        def _arg(name):
+            return _ra[_ra.index(name) + 1] if name in _ra and _ra.index(name) + 1 < len(_ra) else ""
+        if not _arg("--out") or not _arg("--versions") or not _arg("--run-id"):
+            print(json.dumps({"ok": False, "resend": False, "batches": [],
+                              "line": "usage: cockpit_helpers.py relight --out <unpack-refresh's out folder> --versions <the status read again> --run-id <the run's id>"}))
+            _sys.exit(2)
+        _res = light_resend(_arg("--out"), _arg("--versions"), _arg("--run-id"))
+        print(json.dumps(_res))
+        _sys.exit(0 if _res.get("ok") else 1)
     if len(_sys.argv) >= 2 and _sys.argv[1] == "wall-batch":  # cr1#1765
         _wa = _sys.argv[2:]
         _ans = _wa[_wa.index("--answer") + 1] if "--answer" in _wa and _wa.index("--answer") + 1 < len(_wa) else ""

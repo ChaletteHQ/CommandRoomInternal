@@ -116,7 +116,14 @@ def write_user_pointer(events_jsonl_path, workspace_root, detector_context) -> d
             ws, {POINTER_KEY: p["person_id"]},
             source_skill=SOURCE_SKILL, triggered_by=TRIGGERED_BY)
     except Exception as e:
-        return {"success": False, "ran": False, "context": ctx, "error": str(e)}
+        # cr1#1925: the record can break between the plan and the write (a
+        # sync client mid-replace). The writer then refuses with nothing
+        # written; hand back its plain line, not the exception's own text.
+        reason = getattr(e, "cr_refusal_reason", None)
+        if reason:
+            ctx["refused"] = str(reason)
+        return {"success": False, "ran": False, "context": ctx,
+                "error": str(getattr(e, "line", "") or e)}
     ctx["events_emitted"] = int(res.get("events_emitted") or 0)
     ctx["changed"] = sorted((res.get("changed") or {}).keys())
     return {"success": True, "ran": POINTER_KEY in (res.get("changed") or {}),

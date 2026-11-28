@@ -185,8 +185,12 @@ def apply_walk(workspace_root, connectors: Optional[Dict[str, str]] = None,
             applied.append({"id": f"account:{addr}",
                             "line": f"{known[addr].get('address') or addr}: {_plain(cc, role)}."})
         except Exception as exc:  # noqa: BLE001
-            failed.append({"id": f"account:{addr}",
-                           "line": f"{addr} was not saved: {str(exc)[:160] or type(exc).__name__}"})
+            # cr1#1903: the setter now refuses a record it cannot read; say so
+            # in plain words rather than in the exception's own text.
+            why = ("the Command Room record is missing or could not be read"
+                   if isinstance(exc, cc.NoWorkspaceToWriteInto)
+                   else str(exc)[:160] or type(exc).__name__)
+            failed.append({"id": f"account:{addr}", "line": f"{addr} was not saved: {why}"})
     if rows:
         try:
             from event_gate import append_event

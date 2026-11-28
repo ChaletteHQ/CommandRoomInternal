@@ -630,13 +630,22 @@ def log_capture_pass_receipt(workspace_root, *,
             data.update(paged)
     except Exception:  # noqa: BLE001, the page never costs the receipt
         pass
+    try:
+        # cr1#1877 slice 3a (decision 152n): a job still a draft is named on
+        # this receipt, in code, so the owner is asked to confirm it.
+        import connector_config as _cc
+        unconfirmed = _cc.unconfirmed_jobs_line(workspace_root)
+        if unconfirmed:
+            data["unconfirmed_jobs_line"] = unconfirmed
+    except Exception:  # noqa: BLE001 - the line never costs the receipt
+        pass
     status = "complete"
     if blocked:
         status = "blocked"
         data["blocked_reason"] = blocked
         if unread:
             data["connectors_unreachable"] = list(unread)
-        data["summary"] = (f"Meetings were not read: {blocked}. Nothing was "
+        data["summary"] = (f"Meetings were not read: {str(blocked).rstrip('.')}. Nothing was "
                            "captured; the same window is read next time.")
     return log_receipt(workspace_root, CAPTURE_JOB_ID,
                        receipt_type="pack_run",

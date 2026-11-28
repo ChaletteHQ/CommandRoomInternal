@@ -272,6 +272,10 @@ _NOOP_STATUSES = frozenset({
 # statuses that mean the handler REFUSED or could not complete the write.
 _REFUSED_STATUSES = frozenset({
     "error", "refused", "failed", "needs_confirm", "blocked", "invalid",
+    # S3r-9a (decision 158bx M3): the note screen held the words, or could
+    # not read who is hidden; nothing was written (`note_screen`). Its own
+    # words, because `held` is `mute_ledger.hold_item`'s success word.
+    "note_held", "note_held_unread", "note_held_marks",
     # WATCHGATE / BULKGUARD holds: the handler deliberately declined to write
     # because the row could not be proved. Named explicitly rather than left
     # to the unknown-status default, so the reason is legible in the source

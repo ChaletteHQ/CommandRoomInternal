@@ -3126,13 +3126,35 @@ def parked_data_view(workspace_root, *, now_iso: Optional[str] = None,
 def plate_data_view(workspace_root, *, now_iso: Optional[str] = None,
                     user_person_id: Optional[str] = None,
                     source_skill: str = "commitment-triage",
-                    measure_pages: bool = True) -> dict:
+                    measure_pages: bool = True,
+                    view_out: Optional[dict] = None) -> dict:
     """`build_plate` -> `render_plate("plate", verbs=True)` -> the widget data
     view `widget_transport.render_and_persist` takes. A refused plate (no
     primary user) comes back as the one-line empty-state view, no rows, no
-    verbs — never lanes."""
+    verbs — never lanes.
+
+    PA3 (decisions 158ae, 158af, 158da): a dict passed as `view_out` receives
+    `{"view": <the build_plate view built here>}`, on the refused branch too,
+    so the Hub's counts can work out each row's uncapped lane without a second
+    build (no added mint, lock or file). The view is never put on the data
+    view, which the widget transport persists; a caller that passes nothing
+    gets exactly what it got before.
+
+    The held view is the UNSCREENED build: it names people `feed/plate` hides
+    and carries rows `feed/plate` leaves out, so only ids and lanes may leave
+    it, and nothing from it reaches a page, a feed or a chat unscreened. The
+    holder is cleared first and filled before the render, so a call that
+    raises after the build still leaves it filled: read it only once the call
+    has returned. A holder that is not a dict is refused before anything is
+    built or minted."""
+    if view_out is not None:
+        if not isinstance(view_out, dict):
+            raise TypeError("view_out must be a dict")
+        view_out.pop("view", None)
     view = build_plate(workspace_root, user_person_id=user_person_id,
                        now_iso=now_iso)
+    if view_out is not None:
+        view_out["view"] = view
     rendered = render_plate(view, "plate", True, source_skill=source_skill,
                             measure_pages=measure_pages)
     if rendered.get("refused") or rendered["data_view"] is None:

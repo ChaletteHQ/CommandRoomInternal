@@ -37,7 +37,7 @@ If a previous chunk's pack_run event in events.jsonl shows `status: in_progress`
   - Gmail OR Outlook (whichever is connected; both possible — handle both)
   - Google Calendar OR Outlook Calendar
   - Drive OR OneDrive (and SharePoint if Microsoft 365)
-  - Granola
+  - The meeting-notes connector the owner set up (`tool_discovery.meeting_notes_tool`; none set up: the one the plain `meeting notes` tool search loads, per the answer's `query`)
   - Slack OR Teams
 - For each available connector, identify its search/list API.
 

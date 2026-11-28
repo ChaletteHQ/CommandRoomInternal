@@ -92,6 +92,7 @@ Nothing here sends anything. stdlib only.
 from __future__ import annotations
 
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -286,8 +287,11 @@ def _written(evs: List[dict], choice_id: str) -> Optional[dict]:
 
 
 def _clean(value: Any, cap: int) -> str:
-    """The typed words, spaces tidied, control characters out, capped."""
-    text = "".join(ch_ if ch_.isprintable() else " " for ch_ in str(value or ""))
+    """The typed words, spaces tidied, control characters out, capped. A
+    format character (Unicode `Cf`) is dropped, never spaced: a space would
+    split a hidden name past the note screen (S3r-9a, decision 158av)."""
+    text = "".join("" if unicodedata.category(ch_) == "Cf" else (ch_ if ch_.isprintable() else " ")
+                   for ch_ in str(value or ""))
     return " ".join(text.split())[:cap].strip()
 
 
@@ -1230,9 +1234,17 @@ def _commit_context(root: Path, raw: str, inp: dict, choice_id: str, actor: str,
     text = _clean(inp.get("text"), cs.NOTE_CAP)
     if not text:
         return _no(NEEDS_NOTE_LINE)
-    out = cs.add_commitment_note(str(root), cid, text, noted_by=actor, source_skill=UNDO_SOURCE,
-                                 source_ref=f"{CONTEXT_REF}:{choice_id}" if choice_id else CONTEXT_REF)
+    # S3r-9a (decision 158ak): the fence above judges who the item is about, not
+    # what the note says, so the note's own words are screened too (fail closed).
+    # The writer cleans the raw words exactly as `_clean` does (both drop a
+    # format mark) and screens the raw words in two readings (158bx M1).
+    out = cs.add_commitment_note(str(root), cid, str(inp.get("text") or ""), noted_by=actor,
+                                 source_skill=UNDO_SOURCE,
+                                 source_ref=f"{CONTEXT_REF}:{choice_id}" if choice_id else CONTEXT_REF,
+                                 screen_hidden=True)
     status = out.get("status")
+    if status in ("held", "held_unread"):
+        return _no(str(out.get("line") or cs.NOTE_HELD_LINE))
     if status == "already_noted":
         return _no(CONTEXT_SAME_LINE.format(name=name), "already")
     if status == "not_open":

@@ -155,11 +155,16 @@ def catchup_window(workspace_root: str, *, task_id: str = TASK_ID,
             if "days" in out:
                 out["days"] = 0
     if capture and isinstance(out, dict):
-        out.update(_capture_connector_fields(read))
+        out.update(_capture_connector_fields(read, workspace_root))
     return out
 
 
 #: cr1#979: the search a seat with no meetings connector declared runs.
+#: cr1#1877 slice 3a, second review (155h, M3 and S1): it STAYS for every seat
+#: with no meetings row. Until the release action has run, that is the seat's
+#: only source; once it ran and drafted nothing, the 151i ask is shown beside
+#: this search (on the capture's receipt), never instead of it, until the
+#: owner declares a meetings job.
 UNDECLARED_MEETINGS_QUERY = "meeting notes"
 
 
@@ -171,7 +176,7 @@ def _typed_capture_run() -> bool:
         return False
 
 
-def _capture_connector_fields(read: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _capture_connector_fields(read: Optional[Dict[str, Any]], workspace_root=None) -> Dict[str, Any]:
     """cr1#979: the meeting leg's connector answer, in the mail legs' words.
 
     `connector_queries` is the host tool search the fire runs to load the
@@ -181,8 +186,15 @@ def _capture_connector_fields(read: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     reason from `commitment_capture_skip_reason`, whose branch fetches every
     meeting (a fire that cannot reach the connection fetched nothing and
     recorded the pass complete, nine runs running). A person's typed run is
-    in the desktop app and reads it. With nothing declared the search is a
-    plain `UNDECLARED_MEETINGS_QUERY`."""
+    in the desktop app and reads it.
+
+    With nothing declared the search is a plain `UNDECLARED_MEETINGS_QUERY`
+    (cr1#1877 slice 3a, 155h: it stays; the ask rides the receipt beside it).
+    A declared row is searched by every id it routes on (155p, F2: the
+    declared id first, then its recorded aliases, `declared_backend_ids`), so
+    the host loads that connector whatever its display name or a moved id
+    (155h, S5); the label is the last query until searching by id is checked
+    on a real seat, and rides as `connector_label` for display."""
     if not read:
         # Nothing declared (a seat from before cr1#667): the fire still loads
         # a meeting-notes connector, by a plain search.
@@ -196,8 +208,17 @@ def _capture_connector_fields(read: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         out["meetings_unreachable_reason"] = read.get("skip_reason")
         out["commitment_capture_skip_reason"] = None
     elif kind not in ("personal", "refused"):   # cr1#1877: never a search for another
-        out["connector_queries"] = [read.get("label") or read.get("category")
-                                    or "meetings"]
+        label = read.get("label") or read.get("category") or "meetings"
+        ids: List[str] = []
+        try:
+            import connector_config as _cc
+            ids = [str(x) for x in (_cc.declared_backend_ids("meetings", workspace_root) or []) if x]
+        except Exception:  # noqa: BLE001 - the row's own id below
+            ids = []
+        if read.get("server_id") and str(read["server_id"]) not in ids:
+            ids.insert(0, str(read["server_id"]))
+        out["connector_queries"] = ids + ([label] if label not in ids else [])
+        out["connector_label"] = label
     return out
 
 

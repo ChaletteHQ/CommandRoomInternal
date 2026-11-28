@@ -61,7 +61,7 @@ Works for **any business owner** — scaling fast, running operations, managing 
 
 ### What It Does
 
-1. **Pulls the meeting source** — transcript from whichever transcript connector is wired (via `discover_transcript_tool()`), or process pasted text
+1. **Pulls the meeting source** — transcript from the meeting-notes connector the owner set up (via `tool_discovery.meeting_notes_tool`, never one found by its name), or process pasted text
 2. **Extracts structured data** — decisions, action items, attendees, financial info, scope changes
 3. **Routes to primary project** — saves the narrative to `[WORKSPACE_ROOT]/[Project Folder Name]/SESSION_NOTES_<folder name>.md`: the folder's own name, exactly as spelled (e.g., `Northstar/SESSION_NOTES_Northstar.md`). Never ask for or use the owner's name. To get the file, render `cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"name": "session_notes_file:notes_file", "args": {"workspace_root": "<WS>", "folder": "<the project folder>"}}'`, paste what it prints and run that, and write to the `path` it returns: the ruled name in a folder with no notes yet, or the older spelling a folder already holds, appended to as it is (`shared/WORKSPACE_API.md` § Session notes file). Never rename or merge a notes file. On `no_folder`, tell the owner the project has no folder yet and never create one.
 4. **Updates Master Tracker** — records commitments, last touched, next action, deadline pressure
@@ -137,7 +137,7 @@ After applying: `save_skill_config(..., is_reconfigure=True)` + confirm in one l
 
 ### Option A: Transcript Auto-Pull (Preferred)
 
-Resolve the transcript source via `shared/scripts/tool_discovery.discover_transcript_tool()` — it finds whichever transcript connector is wired (Granola / Fireflies / Otter / Read.ai / Zoom AI Companion / Teams summaries). Never hardcode Granola tool names.
+Resolve the transcript source via `tool_discovery.meeting_notes_tool(workspace_root, tools, "get_transcript")` (cr1#1877 slice 3a): only the connector the owner set up for meeting notes, never one found by its name. With none set up the answer carries `query` (`meeting notes`) and no tool: use the meetings tool the host's plain `meeting notes` tool search loads, and when the answer's `ask_line` is set, say it once in chat, never inside a saved file, brief or note (cr1#1877 slice 3a, 155p); a refused job answers its own line and nothing else is tried. Never hardcode a connector's tool names.
 
 If Gmail, Calendar, or Slack are connected:
 

@@ -61,6 +61,7 @@ WHY_WORDS = {
     "stale_test": "that test is older than the one already saved",
     "other_page": "the test was made on another Hub page",
     "not_a_candidate": "that connector was not offered for it",
+    "no_workspace": "the Command Room record is missing or could not be read",
     "test_outside_grammar": "the test could not be read",
     "other": "nothing was changed",
 }
@@ -220,8 +221,14 @@ def apply_setup(workspace_root, tests_doc: Any, setup: Any) -> Dict[str, Any]:
                                  "test": dict(test), "set_at": _now(), "set_by": "hub_panel"}
         block["test"]["passed_at"] = str(test.get("at"))   # SHOULD 4: when it passed, not when applied
         if not raw or raw.get("server_id") != cand["server_id"]:
-            cc.set_declared_backend(workspace_root, cat, cand["server_id"], provider=cand["provider_key"],
-                                    label=cand["display_name"])
+            try:
+                cc.set_declared_backend(workspace_root, cat, cand["server_id"], provider=cand["provider_key"],
+                                        label=cand["display_name"])
+            except cc.NoWorkspaceToWriteInto:
+                # cr1#1898: the record went missing or unreadable; say so in
+                # the plain line, and keep what earlier jobs saved.
+                refused.append({"category": cat, "why": "no_workspace"})
+                continue
         try:
             written = cc.set_connector_job(workspace_root, cat, block, reason="panel_test", event=cc.JOB_TESTED_EVENT)
         except ValueError:
@@ -244,9 +251,17 @@ def panel_feed(workspace_root, hub: Optional[str] = None) -> Dict[str, Any]:
     page = str(hub if hub is not None else hub_address(workspace_root))
     rows = []
     for cat in PANEL_JOBS:
+        read = cc.connector_job(cat, workspace_root)
+        if cat not in ENABLED_JOBS:
+            # cr1#1877 slice 3a (the coordinator's word): a row the panel does not switch on yet
+            # rides as its word and its state only, so the frame fits the publish budget
+            rows.append({"category": cat, "word": cc.JOB_WORDS.get(cat, cat), "enabled": False,
+                         "state": ("never_set" if read is None else "refused" if cc.is_refused(read)
+                                   else (((cc._declared_backend_raw(cat, workspace_root) or {}).get(cc.JOB_KEY) or {})
+                                         .get("state") or "legacy"))})
+            continue
         raw = cc._declared_backend_raw(cat, workspace_root) or {}
         block = raw.get(cc.JOB_KEY) if isinstance(raw.get(cc.JOB_KEY), dict) else {}
-        read = cc.connector_job(cat, workspace_root)
         approval = cc.page_approval(cat, page, workspace_root) if raw else "not_needed"
         test = block.get("test") if isinstance(block.get("test"), dict) else {}
         confirmed = block.get("origin") in ("panel", "chat") and block.get("state") == "set"

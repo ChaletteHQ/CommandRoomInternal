@@ -164,18 +164,16 @@ def _entities(workspace_root) -> dict:
     """The entities.json `workspace` block, or {}. Never raises — an
     unreadable register means the flag is ABSENT, which is the refusing
     answer."""
-    import json
-
-    path = Path(workspace_root) / "_hq" / "data" / "entities.json"
+    # cr1#1903: the merged block, the inner one winning - the same rule the
+    # flag's writer follows (`set_workspace_settings` lands a key through
+    # `connector_config.setting_home`, which may be the top-level block). The
+    # inner-only read this replaces said "not set" for a flag its own writer
+    # had just set at the top level of a split book.
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        import connector_config
+        ws = connector_config.workspace_block(workspace_root)
     except Exception:  # noqa: BLE001 — see above: unreadable is absent.
         return {}
-    if not isinstance(raw, dict):
-        return {}
-    inner = raw.get("entities") if isinstance(raw.get("entities"), dict) else None
-    container = inner if inner is not None else raw
-    ws = container.get("workspace")
     return ws if isinstance(ws, dict) else {}
 
 
@@ -210,6 +208,10 @@ def set_local_flag(workspace_root, value: bool, *,
     this is the operator's own action on the operator's own box, taken
     deliberately and outside any phrase. See the module docstring for why it
     is not a knob.
+
+    cr1#1925: on a record that is missing or cannot be read the writer
+    refuses and this raises its typed refusal (`cr_refusal_reason`, `line`)
+    with nothing written; the command line below prints the line.
     """
     from workspace_settings import set_workspace_settings
 
@@ -578,7 +580,19 @@ def main(argv=None) -> int:
         return 0
     if args.value is None:
         ap.error("set-local-flag needs on|off")
-    res = set_local_flag(args.workspace, args.value == "on")
+    try:
+        res = set_local_flag(args.workspace, args.value == "on")
+    except Exception as exc:  # noqa: BLE001 - cr1#1925
+        # Any typed refusal (an exception carrying `cr_refusal_reason`) is
+        # printed as its own plain line with a non-zero exit, never a
+        # traceback. The one this setter raises is cr1#1925's
+        # `no_workspace_to_write_into`: the record is missing or could not
+        # be read, and nothing was written. An untyped exception is a real
+        # fault and still raises.
+        if not getattr(exc, "cr_refusal_reason", None):
+            raise
+        print(str(getattr(exc, "line", "") or "Nothing was saved."))
+        return 1
     print(json.dumps(res, ensure_ascii=False, indent=1))
     return 0
 

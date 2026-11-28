@@ -418,6 +418,14 @@ WORKSPACE_MIGRATIONS = [
     apply_once: false                                          // a declared row added later gets its draft on the next update
   },
   {
+    id: "connector_jobs_meetings_v1",                          // cr1#1877 slice 3a (decisions 152m, 152n). Read the id from `release_actions.connector_jobs_meetings_v1.MIGRATION_ID`
+    target_file: null,                                         // NOT a file migration: the target is the `meetings` connector row, written only through `connector_config.draft_meetings_from_tools`
+    marker: null,                                              // no marker: the gate is THIS SESSION'S TOOL LIST and the record; a seat with a meetings row answers `row_exists` and writes nothing
+    type: "auto_apply",                                        // APPLIED, then NARRATED in one line: the seat keeps capturing meetings as before, on a draft the owner confirms on the Hub
+    blocking: false,
+    apply_once: false                                          // a meetings connector added later is drafted on the next update, if no row exists yet
+  },
+  {
     id: "discuss_list_retired_v1",                              // cr1#552 (the owner's ruling 2026-11-06, option A1): the retired discuss-later list is emptied on update. Read the id from `release_actions.discuss_list_retired_v1.MIGRATION_ID`
     target_file: "[WORKSPACE_ROOT]/_hq/data/events.jsonl",    // additive only: one `note` or one My Plate `commitment` per open item, each pointing back at the item it moved, then one applied row
     marker: null,                                              // no marker: the gate is the module's own `plan`: `nothing_open` on the overwhelming majority of seats, `pending` only where a discuss item is still open
@@ -432,7 +440,7 @@ WORKSPACE_MIGRATIONS = [
 
 **`readiness_retirement_v1` and `fold1a_fire_fold_v1` left this skill (cr1#970, the owner's ruling 2026-11-09).** Both switch off a scheduled chat, so both run in `enable-command-room-schedules/references/schedule-changes.md` (its steps 4 and 5), which `set up command room schedules` and `rebuild my hub` run every time they run. Their ids are not in the table above, and this skill applies neither. An `applied` or `skipped` record already in a seat's log for either id changes nothing.
 
-**`email_exclusion_rules_to_sender_scope_v1` — the structured-scope migration** (PASSIVE_CAPTURE § Privacy Surface): if the workspace CLAUDE.md carries an `email_exclusion_rules` prose list, convert each SENDER-shaped rule (an address or domain-address) to `connector_config.set_sender_scope_override(root, <business-primary account — or the sole account>, <sender>, write_to_business=False, reason="migrated from email_exclusion_rules")`. Append a one-line `<!-- migrated to sender scope YYYY-MM-DD -->` note next to the prose section — NEVER delete the user's prose (readers honor both during the transition; conservative wins). Pattern-shaped rules (subject regexes) stay prose and are skipped with a note in the summary. Skip the whole migration silently when the account map is empty (nothing to key overrides to yet — re-checked on the next bridge run after classification).
+**`email_exclusion_rules_to_sender_scope_v1` — the structured-scope migration** (PASSIVE_CAPTURE § Privacy Surface): if the workspace CLAUDE.md carries an `email_exclusion_rules` prose list, convert each SENDER-shaped rule (an address or domain-address) to `connector_config.set_sender_scope_override(root, <business-primary account — or the sole account>, <sender>, write_to_business=False, reason="migrated from email_exclusion_rules")`. If the setter refuses (`NoWorkspaceToWriteInto`), nothing was saved: stop this migration, say its `exc.line` verbatim, add no migrated note and log no `workspace_migration_applied`, so it runs again next time (cr1#1903). Append a one-line `<!-- migrated to sender scope YYYY-MM-DD -->` note next to the prose section — NEVER delete the user's prose (readers honor both during the transition; conservative wins). Pattern-shaped rules (subject regexes) stay prose and are skipped with a note in the summary. Skip the whole migration silently when the account map is empty (nothing to key overrides to yet — re-checked on the next bridge run after classification).
 
 Detection logic per migration:
 - **Adjudication gate runs FIRST — mechanized, keyed on migration id, NEVER on marker phrases (FB-5, T3).** Before any marker/validator check, run the durable adjudication lookup ONCE for the full candidate id list:
@@ -1257,6 +1265,16 @@ python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"d
 ```
 
 Say its `summary_line` once when it is not empty. A draft changes nothing any run does: it only lets the Hub ask the owner to confirm each connector. Client seats keep their drafts until each client's own setup call.
+
+### Migration: `connector_jobs_meetings_v1` (cr1#1877 slice 3a, decisions 152m and 152n: a seat whose tools hold a meetings connector keeps capturing)
+
+**Trigger gate:** none beyond the module itself. Run it after `connector_jobs_draft_v1`, on every update, including a seat where that one already ran. Pass every tool id visible in THIS session under `tools`, exactly as for `connector_display_name_repin_v1` (never `[]`; with the key absent it writes nothing and says `no_tools`). Never read a connector here.
+
+```bash
+python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"detector_context": {"from_version": "<from_version>", "to_version": "<to_version>", "tools": ["<each tool id visible in THIS session>"]}, "events_jsonl_path": "<WS>/_hq/data/events.jsonl", "workspace_root": "<WS>"}, "name": "release_actions.connector_jobs_meetings_v1:connector_jobs_meetings_v1"}'
+```
+
+It drafts a `meetings` row only when the record has none and the tools name one verified meetings provider on exactly one server; it never touches a meetings row that exists, and it never writes a missing or unreadable record (`entities_unreadable` or `connectors_unreadable`: say its `summary_line` once, as for a draft, and leave the rest for the next update). Say its `summary_line` once when it is not empty. A seat it cannot draft for gets no row: its meeting capture and every meetings skill keep the plain meeting-notes search they ran before; choosing that connector comes with a later update.
 
 ### Migration: `discuss_list_retired_v1` (cr1#552, the owner's ruling 2026-11-06, option A1: the retired discuss-later list is emptied on update, each open item becoming a note on its person or project, or a My Plate task)
 

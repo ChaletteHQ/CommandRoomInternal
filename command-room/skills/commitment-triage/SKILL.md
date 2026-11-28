@@ -176,8 +176,12 @@ apply-choices — see its commitment-triage entry for the exact calls):
   deliverable) — the writer's error says so; surface it verbatim.
 - **Add context** (cr1#1463) — "add context to #N: <note>". Call
   `commitment_state.add_commitment_note(ws, <id>, <note>, noted_by=<owner id>,
-  source_skill="commitment-triage")` and say its `line`; a refusal wrote
-  nothing. "Take that back" or a bare `undo`: `brain_undo.undo_batch` with the
+  source_skill="commitment-triage", screen_hidden=True)` and say its `line`
+  first; a refusal wrote nothing. On `held` or `held_unread` (the note names
+  someone hidden, or it cannot be checked), say the line only: do not
+  retry in other words or through another writer, and do not repeat the note;
+  there is nothing to take back.
+  "Take that back" or a bare `undo`: `brain_undo.undo_batch` with the
   answer's `batch_ref` (`user_confirmed=True`), then say
   `brain_undo.undo_receipt_lines`; a newer write on the item refuses it.
 

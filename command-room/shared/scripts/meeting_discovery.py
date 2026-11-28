@@ -45,7 +45,7 @@ CONNECTOR SEAM
 --------------
 Nothing here names a transcript-backend tool. The caller hands in meeting
 records it already fetched from the DECLARED transcript backend
-(`tool_discovery.discover_transcript_tool`), and `normalize_meeting` tolerates
+(`tool_discovery.meeting_notes_tool`, cr1#1877 slice 3a), and `normalize_meeting` tolerates
 the field spellings backends actually use. `SOURCE_REF_PREFIX` is the
 substrate's existing ref NAMESPACE for transcript captures (the same
 `granola:<id>` refs every meeting event on disk already carries), not a tool
