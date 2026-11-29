@@ -399,8 +399,10 @@ def run_chat_context(workspace_root, messages, tracked, *, provider=None,
     """
     provider = _chat.resolve_chat_provider(workspace_root, provider)
     if not provider:
+        # cr1#1877 slice 2: a refused chat job skips with its own line
         out = _chat.skip_receipt(
-            "no chat backend is declared for this workspace", leg="chat-context")
+            _chat.chat_refusal_line(workspace_root)
+            or "no chat backend is declared for this workspace", leg="chat-context")
         out.update(_empty_counts())
         out["entities"] = []
         out["context_line"] = ""

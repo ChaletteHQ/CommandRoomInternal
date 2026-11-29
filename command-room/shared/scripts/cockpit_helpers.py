@@ -407,8 +407,11 @@ def _mail_platform(platform: Optional[str], workspace_root=None) -> str:
     if not raw and workspace_root:
         try:
             import connector_config
-            row = connector_config.declared_backend("email", workspace_root) or {}
-            raw = str(row.get("provider") or "").strip().lower()
+            # cr1#1877 slice 2: the work-mail job's RECORDED provider; a
+            # refused or unset job names nothing (a Refusal has no provider)
+            got = connector_config.connector_job("email", workspace_root, purpose="write")
+            row = got.get("row") if isinstance(got, dict) and not connector_config.is_refused(got) else {}
+            raw = str((row or {}).get("provider") or "").strip().lower()
         except Exception:  # noqa: BLE001 - an unreadable declaration names nothing
             raw = ""
     if "outlook" in raw or "microsoft" in raw or raw in ("m365", "ms365", "office365"):
@@ -1465,10 +1468,13 @@ def mail_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
         return None
     try:
         import connector_config
-        row = connector_config.declared_backend("email", workspace_root)
+        # cr1#1877 slice 2: the work-mail job, read for WRITE: the page drafts
+        # and sends through this plan. A Refusal is no plan; the page says its
+        # line (`job_lines`).
+        row = connector_config.declared_backend("email", workspace_root, purpose="write")
     except Exception:  # noqa: BLE001 - nothing declared is a supported state
         row = None
-    if not isinstance(row, dict):
+    if not isinstance(row, dict) or connector_config.is_refused(row):
         return None
     provider = str(row.get("provider") or "").strip().lower()
     plan = MAIL_DIRECT.get(provider)
@@ -1505,10 +1511,12 @@ def chat_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
         return None
     try:
         import connector_config
-        row = connector_config.declared_backend("chat", workspace_root)
+        # cr1#1877 slice 2: the chat job, read (the page only lists chat). A
+        # Refusal is no plan; the page says its line (`job_lines`).
+        row = connector_config.declared_backend("chat", workspace_root, purpose="read")
     except Exception:  # noqa: BLE001 - nothing declared is a supported state
         row = None
-    if not isinstance(row, dict):
+    if not isinstance(row, dict) or connector_config.is_refused(row):
         return None
     provider = str(row.get("provider") or "").strip().lower()
     plan = CHAT_DIRECT.get(provider)
@@ -1525,6 +1533,34 @@ def chat_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
     out = json.loads(json.dumps(plan))
     out.update({"provider": provider, "server": server, "days": CHAT_DAYS, "tools": [plan["list"]]})
     return out
+
+
+def job_lines(workspace_root=None) -> Optional[Dict[str, str]]:
+    """cr1#1877 slice 2: the plain line the page says for MAIL when the job
+    gives it no plan: a Refusal's own line (purpose write, as `mail_direct`
+    reads it), or the 151i ask when nothing is set. None when there is nothing
+    to say. Never raises. Mail only: the page's recipe has to stay under
+    HUBPUB1's cap (Coordinator 13), and nothing on the page reads a chat line
+    in Phase A; the chat line stays server-side (the morning brief's
+    `morning_brief_helpers.chat_job_line`, which says the adapter's
+    `connector_adapters.chat.chat_job_line`)."""
+    if workspace_root is None:
+        return None
+    out: Dict[str, str] = {}
+    try:
+        import connector_config
+        from connector_adapters.provenance import mail_ask_line
+        for key, category, purpose in (("mail", "email", "write"),):
+            got = connector_config.connector_job(category, workspace_root, purpose=purpose)
+            if got is None:
+                # only now: the line reads the book (158cc NIT 5)
+                out[key] = mail_ask_line(workspace_root)
+            elif connector_config.is_refused(got):
+                out[key] = str(got.get("line") or "")
+    except Exception:  # noqa: BLE001 - a line is never worth a failed render
+        return None
+    out = {k: v for k, v in out.items() if v}
+    return out or None
 
 
 def capabilities(server: str, mail: Optional[Dict[str, Any]] = None,
@@ -1649,6 +1685,8 @@ def _with_tools(caps: Dict[str, Any], extra: Optional[List[Dict[str, Any]]],
             if not existing_only:
                 servers.append({"server": name, "tools": tools})
     return caps
+#: cr1#1877 slice 2: the mail and chat jobs' lines ride the same way.
+JOB_LINES_MARK = "/*{{JOB_LINES_JSON}}*/null"
 
 
 def render_page(template_text: str, *, server: str, basename: str,
@@ -1659,7 +1697,8 @@ def render_page(template_text: str, *, server: str, basename: str,
                 chat: Optional[Dict[str, Any]] = None,
                 calendar_actions: Optional[Dict[str, Any]] = None,
                 calendar_live: Optional[Dict[str, Any]] = None,
-                connectors: Optional[Dict[str, Any]] = None) -> str:
+                connectors: Optional[Dict[str, Any]] = None,
+                job_lines: Optional[Dict[str, str]] = None) -> str:
     """Fill the template mechanically and refuse a page with a placeholder
     left over or a leak in its visible text. Nothing here is typed by hand:
     cockpit-setup calls this and publishes what it returns. The footer shows
@@ -1696,6 +1735,9 @@ def render_page(template_text: str, *, server: str, basename: str,
     # cr1#1877 slice 1: the Connectors panel's config; null shows no panel rows.
     conn_js = _script_safe(json.dumps(connectors if isinstance(connectors, dict) else None))
     template_text = template_text.replace(CONNECTORS_MARK, conn_js)
+    # cr1#1877 slice 2: the mail and chat jobs' lines; null says nothing new.
+    jobs_js = _script_safe(json.dumps(job_lines if isinstance(job_lines, dict) else None))
+    template_text = template_text.replace(JOB_LINES_MARK, jobs_js)
     for key in ("{{TRIGGER_SERVER}}", "{{WORKSPACE_BASENAME}}"):
         if not fills[key]:
             raise ValueError(f"render_page: {key} is required")
@@ -1772,6 +1814,7 @@ def render_page_file(workspace_root=None, *, server: str = "Claude Code Remote",
     ident_tools = (conn_cfg or {}).get("identity_tools") or None
     if isinstance(conn_cfg, dict):
         conn_cfg = {k: v for k, v in conn_cfg.items() if k not in ("tools", "identity_tools")}
+    jobs = job_lines(workspace_root)
     # cr1#925: the stamp is fixed here, so the chat's own render of the
     # recipe is byte-for-byte this page.
     published_at = published_at or _iso(_now())
@@ -1779,7 +1822,7 @@ def render_page_file(workspace_root=None, *, server: str = "Claude Code Remote",
                        basename=basename, plugin_version=plugin_version,
                        published_at=published_at, mail=mail, calendar=calendar,
                        runtime_version=runtime_version, chat=chat, calendar_actions=cal_actions,
-                       calendar_live=cal_live, connectors=conn_cfg)
+                       calendar_live=cal_live, connectors=conn_cfg, job_lines=jobs)
     out = {"ok": True, "html": html, "bytes_len": len(html.encode("utf-8")),
             "sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
             "capabilities": capabilities(server, mail, calendar, chat, calendar_actions=cal_actions,
@@ -1829,7 +1872,7 @@ def render_page_file(workspace_root=None, *, server: str = "Claude Code Remote",
                          "published_at": published_at, "mail": mail,
                          "calendar": calendar, "runtime_version": runtime_version,
                          "chat": chat, "calendar_actions": cal_actions,
-                         "calendar_live": cal_live, "connectors": conn_cfg}
+                         "calendar_live": cal_live, "connectors": conn_cfg, "job_lines": jobs}
     return out
 
 
@@ -1862,7 +1905,8 @@ def render_from_recipe(recipe: Dict[str, Any], *, expect_sha256: Optional[str] =
                        mail=recipe.get("mail"), calendar=recipe.get("calendar"),
                        runtime_version=recipe.get("runtime_version"),
                        chat=recipe.get("chat"), calendar_actions=recipe.get("calendar_actions"),
-                       calendar_live=recipe.get("calendar_live"), connectors=recipe.get("connectors"))
+                       calendar_live=recipe.get("calendar_live"), connectors=recipe.get("connectors"),
+                       job_lines=recipe.get("job_lines"))
     raw = html.encode("utf-8")
     sha = hashlib.sha256(raw).hexdigest()
     if expect_sha256 and sha != str(expect_sha256).strip().lower():
@@ -8234,7 +8278,59 @@ def feed_settings(workspace_root, *, now_iso=None) -> Dict[str, Any]:
             "installed_version": plugin_version_here(),
             # cr1#1784 part B: the workspace AI's name, for the Hub's greeting and
             # chat box only (ruling 130i); "" when none is set (the page says "Command Room").
-            "ai_name": _settings_ai_name(workspace_root)})
+            "ai_name": _settings_ai_name(workspace_root),
+            # R3c-9a (S3c section 3, D12 part 5): the owner's first name, for the Hub's
+            # greeting only, and only when the owner pointer resolves to a named person; else "".
+            "owner_first": _settings_owner_first(workspace_root)})
+
+
+def _settings_owner_first(workspace_root) -> str:
+    """READ. The owner's first name for the Hub's greeting, or "".
+
+    Decision 158ga (the R3c-9a review's M1): the word comes from the Brief's
+    own source, `surface_drivers.brief_owner_first_name` (cr1#1139, ruling
+    A5), so the Hub and the Brief greet the owner alike, and only behind the
+    owner check (`_owner_id`): no owner, no name. That source reads the name
+    the owner typed at setup (`workspace.user_first_name`) first. Without one
+    it falls back to the resolved person's record, which is a guess when the
+    owner lookup picked one of several (the flag rung takes the first person
+    flagged), so that fallback answers only on an explicit pointer or exactly
+    one flagged person. A first word is taken only from a string. Never
+    raises: an unreadable book names no one."""
+    if not _owner_id(workspace_root):
+        return ""
+    try:
+        import primary_user as pu
+        import surface_drivers
+
+        ent = pu._entities(workspace_root)
+        typed = pu._workspace_settings(ent).get("user_first_name")
+        if typed and not isinstance(typed, str):
+            return ""
+        if not (isinstance(typed, str) and typed.strip()) and not _owner_pick_single(ent):
+            return ""
+        name = surface_drivers.brief_owner_first_name(workspace_root)
+    except Exception:  # noqa: BLE001 - an unreadable book names no one
+        return ""
+    words = name.split() if isinstance(name, str) else []
+    return words[0][:40] if words else ""
+
+
+def _owner_pick_single(ent) -> bool:
+    """True when the owner lookup's answer is not a pick among several: an
+    explicit pointer whose record's name is a string, or exactly one person
+    flagged as the user (whose name is a string). The first-name rung needs a
+    typed name, which the caller has already ruled out."""
+    import primary_user as pu
+
+    ws = pu._workspace_settings(ent)
+    people = pu._people(ent)
+    pid = pu.resolve_primary_user_from_entities(ent)
+    if not any(ws.get(k) for k in pu.POINTER_KEYS):
+        if len(pu.flagged_people(ent)) != 1:
+            return False
+    rec = [p for p in people if pid and p.get("id") == pid]
+    return len(rec) == 1 and isinstance(rec[0].get("canonical_name"), str)
 
 
 def _settings_ai_name(workspace_root) -> str:
@@ -10243,7 +10339,11 @@ def record_page_sends(workspace_root, entries: Optional[List[Dict[str, Any]]] = 
     events_path = Path(str(workspace_root)) / "_hq" / "data" / "events.jsonl"
     try:
         import connector_config
-        backend = connector_config.declared_backend("email", workspace_root) or {}
+        # cr1#1877 slice 2: the work-mail job as the page sent through it
+        # (write); a refused or unset job records no server, never a guess
+        backend = connector_config.declared_backend("email", workspace_root, purpose="write") or {}
+        if connector_config.is_refused(backend):
+            backend = {}
     except Exception:  # noqa: BLE001
         backend = {}
     server_id = str(backend.get("server_id") or "") or None
@@ -20392,7 +20492,7 @@ __all__ = [
     "NO_STAMP_LINE", "NO_TOKENS_LINE", "SEND_TAKEN_OVER_FIELD",
     "SEND_TAKEN_OVER_REUSED_LINE", "SEND_TAKEN_OVER_NO_TOKENS_LINE",
     "RUNNING_TIMEOUT_MINUTES", "CONFIG_REL", "TEMPLATE_REL",
-    "CALENDAR_LIVE", "CALENDAR_LIVE_MARK", "EVENT_KEY_LEN", "calendar_live", "event_key", "prep_one_pick",
+    "CALENDAR_LIVE", "CALENDAR_LIVE_MARK", "JOB_LINES_MARK", "job_lines", "EVENT_KEY_LEN", "calendar_live", "event_key", "prep_one_pick",
     "PREP_ONE_DOC", "PREP_ONE_LINES", "PREP_ONE_NONE_LINE", "PREP_ONE_MAX_AGE_MINUTES", "PREP_ONE_CAP",
     "load_config", "save_config", "setup_check", "capabilities", "connector_display_name", "render_page",
     "render_page_file", "template_path", "status_doc", "running_timed_out",

@@ -130,8 +130,12 @@ def resolve_dial_mode(workspace_root, *, unset=CLOSE_MODE_PROPOSE):
     # raw rows, so a row with a dial and no server id still counts (cr1#1121
     # review).
     try:
-        from connector_config import declared_backends
-        rec = declared_backends(workspace_root).get("email")
+        import connector_config as _cc
+        # cr1#1877 slice 2: a refused work-mail job decides nothing; its dial
+        # reads as unset. Otherwise the raw row, as before.
+        if _cc.is_refused(_cc.connector_job("email", workspace_root, purpose="read")):
+            return unset
+        rec = _cc.declared_backends(workspace_root).get("email")
     except Exception:  # noqa: BLE001 - unreadable reads as unset
         rec = None
     dials = (rec or {}).get("dials") if isinstance(rec, dict) else None

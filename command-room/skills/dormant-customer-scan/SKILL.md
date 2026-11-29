@@ -18,7 +18,7 @@ If the scan is invoked with a name-bearing trigger ("dormant scan for [name's cu
 
 ## Writer Contract
 
-This skill reads Gmail and Slack during scans to confirm recency. Every new inbound from a flagged dormant thread emits an `interaction` event tagged as a re-activation signal per `shared/PASSIVE_CAPTURE.md`. No raw message text is persisted — summary + source_ref only.
+This skill reads the work mail job and the chat job during scans to confirm recency (a refused or unset job is skipped with its line, never replaced by another connector). Every new inbound from a flagged dormant thread emits an `interaction` event tagged as a re-activation signal per `shared/PASSIVE_CAPTURE.md`. No raw message text is persisted — summary + source_ref only.
 
 ---
 
@@ -110,7 +110,7 @@ Optional scope modifiers the user might pass:
 
 ### MUST-language preamble (v3.13.7+ — live-check enforcement gate)
 
-Before surfacing ANY dormancy flag — whether to the .docx report or the chat summary — you MUST overlay live Gmail + Calendar signals on the substrate cadence math via the shared canonical helper.
+Before surfacing ANY dormancy flag — whether to the .docx report or the chat summary — you MUST overlay live mail + calendar signals on the substrate cadence math via the shared canonical helper.
 
 > **No customer may be flagged dormant from substrate-only data. You MUST call `shared/scripts/live_contact_check.py::live_contact_check()` for every flagged candidate and respect its merged `last_contact_iso`. If the live check shows a recent touch the substrate missed, the customer is NOT dormant — drop the flag.**
 
@@ -364,7 +364,7 @@ When configured as a recurring scan, this skill implements `shared/RELIABILITY.m
 ## Connected Tools
 
 - **CRM connector** (HubSpot / Salesforce / Pipedrive when available)
-- **Gmail** — touchpoint history
+- **The work mail job** — touchpoint history
 - **Granola MCP** — meeting history
 - **Slack** — thread activity
 - **Web search** — news / funding / anniversary triggers for re-engagement angles
@@ -667,7 +667,7 @@ The bracket-style button labels above are illustrative — the actual rendered d
 
 ### DOES NOT
 
-- Auto-send revival emails. Always drafts to Gmail Drafts; user reviews and clicks Send.
+- Auto-send revival emails. Always drafts to the work mail job's Drafts; user reviews and clicks Send.
 - Re-surface a thread within 30 days of the last `thread_resurrected` event for it.
 - Touch threads with `thread_resolved` events (those are explicitly closed).
 - Surface threads where the user's last message was unanswered for less than 14 days (that's too early — would harass).

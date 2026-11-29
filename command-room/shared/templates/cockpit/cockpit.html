@@ -505,6 +505,20 @@
   .cbar .csum, .cbar .cbarsum { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-soft); }
   .cbar button.act { flex: none; font-size: 12px; padding: 4px 9px; border-color: var(--ink); background: var(--raise); }
   .cbar:hover { border-color: var(--ink); }
+  /* R3c-9a (S3c 5.9, owner ruling 164): one card per section on Today, head and body in one
+     element: the 1px corner and line, 14px 16px inside. A closed section is its head: title,
+     count, Show as a link. Tokens only (128p). */
+  .tcard, .tcal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); padding: 14px 16px; min-width: 0; }   /* the Calendar column is its card */
+  .tcard > .cbar, .tcal .comingup > .cbar { background: none; border: 0; border-radius: 0; padding: 0; }
+  .tcard > .cbar + [data-hh-body]:not([hidden]), .tcal .comingup > .cbar + [data-hh-body]:not([hidden]) { margin-top: 12px; }
+  .cbar button.act.link { border: 1px solid transparent; background: none; padding: 2px 6px; font-size: 13px; color: var(--go-text); }
+  .cbar button.act.link:hover, .cbar button.act.link:focus-visible { border-color: var(--go); }
+  #hhmid > .tcard + .tcard { margin-top: 16px; }
+  .tcard.hubblock > .addfold > summary { top: 14px; right: 16px; }   /* the card's inside edge, not its corner */
+  .calmore { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .calmore .pastgrp { margin-top: 10px; }
+  /* a card is there from the first frame: until its feed lands it holds one row's height (S3c 5.12 ROW_PX) */
+  #urgent:empty, #nextlist:empty, #reminders:empty, .uxph { min-height: 52px; }
   .xrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 0 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
   .xrow.late { border-left: 3px solid var(--need); padding-left: 9px; }
   .xrow .xtitle { font-size: 15px; font-weight: 400; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
@@ -544,7 +558,7 @@
   .dotm { background: var(--go); }
   .dotq { background: none; border: 1px solid var(--ink-soft); }
   .t-page { font: 650 32px/1.15 var(--font-display); font-stretch: 92%; letter-spacing: -.02em; color: var(--ink); margin: 0; }
-  .t-clock { font: 650 34px/1.1 var(--font-display); font-stretch: 92%; letter-spacing: -.03em; color: var(--ink); }
+  .t-clock { font: 650 28px/1.1 var(--font-display); font-stretch: 92%; letter-spacing: -.03em; color: var(--ink); }
 
   /* ---- cr1#1783: the page slices' parts, as their branches draw them (Focus #1785,
      Urgent #1786, People and Priorities #1789, the frame #1784-A). The visual
@@ -609,8 +623,8 @@
   .today3 { display: grid; grid-template-columns: 300px minmax(0, 524px) 300px; column-gap: 36px; row-gap: 28px; align-items: start; margin-top: 6px; }
   .today3 > * { min-width: 0; }
   .tcal h2, .tside h2 { margin-top: 0; }
+  .tside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; }   /* R3c-9a: three cards */
   .tside .hubblock { position: relative; }
-  .tside .hubblock + .hubblock { margin-top: 30px; }
   .tside .addrow input.when { min-width: 110px; }
   .tside .row { flex-direction: column; align-items: flex-start; gap: 8px; }
   .tside .row .acts { justify-content: flex-start; }
@@ -752,7 +766,7 @@
   .hublabel { font: 600 15px var(--font-display); margin: 0 0 2px; }
   /* cr1#1784 part B: the header, and the Calendar's rows (one status line under the title, one button at the right).
      The Look's tokens only (#1807): shapes from --card and --radius, colours from the theme. */
-  #hubhead { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); padding: 22px 24px 20px; margin: 0 0 28px; }
+  #hubhead { margin: 0 0 22px; }   /* R3c-9a (S3c 5.9): no header box; only the chat box is framed */
   #hhbrand { display: flex; align-items: center; gap: 8px; }
   #hhbrand .wordmark { height: 18px; }
   #hubclock { display: flex; align-items: baseline; gap: 12px; margin-top: 10px; }
@@ -1068,8 +1082,7 @@
   /* cr1#1783: below the 1196px content width the fixed three columns give way */
   @media (max-width: 1259px) {
     .today3 { grid-template-columns: 300px minmax(0, 1fr); column-gap: 36px; row-gap: 28px; }
-    .tside { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
-    .tside .hubblock + .hubblock { margin-top: 0; }
+    .tside { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }   /* R3c-9a (H2-27): the three cards whole, side by side */
   }
   @media (max-width: 820px) {
     .board, .lane { grid-template-columns: 1fr; }
@@ -1084,7 +1097,6 @@
     .page { padding-left: var(--gutter); padding-right: var(--gutter); }
     .today3 { grid-template-columns: minmax(0, 1fr); column-gap: 36px; row-gap: 28px; }
     .tside { grid-template-columns: minmax(0, 1fr); }
-    .tside .hubblock + .hubblock { margin-top: 26px; }
     .tile { padding: 12px 10px; }
     .tile .tiletip { top: 6px; right: 6px; }
     .lanebar { align-items: flex-start; flex-direction: column; }
@@ -1116,26 +1128,23 @@
   /* cr1#1783 for cr1#1784-A (ruling 128n): the one stacked phone column: header,
      Urgent, Calendar, To do, Reminders, People, Priorities. The header (#hubhead)
      already sits above the grid. At phone width, once the frame's Urgent block is
-     on the page (:has), the three columns and the middle's #hhmid give up their
-     boxes so their sections share one column in that order; the day's headline
-     stays with Urgent, and a bar sits on its own body with no gap. Inert on a page
+     on the page (:has), the middle and right columns and the middle's #hhmid give up
+     their boxes so the cards share one column in that order (R3c-9a: each section is
+     one card, the Calendar column is its own); the day's headline stays with Urgent. Inert on a page
      without the frame; anything not named keeps its column's place. */
   @media (max-width: 740px) {
-    .today3:has(#urgent) > .tcal, .today3:has(#urgent) > .tmid, .today3:has(#urgent) > .tside, .today3:has(#urgent) #hhmid { display: contents; }
-    .today3:has(#urgent) { row-gap: 0; }
+    .today3:has(#urgent) > .tmid, .today3:has(#urgent) > .tside, .today3:has(#urgent) #hhmid { display: contents; }
+    .today3:has(#urgent) { row-gap: 16px; }
     .tmid > * { order: 2; }
-    #urgent { order: 2; }
-    .tcal > * { order: 3; }
-    #todoBar { order: 4; }
-    #todoBody { order: 5; }
-    .tside > * { order: 6; }
-    #remBlock { order: 6; }
-    #peopleBar { order: 7; }
-    #peopleBody { order: 8; }
-    #prioBar { order: 9; }
-    #prioBody { order: 10; }
-    .today3:has(#urgent) .tcal > :first-child, .today3:has(#urgent) #todoBar, .today3:has(#urgent) #remBlock, .today3:has(#urgent) #peopleBar, .today3:has(#urgent) #prioBar { margin-top: 28px; }
-    .today3:has(#urgent) > * > *, .today3:has(#urgent) #hhmid > * { min-width: 0; max-width: 100%; }
+    #urgentCard { order: 2; }
+    .tcal { order: 3; }
+    #todoCard { order: 4; }
+    .tside > * { order: 5; }
+    #remBlock { order: 5; }
+    #peopleCard { order: 6; }
+    #prioCard { order: 7; }
+    #hhmid > .tcard + .tcard { margin-top: 0; }
+    .today3:has(#urgent) > *, .today3:has(#urgent) > * > *, .today3:has(#urgent) #hhmid > * { min-width: 0; max-width: 100%; }
   }
   @media (max-width: 420px) {   /* cr1#1562: all six tabs show on a phone; a second line before any is cut off */
     nav.tabs { gap: 0; flex-wrap: wrap; overflow-x: visible; }
@@ -1233,13 +1242,16 @@
   <div class="hubhead" id="hubhead" hidden><div class="hhbrand" id="hhbrand"></div><div id="hubclock"></div><div id="hubgreet"></div><div class="hubaskrow"><input id="hubask" type="text" autocomplete="off" maxlength="600"><a class="act" id="hubaskGo" href="#" target="_blank" rel="noopener">Ask</a></div><div class="quiet" id="hhasknote" role="status" aria-live="polite"></div><div class="hhwrong"><a class="quiet" id="missSave" href="#" target="_blank" rel="noopener" title="Say in the box what is wrong, and open a chat about it">Something is wrong</a></div></div>
   <div class="today3">
   <!-- the calendar: the next meetings as a short list, then the meetings already over, folded (cr1#1591; the day grid is on Week) -->
-  <aside class="tcal" aria-label="Calendar">
+  <aside class="tcal" data-card="calendar" aria-label="Calendar">
     <div class="hhead"><h2>Calendar</h2><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-sec-next" aria-label="About Calendar"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-sec-next" hidden>This day's meetings, each opening its page when you press its name</span></span></div>
     <div class="nextlist" id="nextlist"></div>
     <div class="calacts" id="calacts"></div>
     <!-- cr1#1784 part A: Coming up, a closed bar over the coming days (#1784-B draws it) -->
+    <!-- R3c-9a (S3c 5.9): Coming up and Earlier this week sit inside the Calendar card, under a divider -->
+    <div class="calmore">
     <div class="comingup" id="comingup"><div class="cbar" data-hh-bar="comingup"></div><div id="cominglist" data-hh-body="comingup"></div></div>
     <details class="pastgrp" id="pastgrp"><summary>Earlier this week<span class="pastn" id="pastN"></span></summary><div id="pastmeetings"></div></details>
+    </div>
   </aside>
   <!-- the middle: the day's headline, then Focus (the default) or Everything; a pressed meeting opens here in their place -->
   <div class="tmid">
@@ -1269,7 +1281,9 @@
     <!-- cr1#1784 part A: the middle column's sections; each owner draws its interior.
          Urgent (#1786), then To do (#1785): a closed bar over today's list and the to-dos. -->
     <div id="hhmid">
-    <div id="urgent" hidden></div>
+    <!-- R3c-9a (S3c 5.8, 5.9): one card per section, head and body in one element, there from the first frame -->
+    <section class="tcard" id="urgentCard" data-card="urgent" aria-label="Urgent"><div id="urgent"></div></section>
+    <section class="tcard" id="todoCard" data-card="todo" aria-label="To do">
     <div class="cbar" id="todoBar" data-hh-bar="todo"></div>
     <div id="todoBody" data-hh-body="todo">
     <div id="todaymid">
@@ -1308,20 +1322,25 @@
     </div>
     </div>
     </div>
+    </section>
     </div>
   </div>
   <!-- the right: the owner's own lists -->
   <aside class="tside mine" aria-label="Your lists">
-    <div class="col hubblock" id="remBlock">
+    <div class="col hubblock tcard" id="remBlock" data-card="reminders">
       <div class="hhead"><h2>Reminders</h2><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-sec-reminders" aria-label="About Reminders"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-sec-reminders" hidden>Things to bring back to you on the day you pick</span></span></div>
       <details class="addfold" id="remFold"><summary title="Add a reminder">+ Reminder</summary><div class="addrow"><input class="when" id="remText" placeholder="Remind me to" aria-label="Remind me to"><input class="when" id="remDate" type="date" aria-label="Day"><button class="act primary" id="remAdd" type="button">Add</button></div></details>
       <div id="reminders"></div>
     </div>
     <!-- cr1#1784 part A: People and Priorities, each a closed bar (#1789 draws their interiors) -->
+    <section class="tcard" id="peopleCard" data-card="people" aria-label="People">
     <div class="cbar" id="peopleBar" data-hh-bar="people"></div>
     <div id="peopleBody" data-hh-body="people"><div id="keyrel"></div><div id="pfollow"></div></div>
+    </section>
+    <section class="tcard" id="prioCard" data-card="priorities">
     <div class="cbar" id="prioBar" data-hh-bar="priorities"></div>
     <div id="prioBody" data-hh-body="priorities"><div id="priolist"></div></div>
+    </section>
   </aside>
   </div>
 </section>
@@ -1539,6 +1558,9 @@
     // (cr1#1758); null shows the built Today feed only.
     callive: /*{{CALENDAR_LIVE_JSON}}*/null,
     connectors: /*{{CONNECTORS_JSON}}*/null,
+    // cr1#1877 slice 2: what to say when the mail job gives no plan
+    // (`{mail}`, a refusal's line or the ask); null says nothing new.
+    jobs: /*{{JOB_LINES_JSON}}*/null,
     // The plugin version this page was built from (cr1#1389), against the
     // installed one the Settings feed carries.
     version: {{PLUGIN_VERSION_JSON}}
@@ -2947,6 +2969,10 @@
   function hhUnplaceDue() {
     hhUnplaceT = 0; var any = false;
     Object.keys(HH_H_BLOCKS).forEach(function (key) { var el = $(HH_H_BLOCKS[key]); if (el && el.hhPh && el.hhKept == null && hhFed(key)) { hhUnplace(el); any = true; } });
+    // R3c-9a round 4 (fix check of 6acb0c561, S1): where no data will come (hhFeedsAll: a silent store past the wait,
+    // no store, a store that rejects, a stream that ended, outside claude.ai) nothing else draws Urgent once its slots
+    // go, so it draws here (its head and 128o's line), never an empty card with no head
+    var ue = $("urgent"); if (ue && ue.hubHtml == null && !ue.hhPh && hhFed("urgent") && typeof renderUrgent === "function") renderUrgent();
     if (any) hhFrame();
   }
   // a draw in a block, or inside it, once its feeds are read (a press, a held draw landing, Urgent's own triage): its height is kept again
@@ -3020,6 +3046,8 @@
   // In this browser's storage; a view with none remembers for as long as the page is open.
   // Review of #1816 (must-fix): To do opens by default, so with no slice landed Today's
   // own list is in sight on first view; the other bars start closed.
+  // R3c-9a (S3c 5.9): People and Priorities start closed. To do stays open first until R3c-10 moves
+  // the Next card out of it (decision 158ga S1): closed, it hides Next's Join, the only one on Today.
   var HH_BAR_OPEN_FIRST = { todo: true };
   var hhBarMem = {};
   function hhBarOpen(key) {
@@ -3055,9 +3083,12 @@
     if (title) hhBarTitle[key] = String(title);
     var open = hhBarOpen(key), sum = hhBarSum[key] != null ? hhBarSum[key] : hhBarCount(key) || HH_BAR_EMPTY[key] || "";
     var bid = body ? body.getAttribute("id") || "" : "";
+    // R3c-9a round 6: a card holding a bar is named by the bar's own title (the seat's word, as HUBVERBS1 asks),
+    // never by a second literal in the markup
+    var card = bar.parentNode; if (card && card.getAttribute && card.getAttribute("data-card") && card.setAttribute) card.setAttribute("aria-label", hhBarTitle[key] || HH_BARS[key] || key);
     var had = !!(document.activeElement && hhInside(bar, document.activeElement));
     putHtml(bar, '<span class="ctitle">' + esc(hhBarTitle[key] || HH_BARS[key] || key) + '</span> <span class="cbarsum" data-hh-sum="' + esc(key) + '">' + esc(sum) + "</span> "
-      + '<button type="button" class="act sm" data-hh-bar-press="' + esc(key) + '" aria-expanded="' + (open ? "true" : "false") + '"' + (bid ? ' aria-controls="' + esc(bid) + '"' : "") + ">" + (open ? "Hide" : "Show") + "</button>");
+      + '<button type="button" class="act link" data-hh-bar-press="' + esc(key) + '" aria-expanded="' + (open ? "true" : "false") + '"' + (bid ? ' aria-controls="' + esc(bid) + '"' : "") + ">" + (open ? "Hide" : "Show") + "</button>");
     if (body && body.hidden !== !open) body.hidden = !open;
     // review of #1816: a redraw under the keyboard puts the focus back on the bar's press
     if (had) { var nb = bar.querySelector("button[data-hh-bar-press]"); if (nb && nb.focus) { try { nb.focus({ preventScroll: true }); } catch (e) { nb.focus(); } } }
@@ -3080,23 +3111,20 @@
     S.hhHookErr = { hook: name, error: String(e && e.message || e), at: Date.now() };
     try { if (typeof console !== "undefined" && console.error) console.error("Hub: " + name + " failed", e); } catch (x) {}
   }
-  // hhFrame, last in renderTodayParts: each bar drawn; a section with
-  // nothing to show yet out of sight (Urgent and the header until their
-  // owners draw them; a bar whose body is empty); the middle column's
-  // sections out of sight while a meeting's page is open in their place.
+  // hhFrame, last in renderTodayParts: each bar drawn, an empty section's too
+  // (R3c-9a: the cards are there from the first frame); the header out of
+  // sight until its owner draws it; the middle column's sections out of
+  // sight while a meeting's page is open in their place.
   function hhFrame() {
     // PB12: the placeholders whose feeds are read go first, so the bars below see the blocks as they are
     if (typeof hhSettle === "function") hhSettle();
     Object.keys(HH_BARS).forEach(function (key) {
       var bar = hhBarEl(key), body = hhBarBody(key); if (!bar) return;
-      var has = key === "todo" || hhBarSum[key] != null || !!(body && (body.hhPh || String(body.textContent || "").trim()));
-      if (bar.hidden !== !has) bar.hidden = !has;
-      if (has) closedBar(key); else if (body && !body.hidden) body.hidden = true;
-      // PB12: an open card whose feeds are read and that has nothing to show keeps 0, so the next first frame reserves nothing for it
-      if (!has && HH_H_BLOCKS[key] && typeof hhFed === "function" && hhFed(key) && hhBarOpen(key)) hhKeepPx(key, 0);
-      if (key === "comingup") { var cu = $("comingup"); if (cu && cu.hidden !== !has) cu.hidden = !has; }
+      // R3c-9a (S3c 5.8): the six cards are there from the first frame; an empty section's
+      // bar is drawn with its own "nothing" line, never hidden, so nothing arrives late and moves a press.
+      if (bar.hidden) bar.hidden = false;
+      closedBar(key);
     });
-    var u = $("urgent"); if (u) { var uh = !u.hhPh && !u.children.length && !String(u.textContent || "").trim(); if (u.hidden !== uh) u.hidden = uh; }
     var hd = $("hubhead"); if (hd) { var hh = !String(($("hubgreet") || {}).textContent || "").trim() && !String(($("hubclock") || {}).textContent || "").trim(); if (hd.hidden !== hh) hd.hidden = hh; }
     var mv = $("meetview"), wv = $("wrapview"), mid = $("hhmid");
     if (mid) { var pg = !!((mv && !mv.hidden) || (wv && !wv.hidden)); if (mid.hidden !== pg) mid.hidden = pg; }
@@ -3180,7 +3208,10 @@
   }
   function hhGreeting() {
     var h = +hhWall().at.slice(0, 2), part = h < 12 ? "morning" : h < 18 ? "afternoon" : "evening";
-    return "Good " + part + ". Ask " + aiName() + " about your day, or hand something off.";
+    // R3c-9a (S3c section 3; D12 part 5): the owner's first name only when the feed carries one, which
+    // it does only when the owner pointer resolves; no pointer, no name.
+    var first = S.settings && typeof S.settings.owner_first === "string" ? S.settings.owner_first.replace(/\s+/g, " ").trim() : "";
+    return "Good " + part + (first ? ", " + first : "") + ". Ask " + aiName() + " about your day, or hand something off.";
   }
   // The brand line: "COMMAND ROOM BY" as the caps label, then the wordmark
   // outline the masthead already carries (128k), never the name in a font.
@@ -4121,6 +4152,22 @@
   // cr1#1784 part B (ruling 128m, as amended 2026-11-25): Today has no tab help line; the header and
   // each section's heading carry it (the line sat in the day sentence's icon, which is cut).
   // ---- end one sentence on top --------------------------------------------------
+  // R3c-11 (S3c_Today.md 5.7; decisions 158iw, 158ix): with To do on the page
+  // (renderTodo, cr1#1785), Today no longer runs the older list's code: the
+  // to-do list, the Brief's lanes and sentence, "only what changed" and "Done
+  // for you". Their elements sit in #todayList, which a stored "all" no longer
+  // opens. The code stays until the owner has used the new Today (140d); a page
+  // without To do draws it all as before.
+  function TD_OLD_OFF() { return typeof renderTodo === "function"; }
+  // 158ix: the morning's bookkeeping is not drawing. It still runs on Today, so
+  // cr.hub.morning is kept and hub:morning-finished still fires for the measure.
+  function renderMorningKeep() {
+    var m = morningModel(S);
+    if (m && !m.waiting && !m.n && m.total) markFinished();
+  }
+  // review S1 (R3c-11, new1): the last-look mark (cr.hub.doneSeen) is bookkeeping too: it moves on with each
+  // new feed, as renderDone moved it, so "N closed since you last looked" counts from the last look
+  function renderTodayKeep() { renderMine(); renderMorningKeep(); lastLook(); }
   function renderToday() {
     var t = S.today, p = S.plate;
     var h = "";
@@ -4152,10 +4199,12 @@
     else h = '<div class="quiet">' + (t ? "Nothing in the next 24 hours." : "No calendar read yet.") + "</div>";
     $("meetings").innerHTML = h;
     if (typeof renderTodayLive === "function") renderTodayLive();
-    renderChanged();
     $("plateCount").textContent = plateTotal(p);
+    if (TD_OLD_OFF()) { renderTodayKeep(); } else {
+    renderChanged();
     renderMine();
     renderBrief();
+    }
     // cr1#1537: the day rail, the past meetings, the opened meeting and Focus.
     if (typeof renderTodayParts === "function") renderTodayParts();
   }
@@ -4337,6 +4386,7 @@
     return [late ? "Late." : "", from].filter(Boolean).join(" ");
   }
   function renderBrief() {
+    if (TD_OLD_OFF()) { renderMorningKeep(); return; }   // R3c-11: nothing of it is drawn on Today
     var p = S.plate, wait = laneRows(p, "wait"), chase = laneRows(p, "chase");
     // cr1#1285 item 1: the count line under the sentence is gone.
     renderMorning();
@@ -4413,19 +4463,21 @@
   }
   function renderMine() {
     var m = S.mine, h = "", ids = {};
-    pendingAdds("todo").forEach(function (c) { h += waitRow(c, PRIO[(c.input || {}).priority] + addState(c)); });
-    var todos = m && m.todos ? m.todos : [];
-    todos.forEach(function (t, i) { ids[t.id] = true; h += todoRow(t, i); });
-    landedAdds("todo", ids).forEach(function (c) { h += waitRow(c, "added · shows after the next refresh", "ok"); });
     var errs = (m && m.errors) || [];
-    if (errs.indexOf("todos") >= 0) h += '<div class="quiet">Your priorities could not be read just now; the next refresh tries again.</div>';
-    // cr1#1591: an empty list says nothing; its heading and "+ Add" stand alone
-    $("todos").innerHTML = h || (m ? "" : '<div class="quiet">Your to-dos show after the next refresh.</div>');
-    // cr1#1785: a to-do is a To do item now, in Focus and All open; this list is not drawn
+    // cr1#1785: a to-do is a To do item now, in Focus and All open; this list is not drawn.
+    // R3c-11: with To do on the page (TD_OLD_OFF, written out: suites run renderMine on its own), its rows are not built either.
     if (typeof renderTodo === "function") {
       $("todos").innerHTML = "";
       var tb = $("todos").closest ? ($("todos").closest(".hhtodos") || $("todos").closest(".col")) : null;
       fxHideBlock(tb);
+    } else {
+      pendingAdds("todo").forEach(function (c) { h += waitRow(c, PRIO[(c.input || {}).priority] + addState(c)); });
+      var todos = m && m.todos ? m.todos : [];
+      todos.forEach(function (t, i) { ids[t.id] = true; h += todoRow(t, i); });
+      landedAdds("todo", ids).forEach(function (c) { h += waitRow(c, "added · shows after the next refresh", "ok"); });
+      if (errs.indexOf("todos") >= 0) h += '<div class="quiet">Your priorities could not be read just now; the next refresh tries again.</div>';
+      // cr1#1591: an empty list says nothing; its heading and "+ Add" stand alone
+      $("todos").innerHTML = h || (m ? "" : '<div class="quiet">Your to-dos show after the next refresh.</div>');
     }
     h = ""; ids = {};
     pendingAdds("reminder").forEach(function (c) { var iw = (c.input || {}).when; h += waitRow(c, (iw ? fmtDate(iw) : "no date") + addState(c)); });
@@ -4674,10 +4726,11 @@
     return p && p.state === "failed" ? '<span class="tag err">' + esc(p.line || "That did not save.") + "</span>" : "";
   }
   function fxDueToday(r) { return !!(r && (r.due_today === true || (r.due_today == null && r.due && fxToday() && String(r.due) === fxToday()))); }
-  // A row's facts from whatever feed holds it (Focus, then All open, then the plate).
+  // A row's facts from whatever feed holds it (Focus, then All open, then the plate, then
+  // Urgent's Waiting on others: PC3 review N1, so a bolt pressed there saves the item's title).
   function fxFind(id) {
-    var key = String(id), hit = null;
-    [S.focus && S.focus.rows, S.allopen && S.allopen.rows, S.plate && S.plate.rows].forEach(function (rows) {
+    var key = String(id), hit = null, ux = typeof uxFeed === "function" ? uxFeed() : null;
+    [S.focus && S.focus.rows, S.allopen && S.allopen.rows, S.plate && S.plate.rows, ux && !ux.held && ux.chase].forEach(function (rows) {
       if (hit || !Array.isArray(rows)) return;
       for (var i = 0; i < rows.length; i++) if (rows[i] && String(rows[i].id) === key) { hit = rows[i]; return; }
     });
@@ -8912,7 +8965,7 @@
     el.setAttribute("data-published", m[1]);
     el.textContent = t.slice(0, m.index) + "published " + d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   })();
-  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); renderDone(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate(); }
+  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); if (!TD_OLD_OFF()) renderDone(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate(); }
 
   // ---- the Week view on Today (cr1#1017, option D) --------------------------
   // Today reads as a list or as a week: a two-button group, W switches, the
@@ -10570,7 +10623,8 @@
   // cr1#1591 B4: one quiet switch at the Needs you heading's right, naming
   // the other view; the next-meeting card belongs to Focus.
   function setTodayMid(v, quiet) {
-    S.todayMid = v === "all" ? "all" : "focus";
+    // R3c-11: with To do on the page, a stored or pressed "all" reads "focus" (the older list stays shut)
+    S.todayMid = v === "all" && !TD_OLD_OFF() ? "all" : "focus";
     var TODAY_SWITCH = { all: "Show all open", focus: "Show what needs you" };
     var f = $("todayFocus"), a = $("todayList"), nx = $("nextmeeting");
     if (f) f.hidden = S.todayMid === "all"; if (a) a.hidden = S.todayMid !== "all"; if (nx) nx.hidden = S.todayMid === "all";
@@ -12713,18 +12767,14 @@
         && !(c.result && c.result.outcome === "error");
     });
   }
-  // what others owe the owner, late or due today (130f), never what Focus holds
+  // what others owe the owner, late or due today (130f). Q36 (owner ruling A4,
+  // 125m amended; S3 PC3): an item Focus holds stays listed here, counted among
+  // the three, and its row carries the bolt, pressed (boltBtn reads Focus as the
+  // page holds it, the owner's presses not yet in the book included)
   function uxWaiting() {
-    var f = uxFeed(), focus = {};
+    var f = uxFeed();
     if (f && f.held) return [];
-    var fx = S.focus && typeof S.focus === "object" ? (S.focus.rows || S.focus.items || []) : [];
-    fx.forEach(function (x) { if (x && x.id != null) focus[String(x.id)] = true; });
-    // delta check of #1823: Focus as the page holds it, the owner's presses not yet
-    // in the book included (fxInFocus reads them as To do does), so a row just
-    // added to Focus leaves Waiting on others at once and one just taken out comes back
-    var inFocus = typeof fxInFocus === "function" ? function (id) { return fxInFocus(id); } : function (id) { return !!focus[id]; };
-    // review round 1 of #1819: what Focus holds comes out before the three are counted
-    return ((f && f.chase) || []).filter(function (c) { return c && !inFocus(String(c.id)); }).slice(0, UX_WAIT_SHOW);
+    return ((f && f.chase) || []).filter(function (c) { return !!c; }).slice(0, UX_WAIT_SHOW);
   }
   function uxPlateRow(id) { return typeof plateRowOf === "function" ? plateRowOf(id) : null; }
   // feed-shape audit (U4): the one rule for the free time, here where it runs, against the
@@ -12782,15 +12832,21 @@
     var title = showTitle(c.title);   // TITLES1: an open item's title, as every list shows one
     return '<div class="xrow' + (c.late ? " late" : "") + '" data-ux-wait="' + esc(c.id) + '" data-fx-drag="commitment:' + esc(c.id) + '" data-fx-title="' + esc(title) + '">' +
       '<div class="main"><div class="title">' + esc(title) + '</div><div class="sub">' + [c.who, due].filter(Boolean).map(esc).join(" · ") + "</div></div>" +
-      // review round 1 of #1819: Chase only where the plate drafts one (a late item)
-      (c.chase_draft ? '<div class="acts"><button class="act" type="button" data-ux-chase="' + esc(c.id) + '">Chase</button></div>' : "") + "</div>";
+      // review round 1 of #1819: Chase only where the plate drafts one (a late item).
+      // PC3 (Q36, A4): the bolt on every row, the open item itself ("commitment:<id>"), as To do shows it
+      '<div class="acts">' + (typeof boltBtn === "function" ? boltBtn({ kind: "commitment", id: c.id }) : "")
+      + (c.chase_draft ? '<button class="act" type="button" data-ux-chase="' + esc(c.id) + '">Chase</button>' : "") + "</div></div>";
   }
   function renderUrgent() {
     var el = $("urgent"); if (!el) return;
     var f = uxFeed(), rows = uxRows(), waiting = uxWaiting(), h = "";
-    // PB12 (136c, 158fd M1): until the Urgent feed is read its five slots hold the place (S.urgent is null from the
-    // start, so the frame's own record of the feed is asked); read and absent, it hides as before
-    if (!f && !rows.length) { if (el.hhPh && !hhFed("urgent")) return; hhUnplace(el); el.hidden = true; return; }
+    // R3c-9a (S3c 5.8): Urgent is never hidden. Until its feed is read, PB12's five slots (136c, 158fd M1) hold the
+    // place with nothing drawn in them; with no slots standing, the card holds its head and one row's height.
+    // Read and absent (decision 158jf, review S3), it is not a placeholder: it draws 128o's line (uxFree).
+    var ph = !f && !rows.length && !hhFed("urgent");
+    // the inner !hhFed("urgent") is always true here (ph implies it); it stays word for word, because PB12HEIGHTS'
+    // removal proof r3 (M1's fence) finds this line by its exact text
+    if (ph) { if (el.hhPh && !hhFed("urgent")) return; }
     var shown = S.ux.more ? rows : rows.slice(0, UX_SHOW);
     // feed-shape audit (U2): the feed carries its ranked rows up to its cap and counts the rest in n_more
     var beyond = f && !f.held && typeof f.n_more === "number" && f.n_more > 0 ? f.n_more : 0;
@@ -12802,8 +12858,11 @@
     if (rows.length > UX_SHOW && !S.ux.more) h += '<button class="ghost xmore" type="button" data-ux-more>Show ' + (rows.length - UX_SHOW) + " more</button>";
     else if (beyond && rows.length) h += '<div class="sub uxbeyond">' + beyond + (beyond === 1 ? " more is" : " more are") + " in your Inbox.</div>";
     if (waiting.length) h += '<div class="uxwait"><div class="nk">Waiting on others</div>' + waiting.map(uxWaitHtml).join("") + "</div>";
+    // the placeholder goes through the one draw below: no markup sink of its own (S3 5.13's census only falls)
+    if (ph) h = '<div class="uxhead"><h3>Urgent</h3></div><div class="uxph" aria-hidden="true"></div>';
     if (typeof drawKeep === "function") drawKeep(el, h); else putHtml(el, h);
     el.hidden = false;
+    if (ph) return;
     // 125m: nothing urgent and nothing to wait on opens To do, once per build
     var stamp = f ? String(f.generated_at || "") : "";
     if (!rows.length && !waiting.length && f && !f.held && stamp && S.ux.todoFor !== stamp) { S.ux.todoFor = stamp; if (typeof openBar === "function") openBar("todo"); }
@@ -16344,7 +16403,7 @@
   // What the page may ask the mail connector for: `{calls: [mailbox or ""]}`,
   // or `{off, line}` when it may ask for nothing.
   function liveMailPlan() {
-    if (!MAIL || !MAIL.list || !MAIL.list_plan) return { off: "none", line: LIVE_NOT_SET_LINE };
+    if (!MAIL || !MAIL.list || !MAIL.list_plan) return { off: "none", line: (!MAIL && CFG.jobs && CFG.jobs.mail) || LIVE_NOT_SET_LINE };
     if (!mcp) return { off: "nomcp", line: LIVE_NO_MCP_LINE };
     var w = liveWall();
     if (!w) return { off: "nofeed", line: LIVE_NO_FEED_LINE };
@@ -17375,7 +17434,7 @@
   var CN = CFG.connectors && typeof CFG.connectors === "object" ? CFG.connectors : null;
   // review M4: the panel's static wording and shape keys live here, pinned equal
   // to connector_setup / connector_jobs by CONNSETUP1; only what varies rides in CFG.
-  var CNK = {"artifact_line":"You are allowing these connectors for this Hub page ({page}). Another page, or a new Hub, asks again.","not_on_page_line":"Not approved on this page yet","gate_lines":{"mismatch":"{job} is signed in as an account that is not the one you confirmed, so nothing was changed.","cannot_check":"Command Room could not check which account {job} is signed in as, so nothing was changed.","no_job":"{job} is not set up on the Hub, so nothing was changed."},"shape_keys":{"calendar":["attendees","date","dateTime","email","end","events","id","isCancelled","items","nextPageToken","organizer","recurringEventId","responseStatus","self","seriesMasterId","showAs","start","status","subject","summary","timeZone","value"]},"identity":{"gmail":"search_threads","google_calendar":"list_calendars","outlook":"get_me","outlook_calendar":"get_me","superhuman":"list_accounts"},"acting":{"superhuman":"acting_email"},"test_args":{"calendar":{"google_calendar":{"from":"startTime","to":"endTime","tz":"timeZone","size":"pageSize","time":"local","args":{"orderBy":"startTime"}},"outlook_calendar":{"from":"afterDateTime","to":"beforeDateTime","tz":null,"size":"limit","time":"rfc3339","args":{"query":"*","order":"oldest"}},"superhuman":{"from":"start_date","to":"end_date","tz":"timezone","time":"rfc3339","args":{"working_hours_only":true,"duration_minutes":30}}}},"words":{"calendar":"Work calendar","email":"Work mail","chat":"Chat","meetings":"Meeting notes","documents":"Files","personal_calendar":"Personal calendar"},"enabled":["calendar"]};
+  var CNK = {"artifact_line":"You are allowing these connectors for this Hub page ({page}). Another page, or a new Hub, asks again.","not_on_page_line":"Not approved on this page yet","gate_lines":{"mismatch":"{job} is signed in as an account that is not the one you confirmed, so nothing was changed.","cannot_check":"Command Room could not check which account {job} is signed in as, so nothing was changed.","no_job":"{job} is not set up on the Hub, so nothing was changed."},"shape_keys":{"calendar":["attendees","date","dateTime","email","end","events","id","isCancelled","items","nextPageToken","organizer","recurringEventId","responseStatus","self","seriesMasterId","showAs","start","status","subject","summary","timeZone","value"]},"identity":{"gmail":"search_threads","google_calendar":"list_calendars","outlook":"get_me","outlook_calendar":"get_me","superhuman":"list_accounts"},"acting":{"superhuman":"acting_email"},"test_args":{"calendar":{"google_calendar":{"from":"startTime","to":"endTime","tz":"timeZone","size":"pageSize","time":"local","args":{"orderBy":"startTime"}},"outlook_calendar":{"from":"afterDateTime","to":"beforeDateTime","tz":null,"size":"limit","time":"rfc3339","args":{"query":"*","order":"oldest"}},"superhuman":{"from":"start_date","to":"end_date","tz":"timezone","time":"rfc3339","args":{"working_hours_only":true,"duration_minutes":30}}}},"words":{"calendar":"Work calendar","email":"Work mail","chat":"Chat","meetings":"Meeting notes","documents":"Files","personal_calendar":"Personal calendar"},"enabled":["calendar"],"no_record_line":"Connectors are not set up yet. Say \"set up my connectors\" in a chat.","state_words":["working","needs approval","not set","still guessed"]};
   var CN_FROM_CHAT_LINE = "This page cannot test connectors on this account. Your calendar keeps working as before.";   // 155s: no loop back to the chat
   var CN_ARTIFACT_LINE = CNK.artifact_line, CN_NOT_ON_PAGE_LINE = CNK.not_on_page_line, CN_GATE_LINES = CNK.gate_lines, CN_SHAPE_KEYS = CNK.shape_keys;
   S.cnSetup = null; S.cnTests = null; S.cnBusy = {}; S.cnLine = {};
@@ -17507,7 +17566,13 @@
   function cnSkip(cat) { if (!db) return; cnSave(cat, { skip: true }).then(function () { S.cnLine[cat] = "Skipped. Say done in the chat to save it."; cnRender(); }); }
   function cnRender() {
     var box = $("connset"), rows = $("connrows"), head = $("connline"); if (!box || !rows) return;
-    if (!CN || !db) { box.hidden = true; rows.innerHTML = ""; return; }
+    // PB16 (S3 5.17, decision 158ir): the panel is never empty. With no record
+    // (no panel config, or no job recorded and no set-up started) it says how
+    // to start, in one line, and draws no rows.
+    var started = false;
+    Object.keys((S.cnSetup && S.cnSetup.jobs) || {}).forEach(function (k) { if (((S.cnSetup.jobs[k] || {}).candidates || []).length) started = true; });
+    var recorded = CN && (Object.keys(CN.states || {}).length || (CN.rows || []).some(function (r) { return r.state && r.state !== "never_set"; }));
+    if (!CN || (!recorded && !started)) { if (head) head.textContent = CNK.no_record_line; rows.innerHTML = ""; box.hidden = false; return; }
     // fix check N2: what this page's declaration lets it call (a publish refused naming a part has no test tools)
     if (mcp && S.cnDeclared === undefined && typeof mcp.listTools === "function") {
       S.cnDeclared = null;
@@ -17523,9 +17588,12 @@
       r.word = CNK.words[c]; r.enabled = CNK.enabled.indexOf(c) >= 0;
       if (r.enabled && CN.hub && !r.here && r.state !== "never_set") r.approval_line = CN_NOT_ON_PAGE_LINE;
       var job = S.cnSetup && S.cnSetup.jobs && S.cnSetup.jobs[r.category], cands = (job && job.candidates) || [];
-      var sub = S.cnLine[r.category] || r.line || r.approval_line || (r.display_name ? r.display_name : "Not set up.");
+      // PB16: each row reads one of the four words the server gave (CN.states; "not set" does not ride)
+      var word = (CN.states || {})[r.category]; if (CNK.state_words.indexOf(word) < 0) word = "not set";
+      var detail = r.approval_line || r.display_name || "";
+      var sub = S.cnLine[r.category] || r.line || (word.charAt(0).toUpperCase() + word.slice(1) + (detail ? " · " + detail : ""));
       var acts = "";
-      if (r.enabled && mcp) {
+      if (r.enabled && mcp && db) {
         // review SHOULD 8: the row names its current connector; another one is a change
         acts = !CN.hub ? "" : cands.map(function (c, i) { if (!canTest(c)) return ""; var verb = !r.display_name || c.display_name === r.display_name ? "Test " : "Change to "; return '<button class="act" type="button" data-cn="test" data-cat="' + esc(r.category) + '" data-i="' + i + '"' + (S.cnBusy[r.category] ? " disabled" : "") + ">" + verb + esc(c.display_name) + "</button>"; }).join("")
           + '<button class="act" type="button" data-cn="skip" data-cat="' + esc(r.category) + '">Skip</button>';

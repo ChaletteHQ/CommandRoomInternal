@@ -10,7 +10,7 @@ Self-diagnose-then-draft skill. Customer hits a Command Room misfire; this skill
 
 ## What this is and is not
 
-**Is:** a structured triage flow that captures one user sentence, auto-collects context, pattern-matches against known fixes, and produces either (a) a one-line self-fix or (b) a Gmail draft to the maintainer that includes the full diagnosis.
+**Is:** a structured triage flow that captures one user sentence, auto-collects context, pattern-matches against known fixes, and produces either (a) a one-line self-fix or (b) a draft to the maintainer, on the work mail job, that includes the full diagnosis.
 
 **Is not:** a generic "feedback" surface. Not for feature requests ("I wish it could…"), not for praise, not for billing questions. Pattern-strict on the trigger phrases.
 
@@ -115,7 +115,7 @@ If the user replies `still broken` (or any equivalent — "didn't work", "same i
 
 ### Step 4b — Draft path (escalate=yes, or try-first didn't work)
 
-Draft to the maintainer via the **declared mail backend** (connector-agnostic-v1 parity, N9) — resolve it in ONE call with `tool_discovery.discover_mail_draft_tool(tools, declared=connector_config.declared_backend("email"))` — the seam resolves the declared backend first and refuses to substitute another product's tool, and falls back to fingerprint discovery when nothing is declared (Gmail/Outlook/Superhuman all work; empty map = today's behavior). Do NOT name a provider tool directly. The draft must be saved as a draft — never sent. The user reviews and sends manually. If the backend is read-only (can't draft — e.g. a read-only Outlook, per the capability manifest), skip straight to the paste-text fallback below.
+Draft to the maintainer via the **declared mail backend** (connector-agnostic-v1 parity, N9) — resolve it in ONE call with `tool_discovery.discover_mail_draft_tool(tools, declared=connector_config.declared_backend("email"))` — the seam resolves the declared backend first and refuses to substitute another product's tool, and asks instead of guessing when nothing is declared, and a refused job answers its own line (cr1#1877 slice 2): then no draft is made and the diagnosis is shown in chat with that line. Do NOT name a provider tool directly. The draft must be saved as a draft — never sent. The user reviews and sends manually. If the backend is read-only (can't draft — e.g. a read-only Outlook, per the capability manifest), skip straight to the paste-text fallback below.
 
 **Subject:** `[Command Room bug] [last_skill or "unknown"] — [first 8 words of WHAT_HAPPENED]`; when `WHAT_HAPPENED` is `(no description provided)`, the subject ends `— no description, see auto-diagnosis` so the maintainer can read it in the inbox list.
 
@@ -189,7 +189,7 @@ python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"r
 1. **One question, never two.** The user already hit a frustrating bug — don't make them answer a quiz. One sentence each for trying / happened is the whole user-input surface.
    - On the Hub's Ask, Something is wrong message (Step 0) the owner's words already answer it; that route's one question is whether to add the item.
 2. **Never invent fields.** If `plugin.json` isn't readable, write `(not detected)`. If `events.jsonl` is empty, write `(no events captured)`. Fabricated diagnoses are worse than honest gaps.
-3. **Pre-fill, don't pre-send.** The user reviews the draft in Gmail before it goes. The maintainer respects them; never auto-send.
+3. **Pre-fill, don't pre-send.** The user reviews the draft in their mail app before it goes. The maintainer respects them; never auto-send.
 4. **Pattern file is the moat.** Every bug the maintainer fixes from real customer feedback should be added to `{SKILL_DIR}/references/known-issue-patterns.md` so the next customer hits a one-line self-fix instead of an email.
 5. **Silent context collection.** Don't narrate "I'm reading your plugin.json…" — the user answered one question, the draft appears, that's the surface. Internal steps stay internal.
 
@@ -218,8 +218,8 @@ anyone else to.
 - Does not fire on praise, feature requests, or billing questions.
 - Does not send the email — only drafts.
 - Does not invoke other skills (no `meeting-notes`, no `workspace-manager`). Single-purpose surface.
-- Does not log to telemetry or external systems. The `bug_reported` event in events.jsonl is the only side effect outside the Gmail draft. The one exception is Step 0's missing item, added to the list through `cockpit_helpers:apply_hub_choices` only on the owner's yes.
-- Does not run if no Gmail connector is mounted AND `_hq/data/events.jsonl` is empty (no useful diagnosis possible — tell the user to email the maintainer directly with a one-liner).
+- Does not log to telemetry or external systems. The `bug_reported` event in events.jsonl is the only side effect outside the mail draft. The one exception is Step 0's missing item, added to the list through `cockpit_helpers:apply_hub_choices` only on the owner's yes.
+- Does not run if the work mail job is unset or refused AND `_hq/data/events.jsonl` is empty (no useful diagnosis possible — tell the user to email the maintainer directly with a one-liner).
 
 ## Routing (full trigger corpus)
 

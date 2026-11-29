@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.11 (2026-11-29)
+
+Today opens with its six cards in place, keeps your Focus items in Waiting on others, and no longer shows the old list under To do. Settings shows each connector's state, and mail uses the work mail connector you chose. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.10 (2026-11-28)
 
 A reply you press Send on now goes out only with an update in the next 15 minutes; otherwise its text comes back to you, unsent. The line at the top of the Hub now says when an update stopped partway. After updating, press Finish update on the Hub and reload the Hub tab.

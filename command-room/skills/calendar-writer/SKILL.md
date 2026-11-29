@@ -26,7 +26,7 @@ Before writing to any workspace file, read `shared/WORKSPACE_API.md`.
 
 **External writes (via MCP connectors):**
 - Calendar MCP — creates the actual calendar event. Returns `calendar_event_id` captured in the meeting_scheduled event.
-- Gmail MCP (when invite needs an email) — invite goes out via Calendar's native invite mechanism, not a separate email-writer call.
+- The work mail job (when invite needs an email) — invite goes out via Calendar's native invite mechanism, not a separate email-writer call.
 
 **Reads from:** All `events.jsonl` reads come from ONE org-scoped load — **read via the org-scoped reader, never a raw load** (PGUARD2 D-B — the substrate-aware agenda is written into the invite body, which the attendees read: an external surface): `from events_io import load_events_org_scoped; org_events, skipped = load_events_org_scoped(workspace_root)`, then filter by `type` at the call site. The reader applies the account-scope mask and drops personal-lane rows by design, so masked-account history can never be quoted into an invite.
 - Calendar MCP — for availability across attendees (your calendar + each attendee's if Calendar MCP exposes free-busy).

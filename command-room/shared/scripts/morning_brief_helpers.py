@@ -389,6 +389,47 @@ def tracked_entities_for_chat(workspace_root: str) -> List[Dict[str, Any]]:
 
 
 @answers
+def chat_job_line(workspace_root: str, tools: Optional[List[Any]] = None) -> Dict[str, Any]:
+    """READ. cr1#1877 slice 2, decision 155r: the one line the morning brief says
+    about the chat job, `{line}`, or `{line: ""}` when there is nothing to say.
+
+    The brief is the ONE surface that says it, so it is said once per brief
+    run (a second run on the same day says it again; nothing records that it
+    was said); every other chat consumer reads its source and stays quiet. It
+    is said only when a chat connector is visible in `tools` (the tool names
+    the fire can see, a Zapier action never counting), so a seat with no chat
+    at all never hears it. The line itself is the chat adapter's
+    (`connector_adapters.chat.chat_job_line`), one home for the words:
+
+      * no chat record: the adapter's ask (`chat.chat_ask_line`: until the
+        panel can choose chat it informs, decision 158aw), beside today's
+        source (the brief still reads chat through
+        `tool_discovery.discover_chat_tool`);
+      * a refused chat job: the refusal's own line (no chat is read), except
+        a job the owner switched off (reason `skipped`), which is their own
+        choice and is never repeated back every morning (decision 158aw S5);
+      * a usable chat job, or no chat connector visible: nothing.
+
+    Never raises."""
+    try:
+        import connector_config as cc
+        import tool_discovery as td
+        from connector_adapters import chat as chat_adapter
+
+        probe = td.discover_chat_tool(tools or [], "read_channel",
+                                      zapier_ids=cc.zapier_server_ids(workspace_root))
+        visible = bool(probe.tool_id or probe.job_line)
+        if not visible:
+            return {"line": ""}
+        row = chat_adapter.declared_chat_backend(workspace_root)
+        if cc.is_refused(row) and row.get("reason") == "skipped":
+            return {"line": ""}
+        return {"line": str(chat_adapter.chat_job_line(workspace_root) or "")}
+    except Exception:  # noqa: BLE001 - a line is never worth a failed brief
+        return {"line": ""}
+
+
+@answers
 def chat_context(workspace_root: str, chat_messages: Optional[List[Any]] = None,
                  tracked_entities: Optional[List[Dict[str, Any]]] = None, *,
                  provider: Optional[str] = None,

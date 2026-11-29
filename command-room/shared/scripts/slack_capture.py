@@ -42,7 +42,8 @@ meeting_capture / cru_match builders. Omit `seq`; `ts` is backdated to the
 message's Slack timestamp (schema: ts is when the commitment was MADE).
 
 Connector-down doctrine (T10): tool discovery lives in
-`tool_discovery.discover_slack_tool`. No tool = the leg silently doesn't
+`tool_discovery.discover_chat_tool`, the one chat resolver, on the chat
+job (cr1#1877 slice 2). No tool = the leg silently doesn't
 exist (zero errors, zero mentions); tool present but failing mid-scan = one
 honest line and the rest of the scan proceeds. Nothing in this module ever
 calls the network. stdlib only.

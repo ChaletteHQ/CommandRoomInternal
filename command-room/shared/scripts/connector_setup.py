@@ -48,6 +48,11 @@ TESTS_DOC = "config/connector_tests"
 ARTIFACT_LINE = ("You are allowing these connectors for this Hub page ({page}). "
                  "Another page, or a new Hub, asks again.")
 NOT_ON_PAGE_LINE = cc.NOT_APPROVED_ON_PAGE_LINE
+#: PB16 (S3 5.17, D39): the panel's line when nothing is recorded, and the
+#: four words a job row reads. Version 1 places only ENABLED_JOBS, so any
+#: other job a seat declares is "still guessed" until its slice lands.
+NO_RECORD_LINE = 'Connectors are not set up yet. Say "set up my connectors" in a chat.'
+STATE_WORDS = ("working", "needs approval", "not set", "still guessed")
 _SID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,200}")
 #: Why a job was not saved, in the owner's words (review of 1e3899d05, M1).
 WHY_WORDS = {
@@ -281,6 +286,22 @@ def panel_feed(workspace_root, hub: Optional[str] = None) -> Dict[str, Any]:
             "unconfirmed_line": ch.unconfirmed_line(workspace_root, jobs=ENABLED_JOBS)}
 
 
+def state_word(row: Dict[str, Any]) -> str:
+    """The one word a panel row reads (PB16), from its feed row: a job never
+    set, refused or skipped is "not set"; a job version 1 does not place, or a
+    calendar job that was declared or drafted and never confirmed, is "still
+    guessed"; a confirmed job is "needs approval" until it is allowed on this
+    page, else "working"."""
+    state = row.get("state")
+    if state in ("never_set", "refused", "skipped"):
+        return "not set"
+    if not row.get("enabled") or state != "set":
+        return "still guessed"
+    if row.get("approval_here") == cc.PAGE_NEEDS_APPROVAL or row.get("test") == "needs_approval":
+        return "needs approval"
+    return "working"
+
+
 def page_config(workspace_root, servers: Optional[Iterable[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The Connectors panel's config for the page (`CFG.connectors`): the
     panel rows, the Hub page, the identity tool per provider and how the page
@@ -332,7 +353,11 @@ def page_config(workspace_root, servers: Optional[Iterable[Dict[str, Any]]] = No
     rows = [dict({k: r[k] for k in keep if r.get(k)},
                  **({"here": 1} if r.get("approval_here") == "granted" else {}))
             for r in feed["rows"] if r.get("enabled")]
-    out = {"hub": feed["hub"], "rows": rows,
+    # PB16 (decision 158ir): every declared job rides as its name and its word
+    # only (never an account, an address, a tool or content); "not set" is the
+    # page's default and does not ride.
+    states = {r["category"]: w for r in feed["rows"] for w in (state_word(r),) if w != "not set"}
+    out = {"hub": feed["hub"], "rows": rows, "states": states,
            "tools": [{"server": k, "tools": v} for k, v in sorted(tools.items())],
            "identity_tools": [{"server": k, "tools": v} for k, v in sorted(ident_tools.items())]}
     if feed.get("unconfirmed_line"):
@@ -349,7 +374,8 @@ def page_constants() -> Dict[str, Any]:
             "identity": {p: v.get("tool") for p, v in sorted(cj.IDENTITY.items())},
             "acting": {p: acting_key(p) for p in sorted(cj.IDENTITY) if acting_key(p)},
             "test_args": {c: v for c, v in _test_args().items() if c in ENABLED_JOBS},
-            "words": {c: cc.JOB_WORDS.get(c, c) for c in PANEL_JOBS}, "enabled": list(ENABLED_JOBS)}
+            "words": {c: cc.JOB_WORDS.get(c, c) for c in PANEL_JOBS}, "enabled": list(ENABLED_JOBS),
+            "no_record_line": NO_RECORD_LINE, "state_words": list(STATE_WORDS)}
 
 
 def _page_server(workspace_root, category: str) -> str:

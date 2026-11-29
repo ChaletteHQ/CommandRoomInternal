@@ -106,8 +106,8 @@ cfg = get_config(workspace_root, "follow-up-ritual", DEFAULTS)
 
 `send_timing` gates OUTBOUND email behavior, so it is **ask-first (AF)** — the one exception to
 output-first. `show_now_send_on_click` (default) keeps the lazy contract email-writer uses (the
-pack renders as editable widgets; Gmail is only touched on a click). `queue_same_day` /
-`queue_next_morning` create the Gmail drafts and schedule them. `recipient_default` is STT (who
+pack renders as editable widgets; the work mail connector is only touched on a click). `queue_same_day` /
+`queue_next_morning` create the drafts on the work mail job and schedule them. `recipient_default` is STT (who
 gets a follow-up by default).
 
 **Mode dispatch (4 modes):**
@@ -125,7 +125,7 @@ On the very first follow-up-ritual fire only (`not is_configured(workspace_root,
 
 > *First time closing the loop for you. How should I handle the follow-up emails?*
 > **[Show me first ▸ recommended]** — I'll show you the drafts right here to review; nothing sends until you click.
-> **[Queue same day]** · **[Queue next morning]** — I create the Gmail drafts and schedule them.
+> **[Queue same day]** · **[Queue next morning]** — I create the drafts in your work mail and schedule them.
 > *Just go ahead and I'll use Show-me-first.*
 
 This is the documented current-state fixed-option row (`shared/CHAT_ACTION_WIDGET.md` preselect
@@ -266,7 +266,7 @@ The skill auto-detects the meeting — most recent Granola note, pasted transcri
    - For each `related_thread_ids[]`, append a cross-ref line to that thread's session notes per the `meeting-notes` Step 4 convention.
    - Log decisions by invoking the `decision-log` skill (it appends `decision` events; the DECISION_LOG view regenerates).
    - Append new commitments to `_hq/MASTER_TRACKER.md` (invoke `workspace-manager` activity log).
-   - Generate the follow-up email TEXT only — do NOT create Gmail drafts at fire time (lazy creation per `shared/EMAIL_DRAFT_PROTOCOL.md` §1). The text surfaces in the widget (step 6); a Gmail draft is created only when the user clicks `draft` / `send` / `edit then send`, never auto-send.
+   - Generate the follow-up email TEXT only — do NOT create mail drafts at fire time (lazy creation per `shared/EMAIL_DRAFT_PROTOCOL.md` §1). The text surfaces in the widget (step 6); a draft on the work mail job is created only when the user clicks `draft` / `send` / `edit then send`, never auto-send.
 6. **Surface in chat via the canonical chat action widget** (v3.13.0+ — per `shared/EMAIL_DRAFT_PROTOCOL.md` universal scope). One widget item per attendee with a follow-up draft, plus a separate H2 link to the .docx recap at the bottom. Data view shape:
 
    ```python
@@ -514,7 +514,7 @@ anyone else to.
 
 ## Gotchas
 
-- **Drafts only, never auto-send.** User reviews in Gmail. This is non-negotiable.
+- **Drafts only, never auto-send.** User reviews in their mail app. This is non-negotiable.
 - **If no mail connector is available, the email bodies stay in the chat-action widget** (they're already there per step 6 — the widget is the edit surface) with a friendly line above it: "Email isn't connected yet — you can copy these drafts straight from the cards for now." There is no markdown pack; the .docx recap never carries email bodies.
 - **Never invent action items, decisions, or dates.** If the meeting transcript is unclear, say so in the summary ("Unclear whether Bowie committed to Friday or Monday — ask").
 - **Attribute carefully.** If transcript speaker labels are wrong (Granola sometimes misattributes), flag it rather than confidently draft the wrong email.
@@ -549,7 +549,7 @@ Total stage time: ~90 seconds. Installable mental model.
 ## Connected Tools
 
 - **Meeting-notes connector** (the one the owner set up — resolved via `tool_discovery.meeting_notes_tool`, cr1#1877 slice 3a; with none set up, the connector the plain `meeting notes` tool search loads, per the answer's `query`; its `ask_line`, when set, is said once in chat, never in a saved file) — transcript retrieval
-- **Gmail connector** — draft creation
+- **The work mail job's connector** (`declared=connector_config.declared_backend("email", purpose="write")`, the 155o form; on a Refusal say its line) — draft creation
 - **PEOPLE.md** — attendee context
 - **Voice Block** (baked into this SKILL.md) — voice calibration (v3.0)
 - **events.jsonl substrate** — commitment + decision logging (MASTER_TRACKER / DECISION_LOG views regenerate from it)

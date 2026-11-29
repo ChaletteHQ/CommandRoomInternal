@@ -532,6 +532,18 @@ def mail_seams(workspace_root: str,
         use = write_mail if (op not in _READ_SEAM_OPS["email"] and _cc.is_refused(write_mail)) else use_mail
         out["email"][op] = _seam(_declared_seam(discover_for_category, use),
                                  "email", op, descriptors, use)
+    if use_mail is None and not _cc.is_refused(write_mail):
+        # 158bt: an undeclared seat on a folder with no book is told so, never
+        # how to choose a connector its writer would refuse
+        try:
+            from connector_adapters.provenance import MAIL_ASK_LINE, MAIL_INFORM_LINE, mail_ask_line
+            said = mail_ask_line(workspace_root)
+            if said not in (MAIL_ASK_LINE, MAIL_INFORM_LINE):
+                for seam in out["email"].values():
+                    if seam.get("tool_id") is None and seam.get("reason") in (MAIL_ASK_LINE, MAIL_INFORM_LINE):
+                        seam["reason"] = said
+        except Exception:  # noqa: BLE001 - a line is never worth a failed fire
+            pass
     for op in ("respond", "find", "create", "update"):
         use = write_cal if (op not in _READ_SEAM_OPS["calendar"] and _cc.is_refused(write_cal)) else use_cal
         out["calendar"][op] = _seam(_declared_seam(discover_for_category, use),
@@ -1564,6 +1576,15 @@ def fetch_plan_and_line(workspace_root: str,
         return [], ACCOUNTS_UNREADABLE_LINE
     if _is_personal(mail):
         return [], PERSONAL_ONLY_LINE
+    # cr1#1877 slice 2 (151f, 151h): a CONFIRMED work-mail job reads only the
+    # mailboxes it names whose role is work, each by its own address; a
+    # personal or unmarked mailbox is never read for it. A migrated or legacy
+    # draft keeps today's plan below (151a); a refused job reads nothing.
+    confirmed = _confirmed_mail_job(workspace_root)
+    if cc.is_refused(confirmed):
+        return [], confirmed.get("line") or ACCOUNTS_UNREADABLE_LINE
+    if confirmed is not None:
+        return _confirmed_plan(confirmed, records, addresses)
     roles = {str(r.get("address") or "").strip().lower(): r for r in records}
     if not addresses:
         if not any(_is_personal(r) for r in records):
@@ -1579,6 +1600,64 @@ def fetch_plan_and_line(workspace_root: str,
     readable = [a for a in addresses if not _is_personal(roles.get(a.lower()))]
     if not readable:
         return [], PERSONAL_ONLY_LINE
+    if len(addresses) == 1:
+        return [{"acting_email": None}], None
+    return [{"acting_email": addr} for addr in readable], None
+
+
+#: cr1#1877 slice 2: the connector lists mailboxes, and none of them is one the
+#: work-mail job names.
+JOB_MAILBOX_NOT_LISTED_LINE = ("Your mail was not read, because the mailbox your work mail "
+                               "is set to is not on this connector; check it on the Hub's "
+                               "Connectors panel.")
+
+
+def _confirmed_mail_job(workspace_root: str):
+    """The work-mail job block when it is CONFIRMED (origin panel or chat,
+    state set); its Refusal when refused; None for no job, a legacy row or a
+    migrated draft (those keep today's plan, 151a). Never raises."""
+    try:
+        import connector_config as cc
+
+        got = cc.connector_job("email", workspace_root, purpose="read")
+    except Exception:  # noqa: BLE001 - unreadable: today's plan, which fails closed itself
+        return None
+    if cc.is_refused(got):
+        return got
+    block = (got or {}).get("job") if isinstance(got, dict) else None
+    if not isinstance(block, dict):
+        return None
+    if block.get("origin") in cc.JOB_EXEMPT_ORIGINS or block.get("state") != "set":
+        return None
+    return block
+
+
+def _confirmed_plan(block: Dict[str, Any], records: List[Dict[str, Any]],
+                    addresses: List[str]) -> tuple:
+    """The plan for a confirmed work-mail job: only its named accounts whose
+    role is work (151f), each named with its own `acting_email` (151h)."""
+    import connector_config as cc
+
+    by_id = {}
+    for r in records or []:
+        if isinstance(r, dict):
+            aid = str(r.get("account_id") or cc.derive_account_id(r.get("address")) or "")
+            by_id[aid] = r
+    work: List[str] = []
+    for entry in block.get("accounts") or []:
+        aid = str(entry.get("account_id") or "") if isinstance(entry, dict) else ""
+        rec = by_id.get(aid)
+        addr = str((rec or {}).get("address") or "").strip()
+        if rec and str(rec.get("role") or "") in cc.WORK_ROLES and addr and addr not in work:
+            work.append(addr)
+    if not work:
+        return [], cc.job_refusal("email", "read", "account_unnamed")["line"]
+    if not addresses:
+        return [{"acting_email": addr} for addr in work], None
+    wanted = {a.lower() for a in work}
+    readable = [a for a in addresses if a.lower() in wanted]
+    if not readable:
+        return [], JOB_MAILBOX_NOT_LISTED_LINE
     if len(addresses) == 1:
         return [{"acting_email": None}], None
     return [{"acting_email": addr} for addr in readable], None
@@ -1615,6 +1694,9 @@ CONNECTOR_DISCOVERY_CATEGORIES = ("email", "calendar")
 #: The fallback queries when a category declares nothing: the provider names
 #: the capability manifest knows for those categories, product words only.
 CONNECTOR_DISCOVERY_QUERIES = ("Superhuman", "Gmail", "Outlook", "Google Calendar")
+#: cr1#1877 slice 2: the names that only ever found MAIL; with mail undeclared
+#: they are not searched for (the calendar's own names stay, slice 1's ground).
+_MAIL_ONLY_QUERIES = ("Gmail",)
 
 #: The one sentence when the tools never load, even after one refresh. It
 #: says what was skipped; it never asks, never suggests reconnecting (I-16).
@@ -1648,11 +1730,16 @@ def connector_discovery_queries(workspace_root: str) -> List[str]:
     declaration, so a re-declared connector changes the step by itself."""
     out: List[str] = []
     refused = False
+    mail_unset = False
     try:
         import connector_config as cc
 
         for category in CONNECTOR_DISCOVERY_CATEGORIES:
             row = cc.declared_backend(category, entities=cc.load_entities(workspace_root))
+            if row is None and category == "email":
+                # cr1#1877 slice 2 (151i): undeclared mail is asked for, never
+                # searched for by product name
+                mail_unset = True
             if cc.is_refused(row):
                 # cr1#1877: a refused job is never searched for, and never
                 # replaced by the fallback product names
@@ -1665,7 +1752,12 @@ def connector_discovery_queries(workspace_root: str) -> List[str]:
                     out.append(query)
     except Exception:  # noqa: BLE001 - an unreadable declaration falls back
         out = []
-    return out or ([] if refused else list(CONNECTOR_DISCOVERY_QUERIES))
+    if out or refused:
+        return out
+    if mail_unset:
+        # the calendar's fallback names only (slice 1 owns them); no mail product
+        return [q for q in CONNECTOR_DISCOVERY_QUERIES if q not in _MAIL_ONLY_QUERIES]
+    return list(CONNECTOR_DISCOVERY_QUERIES)
 
 
 def connector_discovery_step(workspace_root: str) -> Dict[str, Any]:

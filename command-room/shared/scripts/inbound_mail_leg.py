@@ -109,6 +109,16 @@ _ANCHOR_KEYS = ("message_id", "thread_id", "ts", "sender_person_id",
                 "sender_name", "account")
 
 NO_MAIL_REASON = "no mail connector is declared for this workspace"
+
+
+def _no_mail_reason(workspace_root) -> str:
+    """cr1#1877 slice 2: a refused work-mail job skips with its own line;
+    only a job never set says `NO_MAIL_REASON`."""
+    try:
+        from connector_adapters.provenance import mail_refusal_line
+        return mail_refusal_line(workspace_root) or NO_MAIL_REASON
+    except Exception:  # noqa: BLE001 - the plain reason
+        return NO_MAIL_REASON
 NO_ACCOUNT_REASON = "no mail account is set to file into the business book"
 ACCOUNTS_UNREADABLE_REASON = ("the workspace's mail accounts could not be "
                               "read, so no account can be shown to be in "
@@ -524,7 +534,7 @@ def plan_inbound_mail(workspace_root, now=None) -> dict:
         user = resolve_primary_user(workspace_root)
     except Exception:  # noqa: BLE001
         user = None
-    skip_reason = (NO_MAIL_REASON if not provider
+    skip_reason = (_no_mail_reason(workspace_root) if not provider
                    else (None if unreadable
                          else (NO_ACCOUNT_REASON if not accounts else None)))
     open_skip, close_skip = _skip_of(reads["open"]), _skip_of(reads["close"])
@@ -933,7 +943,7 @@ def run_inbound_mail(workspace_root, items, *, user_person_id=None,
 
     skip = None
     if not provider:
-        skip = NO_MAIL_REASON
+        skip = _no_mail_reason(workspace_root)
     elif accounts is not None and not list(accounts):
         skip = NO_ACCOUNT_REASON
     elif open_skip and close_skip:

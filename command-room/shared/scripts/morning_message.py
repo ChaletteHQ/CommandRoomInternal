@@ -69,7 +69,28 @@ SKIP_LINES = {
     "not_the_morning_message": "That was not the morning message, so nothing was sent.",
     # cr1#1877: the work mail job is refused; the refusal's own line is said instead of this one
     "refused": "Your work mail connector is not set to send, so nothing was sent.",
+    # cr1#1877 slice 2 (151i): nothing is set, so the run asks. This is the 151i
+    # ask; what is SAID is `skip_line("unset")`, which follows
+    # `provenance.mail_ask_line` (decisions 158bp, 158bt: until the panel can
+    # choose work mail it asks which connector to use for email)
+    "unset": "Your work mail connector is not chosen yet. Say 'set up my connectors' to choose it.",
+    # cr1#1877 slice 2: the work mail connector is not one the business address is linked on
+    "not_bound": "Your business address is not linked on your work mail connector, so nothing was sent.",
 }
+
+
+def skip_line(reason: str, workspace_root=None) -> str:
+    """The line said for a skip `reason`. `unset` follows the mail adapter's
+    own line (`provenance.mail_ask_line`), so the self-send never sends the
+    owner to a panel that cannot choose work mail; every other reason is its
+    `SKIP_LINES` entry. Never raises."""
+    if reason == "unset":
+        try:
+            from connector_adapters.provenance import mail_ask_line
+            return mail_ask_line(workspace_root)
+        except Exception:  # noqa: BLE001 - the informing words, never the panel ask (158bt NIT 4)
+            return "Your work mail connector is not chosen yet. Say which one to use for email."
+    return SKIP_LINES[reason]
 
 
 # ---------------------------------------------------------------------------
@@ -316,8 +337,15 @@ def owner_address(workspace_root, entities: Optional[dict] = None) -> Dict[str, 
     if cc.is_refused(row):
         # cr1#1877: a refused work mail sends nothing, never through another binding
         return {"ok": False, "reason": "refused", "line": row.get("line")}
-    declared = (row or {}).get("server_id")
-    b = next((x for x in sendable if declared and x["server_id"] == declared), sendable[0])
+    if not isinstance(row, dict) or not row.get("server_id"):
+        # cr1#1877 slice 2 (151i): nothing set is asked for, never guessed
+        return {"ok": False, "reason": "unset"}
+    # cr1#1877 slice 2: only a binding on the work mail connector (its id or a
+    # recorded alias) sends; never the first sendable binding as a guess
+    ids = [str(i) for i in (row.get("server_ids") or [row["server_id"]]) if i]
+    b = next((x for i in ids for x in sendable if x["server_id"] == i), None)
+    if b is None:
+        return {"ok": False, "reason": "not_bound"}
     return {"ok": True, "address": address, "server_id": str(b["server_id"]), "provider": b.get("provider")}
 
 
@@ -564,7 +592,7 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
                 "day": None}
 
     def skip(reason: str) -> Dict[str, Any]:
-        return {"send": False, "purpose": PURPOSE, "reason": reason, "line": SKIP_LINES[reason], "day": day}
+        return {"send": False, "purpose": PURPOSE, "reason": reason, "line": skip_line(reason, root), "day": day}
 
     with _Lock(root) as lock:
         if not lock.held:

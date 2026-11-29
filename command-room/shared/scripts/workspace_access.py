@@ -357,6 +357,7 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "morning_brief_helpers:brief_config",
     "morning_brief_helpers:brief_state",
     "morning_brief_helpers:chat_context",
+    "morning_brief_helpers:chat_job_line",
     "morning_brief_helpers:lateness",
     "morning_brief_helpers:open_commitments",
     "morning_brief_helpers:plan_combined_receipt",

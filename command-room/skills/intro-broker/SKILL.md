@@ -244,7 +244,7 @@ transport = render_and_persist(data_view=data_view, wrapper="fragment",
 # Load the widget tool first (shared/CHAT_ACTION_WIDGET.md § Finding the widget tool first): a listed deferred tool counts as present; ToolSearch select:mcp__visualize__show_widget,mcp__visualize__read_me, call read_me, then relay.
 ```
 
-Per `EMAIL_DRAFT_PROTOCOL.md` §1, the user clicking `N send` triggers Gmail-send via the canonical dispatch order (Zapier-threaded → native threaded → standalone fallback). The double-opt-in companion note (Draft 1) ships separately on confirmation of A's yes; that second-stage workflow stays as documented in this skill — it's just the FIRST stage (which draft to send to A) that's now widget-driven instead of plain-text-driven.
+Per `EMAIL_DRAFT_PROTOCOL.md` §1, the user clicking `N send` triggers the send on the work mail job via `EMAIL_DRAFT_PROTOCOL.md` §0.5 (on a job whose RECORDED provider is Gmail, the §3c order: Zapier-threaded → native threaded → standalone fallback). The double-opt-in companion note (Draft 1) ships separately on confirmation of A's yes; that second-stage workflow stays as documented in this skill — it's just the FIRST stage (which draft to send to A) that's now widget-driven instead of plain-text-driven.
 
 ### Phase 6 — Log to substrate
 
@@ -324,7 +324,7 @@ Bo's building. Specific, not generic.
 
 ## DOES NOT
 
-- Auto-send. All drafts go to Gmail Drafts via `email-writer`; user reviews and clicks Send.
+- Auto-send. All drafts go to the work mail job's Drafts via `email-writer`; user reviews and clicks Send.
 - Create a person record. If A or B isn't in entities.json, the user must add them via `people-crm` first.
 - Re-introduce two people already connected. If both already have each other in `connections[]`, surface "you already connected them on [date]" and ask whether to re-introduce.
 

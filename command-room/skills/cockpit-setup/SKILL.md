@@ -408,8 +408,8 @@ connectors`), `get` `config/connector_tests` and `config/connector_setup`
 with the artifact database tool, and ONE `run_writer` call of
 `connector_setup:apply_setup` with `{"workspace_root": "<WS>", "tests_doc":
 <the tests as read>, "setup": <the setup as read>}`. Say its `line`,
-verbatim. Never press, allow or skip anything for the owner. A connector
-the panel cannot test is chosen nowhere else. When its `applied` is not
+verbatim. Never press, allow or skip anything for the owner. In this
+step a connector the panel cannot test is not chosen. When its `applied` is not
 empty, run Steps 3 and 4 again at the stored address, so the page's own
 checks before a calendar change use what was just confirmed.
 

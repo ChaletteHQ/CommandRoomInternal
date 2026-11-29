@@ -860,8 +860,10 @@ def reconcile_chat_and_receipt(
         _cursor_now = None
     window = _window_for(_cursor_now)
     if not provider:
+        # cr1#1877 slice 2: a refused chat job skips with its own line
         receipt = _chat.skip_receipt(
-            "no chat backend is declared for this workspace", leg=JOB_ID)
+            _chat.chat_refusal_line(workspace_root)
+            or "no chat backend is declared for this workspace", leg=JOB_ID)
         receipt.update(_empty_counts())
         receipt["summary"] = ""      # deliberately nothing to say to the user
         receipt["closed"] = []

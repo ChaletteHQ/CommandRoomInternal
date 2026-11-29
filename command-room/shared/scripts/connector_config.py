@@ -157,12 +157,12 @@ def declared_backend(category: str, workspace_root=None,
                      entities: Optional[dict] = None, *, purpose: str = "read",
                      environ: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
     """The routing shim (cr1#1877 slice 0): the row as `_declared_backend_raw`
-    reads it, a Refusal (`is_refused`) when its job is set but refused, or
-    None when undeclared. A row with no job block is today's row, the same
+    reads it, a Refusal (`is_refused`) when its job is set but refused (or the
+    book cannot be read), or None when undeclared. A row with no job block is today's row, the same
     object. Walls read `declared_backend_ids` / `connector_ids_raw` instead."""
     row = _declared_backend_raw(category, workspace_root, entities)
     if row is None:
-        return None
+        return _unreadable_refusal(category, workspace_root, entities, purpose)
     refused = _job_verdict(category, row, workspace_root, entities, purpose, environ)
     if refused is not None:
         return refused
@@ -855,6 +855,25 @@ def _connectors_home(ent: Dict[str, Any]) -> Dict[str, Any]:
 #: write into. Names no file and no path.
 NO_WORKSPACE_LINE = ("Nothing was saved: this folder's Command Room record is missing "
                      "or could not be read.")
+
+
+#: cr1#1877 slice 2, decision 158bt: the same fact said where nothing was
+#: being saved. A line that would tell the owner how to choose a connector
+#: says this instead on a folder with no book (`no_book`), because the writer
+#: that choice reaches refuses it (`NoWorkspaceToWriteInto`).
+NO_BOOK_LINE = "This folder's Command Room record is missing or could not be read."
+
+
+def no_book(workspace_root) -> bool:
+    """True when the folder has no book a writer would write into: the record
+    is missing, unreadable, not a dict or empty (`_readable_book`, cr1#1898's
+    definition, one home). Never raises."""
+    if workspace_root is None:
+        return False
+    try:
+        return _readable_book(workspace_root) is None
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class NoWorkspaceToWriteInto(ValueError):
@@ -1570,16 +1589,33 @@ def _job_verdict(category: str, row: Dict[str, Any], workspace_root, entities: O
     return None
 
 
+def _unreadable_refusal(category: str, workspace_root, entities: Optional[dict],
+                        purpose: str) -> Optional[Dict[str, Any]]:
+    """cr1#1877 slice 2, decision 158aw (fix check S3): what the routing
+    readers answer when no row was found. None (never set) on every seat whose
+    book reads; the `unreadable` Refusal when the book is there and cannot be
+    read, for every job (the spec's failure table), so no surface downstream
+    says "not chosen yet" to a seat that did choose and none falls back to
+    another connector. Only asked when the caller handed no `entities` of its
+    own (a caller that did has already read the book). Never raises."""
+    if entities is not None or category not in JOB_CATEGORIES:
+        return None
+    if not book_unreadable(workspace_root):
+        return None
+    return job_refusal(category, purpose, "unreadable")
+
+
 def connector_job(category: str, workspace_root=None, entities: Optional[dict] = None, *,
                   purpose: str = "read", environ: Optional[Dict[str, str]] = None):
     """The routing reader (spec §5): `{"row": <row without its job block>,
     "job": <block or None>}` when the category's job may be used for
-    `purpose`; a Refusal when it is set but refused; None when never set."""
+    `purpose`; a Refusal when it is set but refused (or the book cannot be
+    read); None when never set."""
     if purpose not in JOB_PURPOSES:
         raise ValueError(f"purpose must be one of {JOB_PURPOSES}, got {purpose!r}")
     row = _declared_backend_raw(category, workspace_root, entities)
     if row is None:
-        return None
+        return _unreadable_refusal(category, workspace_root, entities, purpose)
     refused = _job_verdict(category, row, workspace_root, entities, purpose, environ)
     if refused is not None:
         return refused
@@ -1822,11 +1858,34 @@ __all__ = [
     "BINDING_VERIFIED_VALUES",
     "set_sender_scope_override",
     # cr1#1898: where a write lands on a split book, and the refusal
-    "key_home", "held_home", "NoWorkspaceToWriteInto", "NO_WORKSPACE_LINE",
+    "key_home", "held_home", "NoWorkspaceToWriteInto", "NO_WORKSPACE_LINE", "NO_BOOK_LINE", "no_book",
     # cr1#1903: a plain setting's block, and the value its reader sees
     "setting_home", "setting_seen", "TOP_WINS_KEYS",
 ]
 
+
+def book_unreadable(workspace_root) -> bool:
+    """cr1#1877 slice 2 (155r NIT): True when the workspace's entities.json is
+    there but cannot be read. The routing readers (`declared_backend`,
+    `connector_job`) answer the `unreadable` Refusal for it (decision 158aw
+    S3), never None as for a job never set: a line said to the owner must not
+    read "not chosen yet" for a seat that did choose (the spec's failure
+    table: an unreadable block refuses every job). Never raises."""
+    if workspace_root is None:
+        return False
+    try:
+        path = _entities_path(workspace_root)
+        if not path.is_file():
+            return False
+        from entities_io import read_entities_json
+        # 158bp NIT: a book that parses to something that is not a book (a
+        # list, null, a string) is unreadable too; `{}` is a fresh book
+        return not isinstance(read_entities_json(path), dict)
+    except Exception:  # noqa: BLE001 - there and unreadable
+        return True
+
+
+__all__ += ["book_unreadable"]
 
 # ---------------------------------------------------------------------------
 # cr1#1877 slice 3a (decisions 152m, 152n): a meetings row drafted from the

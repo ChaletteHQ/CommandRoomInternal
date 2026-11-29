@@ -15,7 +15,7 @@ USAGE (from an orchestrator's Phase 2 setup):
 
     from tool_discovery import (
         discover_calendar_tool,
-        discover_gmail_tool,
+        discover_mail_search_tool,
         discover_zapier_send_tool,
     )
 
@@ -62,6 +62,28 @@ def _refused_result(declared, candidates: int):
     return DiscoveryResult(tool_id=None, reason=str(declared.get("line") or "This connector is refused."),
                            candidates_considered=candidates)
 
+def _mail_ask_line() -> str:
+    """cr1#1877 slice 2: what an undeclared mail seat is told, owned by
+    `provenance.mail_ask_line` (the 151i ask once the panel can choose work
+    mail, the line naming today's phrase until then: decision 158bp)."""
+    try:
+        from connector_adapters.provenance import mail_ask_line
+        return mail_ask_line()
+    except Exception:  # noqa: BLE001
+        return "Your work mail connector is not chosen yet. Say which one to use for email."
+
+
+def _chat_ask_line() -> str:
+    """cr1#1877 slice 2: what an undeclared chat seat is told, owned by
+    `connector_adapters.chat.chat_ask_line` (the 151i ask once the panel can
+    choose chat, the informing line until then: decision 158aw)."""
+    try:
+        from connector_adapters.chat import chat_ask_line
+        return chat_ask_line()
+    except Exception:  # noqa: BLE001
+        return "Chat is read from the connector found for now; choosing it comes in a later update."
+
+
 
 @dataclass
 class DiscoveryResult:
@@ -86,6 +108,12 @@ class DiscoveryResult:
     candidates_considered: int = 0
     platform: Optional[str] = None
     mail_ambiguous: Optional[List[str]] = None
+    #: cr1#1877 slice 2 (decision 155r): the chat job's own line, set when an
+    #: UNDECLARED chat seat kept today's source (151a, 152m) and a chat
+    #: connector is visible. Said beside the source, never instead of it, and
+    #: only by the morning brief (`morning_brief_helpers.chat_job_line`), so
+    #: once per brief run. None everywhere else.
+    job_line: Optional[str] = None
     # cr1#1877 slice 3a (155p, F1): a meetings read on a seat with no meetings row
     # names the plain search to use (`query`), and the line to say beside the answer
     # once the release action has run (`ask_line`); None on every other result
@@ -395,23 +423,6 @@ def _fingerprint_platforms(tools, category: str = "email") -> dict:
     return out
 
 
-def _known_mail_products() -> str:
-    """The mail products the capability manifest actually knows, by their own
-    labels — so the degrade line can never name a product the seam doesn't
-    support or omit one it does (the pre-MAILSEAM text said "Gmail or Outlook"
-    on a build that had shipped Superhuman support)."""
-    cap = _capability_manifest()
-    labels = []
-    if cap is not None:
-        try:
-            for name, row in sorted((cap.providers() or {}).items()):
-                if row.get("category") == "email" and not row.get("is_zapier"):
-                    labels.append(row.get("label") or name)
-        except Exception:
-            labels = []
-    return ", ".join(labels) if labels else "your mail connector"
-
-
 # ============================================================================
 # Calendar — native only, never Zapier (Google Calendar OR Outlook Calendar)
 # ============================================================================
@@ -572,47 +583,8 @@ def discover_calendar_tool(
 
 
 # ============================================================================
-# Gmail send / draft / search — native (Zapier-namespaced explicitly excluded)
-# ============================================================================
-
-_GMAIL_NATIVE_HINTS = ("gmail", "google_mail")
-
-
-def discover_gmail_tool(
-    tools: Iterable[ToolDescriptor],
-    operation: str,
-) -> DiscoveryResult:
-    """Discover a native Gmail MCP tool for an operation
-    (`search_threads`, `create_draft`, `send_draft`, `send_message`,
-    `create_label`, `get_thread`).
-
-    Excludes Zapier-namespaced Gmail tools — Zapier-via-Gmail is handled via
-    `discover_zapier_send_tool` per `EMAIL_DRAFT_PROTOCOL.md` §3c.
-    """
-    tools_list = list(tools)
-    candidates = 0
-    op_norm = operation.lower().replace("_", "")
-    zap_ids = zapier_servers(tools_list)
-
-    for t in tools_list:
-        candidates += 1
-        if _is_zapier(t.tool_id, zap_ids):
-            continue
-        tid_lower = t.tool_id.lower()
-        if any(hint in tid_lower for hint in _GMAIL_NATIVE_HINTS):
-            tid_norm = tid_lower.replace("_", "")
-            if op_norm in tid_norm:
-                return DiscoveryResult(tool_id=t.tool_id, candidates_considered=candidates)
-
-    return DiscoveryResult(
-        tool_id=None,
-        reason=f"No native Gmail MCP tool found for operation {operation!r}.",
-        candidates_considered=candidates,
-    )
-
-
-# ============================================================================
-# Zapier-threaded-send tool — permissive matching per EMAIL_DRAFT_PROTOCOL §3c
+# Zapier-threaded-send tool — the named Command Room Zap only (EMAIL_DRAFT_PROTOCOL §3c;
+# cr1#1877 slice 2 removed the permissive path)
 # ============================================================================
 
 
@@ -620,18 +592,15 @@ def discover_zapier_send_tool(tools: Iterable[ToolDescriptor],
                               zapier_ids=None) -> DiscoveryResult:
     """Discover the user's Zapier-threaded-send Zap.
 
-    Three matching paths in priority order (per EMAIL_DRAFT_PROTOCOL.md §3c
-    v2.12.6+):
+    Two matching paths in priority order (per EMAIL_DRAFT_PROTOCOL.md §3c
+    v2.12.6+; cr1#1877 slice 2 removed the permissive third):
 
       1. Tool name contains `command_room_send_threaded_email` (slug variations
          allowed: `command-room-send-threaded-email`, with double underscores,
          etc.)
       2. Tool description contains `Command Room` AND (`Send Threaded Email`
          OR `threaded`)
-      3. Permissive fallback: any Zapier tool whose name or description
-         contains BOTH `gmail` (or `email`) AND (`send` OR `reply`). If
-         multiple match, prefer ones containing `command`/`room`; fall back to
-         first containing `send`. Calendar/Drive/Sheets tools won't match.
+      (3. The permissive fallback is gone: cr1#1877 slice 2.)
 
     R12/H-H: "Zapier" is now recognized in a UUID-namespaced env too — the
     server-id is matched against `zapier_ids` (the pinned
@@ -670,46 +639,8 @@ def discover_zapier_send_tool(tools: Iterable[ToolDescriptor],
         if "command room" in desc and ("send threaded email" in desc or "threaded" in desc):
             return DiscoveryResult(tool_id=t.tool_id, candidates_considered=candidates)
 
-    # Path 3: permissive fallback — any Zapier tool that's clearly a Gmail/email
-    # send/reply action
-    fallback_candidates = []
-    for t in tools_list:
-        if not _is_zapier(t.tool_id, zap):
-            continue
-        haystack = ((t.name or "") + " " + (t.description or "") + " " + t.tool_id).lower()
-        has_mail = "gmail" in haystack or "email" in haystack
-        has_send = "send" in haystack or "reply" in haystack
-        # Exclude tools that are clearly NOT email send (Calendar, Drive, etc.)
-        is_calendar = "calendar" in haystack
-        is_drive = "drive" in haystack and "send" not in haystack[:30]
-        if has_mail and has_send and not is_calendar and not is_drive:
-            fallback_candidates.append(t)
-
-    if len(fallback_candidates) == 1:
-        return DiscoveryResult(
-            tool_id=fallback_candidates[0].tool_id,
-            candidates_considered=candidates,
-            reason="permissive match (name didn't exactly match canonical slug)",
-        )
-    if len(fallback_candidates) > 1:
-        # Prefer ones containing `command` or `room` in name
-        for t in fallback_candidates:
-            haystack = ((t.name or "") + " " + t.tool_id).lower()
-            if "command" in haystack or "room" in haystack:
-                return DiscoveryResult(
-                    tool_id=t.tool_id,
-                    candidates_considered=candidates,
-                    reason="permissive match (preferring name containing 'command'/'room')",
-                )
-        # Otherwise pick first containing `send`
-        for t in fallback_candidates:
-            haystack = ((t.name or "") + " " + t.tool_id).lower()
-            if "send" in haystack:
-                return DiscoveryResult(
-                    tool_id=t.tool_id,
-                    candidates_considered=candidates,
-                    reason="permissive match (multiple candidates, picked first containing 'send')",
-                )
+    # cr1#1877 slice 2: no permissive path 3. A Zapier tool that merely looks like a Gmail send
+    # is a send nobody chose; only the named Command Room Zap (paths 1 and 2) is used.
 
     return DiscoveryResult(
         tool_id=None,
@@ -798,6 +729,41 @@ _WRITE_CLASS_TOOL_OPS = frozenset((
     "remove", "upload", "move", "rename", "copy", "share", "post", "reply",
     "forward", "set", "mark", "unsubscribe", "respond", "write", "publish",
     "import", "commit", "discard", "undo",
+    # cr1#1877 decision 158eh: fail closed on verbs that change something.
+    # Microsoft 365's real list has four mail tools the set above missed
+    # (`outlook_modify_labels`, `outlook_modify_thread_labels`,
+    # `outlook_batch_modify_labels`, `outlook_untrash_thread`), and the chat
+    # and drive seams share this set (the calendar seam has its own gate,
+    # `_has_calendar_operation`). Over-flagging only refuses a guess, or a
+    # chat read's exact match on a write; every chat and drive operation asked
+    # today is a read. Still token-matched; `draft`, `me` and `open` stay out on purpose
+    # (`list_drafts`, `get_me` and `open`-named readers are reads).
+    "modify", "untrash", "edit", "react", "pin", "unpin", "star", "unstar",
+    "invite", "join", "leave", "kick", "mute", "unmute", "archive",
+    "unarchive", "patch", "put", "submit", "save", "close",
+    # cr1#1877 decision 158in (the 2fdf469bd fix check's SHOULD 1): the writes
+    # on the Gmail, Granola and Superhuman lists the verbs above still missed
+    # (`label_thread`, `apply_sensitive_message_label`, `unmark_thread_spam`,
+    # `unreact_shared_thread_comment`, `unshare_thread`, `give_feedback`,
+    # `sign_out`, `generate_summary`). Checked against every tool name the
+    # repo holds: none of them fences a tool that only reads.
+    "apply", "label", "unlabel", "unmark", "unreact", "unshare", "give",
+    "sign", "generate",
+))
+
+# cr1#1877 decision 158jc (the 85a7d243d fix check's N5): tools that change
+# something but spell no write verb, fenced by NAME. A verb would fence real
+# reads ("request" alone is not a write), so each one is named. Google Drive's
+# `request_access` sends an access request on the owner's behalf.
+#
+# Decision 158jo (M1): a name is matched as its WORDS, in order, anywhere in the
+# operation's words, using the same splitter as the verbs. So casing,
+# camelCase, hyphens and a product prefix all reduce to the same run:
+# `google_drive_request_access`, `requestAccess`, `request-access` and
+# `request_access_to_file` are fenced. `list_access_requests` and
+# `get_request_status` are not, because their words do not hold that run.
+_WRITE_CLASS_TOOL_NAMES = frozenset((
+    "request_access",
 ))
 
 _WRITE_INTENT_OPS = (
@@ -831,9 +797,15 @@ def _is_write_class_tool(tool_id: str) -> bool:
 
     The segment, never the whole id: a connector DISPLAY NAME that happens to
     contain "update" says nothing about what its tools do. And the segment's
-    TOKENS, never its letters: `sharepoint_search` is a search."""
-    return any(tok in _WRITE_CLASS_TOOL_OPS
-               for tok in _op_tokens(_op_segment_of(tool_id)))
+    TOKENS, never its letters: `sharepoint_search` is a search. A few tools
+    that change something spell no write verb; they are named in
+    `_WRITE_CLASS_TOOL_NAMES` (158jc) and matched as a run of words (158jo)."""
+    toks = _op_tokens(_op_segment_of(tool_id))
+    for name in _WRITE_CLASS_TOOL_NAMES:
+        run = _op_tokens(name)
+        if run and any(toks[i:i + len(run)] == run for i in range(len(toks) - len(run) + 1)):
+            return True
+    return any(tok in _WRITE_CLASS_TOOL_OPS for tok in toks)
 
 
 def _soft_match_refused(operation: str, tool_id: str) -> bool:
@@ -1081,23 +1053,6 @@ def _calendar_op_candidates(provider: Optional[str], operation: str) -> list:
         _CALENDAR_OPERATION_KEYWORDS.get(operation, ()))
 
 
-def _ask_once_line(detected: list, operation_label: str) -> str:
-    """The sentence the seam answers when two mail connectors are present and
-    NONE is declared (MAILPICK1, cr1#266). Nothing is read: an inbox bound by
-    registry order to the wrong account is a plausible, silent, wrong answer
-    (a week that looks quiet), and a message sent from it cannot be recalled.
-    The line names every connector seen and the one phrase that settles it,
-    so the question is asked once; after the declaration this branch is never
-    reached again. No question mark: a scheduled fire relays this line too,
-    and a fire never asks."""
-    names = ", ".join(detected)
-    first = detected[0] if detected else "<connector>"
-    return (f"{len(detected)} mail connectors are connected ({names}) and none "
-            f"is declared as yours, so no mailbox was read for {operation_label}. "
-            f"To make it deliberate, say: set my email backend to {first} "
-            "(or the other one). Command Room remembers it.")
-
-
 def _discover_mail_tool(
     tools: Iterable[ToolDescriptor],
     operation_keywords: list,
@@ -1118,20 +1073,12 @@ def _discover_mail_tool(
          one. The deterministic path, the only one immune to substring
          hazards, and the only one that may safely use a spelling whose
          meaning depends on the backend.
-      2. FINGERPRINT match against the capability manifest's `email` rows —
-         the answer for a UUID-namespaced connector whose tool ids spell no
-         product name, which is what every real mail connector is.
-      3. Product-name substring hints, for a connector that spells itself.
-
-    Steps 2–3 are byte-identically the pre-MAILSEAM2 behavior, which is what a
-    workspace with NO declaration must keep getting (R4). The one thing they
-    gain was the DD-3 ambiguity note: with two mail connectors present and
-    nothing declared, `_MAIL_PLATFORM_HINTS` dict order silently decided which
-    inbox answered, and the client-visible symptom of picking the empty one is
-    not an error — it is a week that looks quiet. MAILPICK1 (cr1#266) acts on
-    it: two connectors and no declaration answer NO tool, `mail_ambiguous`
-    naming both, and `reason` carrying the one phrase that declares a backend.
-    One connector, or a declared backend, resolves exactly as before.
+      2. With nothing declared: NO tool and the 151i ask (cr1#1877 slice 2).
+         The fingerprint and product-name steps that used to follow were a
+         guess at whose mail to read; two connectors once made dict order
+         decide (DD-3, MAILPICK1 cr1#266), and even one connector is not
+         proof that it is the work mailbox. A refused job answers its own
+         line before any of this.
 
     Every `discover_mail_*` entry point lands here, so this is where `tools`
     is wrapped: descriptors, plain tool-id strings and registry dicts all
@@ -1175,87 +1122,13 @@ def _discover_mail_tool(
         # advertising an operation the seam denies.
         return res
 
-    # R12/H-H: exclude Zapier servers (pinned + heuristically detected) so a
-    # UUID Zapier leg exposing `gmail_send_email` is never matched as native.
-    zap_ids = zapier_servers(tools_list, zapier_ids)
-    # MAILSEAM item 2: the product-name hints miss every real connector, whose
-    # ids are UUID-namespaced. Fingerprints answer for those.
-    fp_platforms = _fingerprint_platforms(tools_list, "email")
-
-    def _platform_of(t) -> Optional[str]:
-        return (_match_platform(t.tool_id, _MAIL_PLATFORM_HINTS)
-                or fp_platforms.get(_server_id_of(t.tool_id)))
-
-    # DD-3: every DISTINCT mail platform in the eligible registry, computed
-    # from the same two predicates the resolution loop uses, so the note can
-    # never disagree with what the loop was choosing between.
-    #
-    # Counted PER SERVER, not per tool, and only when the server actually
-    # exposes a mail operation (F-7). A connector can be classified as a mail
-    # platform on a fingerprint that contains no mailbox at all — the M365 row
-    # matches on `get_me` + `chat_message_search`, which a Teams-only connector
-    # has — and the note is customer-facing prose, so counting one would tell a
-    # workspace it has an inbox it does not have.
-    mail_servers: dict = {}
-    for t in tools_list:
-        if _is_zapier(t.tool_id, zap_ids):
-            continue
-        platform = _platform_of(t)
-        if not platform:
-            continue
-        sid = _server_id_of(t.tool_id) or t.tool_id
-        row = mail_servers.setdefault(sid, {"platform": platform,
-                                            "mail_op": False})
-        if _has_mail_operation(t.tool_id):
-            row["mail_op"] = True
-    detected = sorted({r["platform"] for r in mail_servers.values()
-                       if r["mail_op"]})
-    ambiguous = detected if len(detected) >= 2 else None
-
-    # MAILPICK1 (cr1#266): two mail connectors and nothing declared is a
-    # REFUSAL, not a first-match. DD-3 made the choice visible (the note and
-    # `mail_ambiguous`) but still let `_MAIL_PLATFORM_HINTS` order decide which
-    # inbox answered, and a wrong inbox does not error: it reads as a quiet
-    # week, or sends from the account nobody chose. The seam now answers no
-    # tool and the one sentence that settles it; the declared path above is
-    # untouched, and a single connector resolves exactly as before.
-    if ambiguous:
-        return DiscoveryResult(
-            tool_id=None,
-            reason=_ask_once_line(detected, operation_label),
-            candidates_considered=candidates,
-            mail_ambiguous=ambiguous,
-        )
-
-    # Keywords are scanned in PRIORITY order rather than registry order, so a
-    # server exposing both a precise and a broad tool always resolves to the
-    # precise one — which tool you get stops depending on how the connector
-    # happened to list them.
-    for kw in operation_keywords:
-        k = _norm_op(kw)
-        for t in tools_list:
-            if _is_zapier(t.tool_id, zap_ids):
-                continue
-            platform = _platform_of(t)
-            if not platform:
-                continue
-            # DISC1 site 2 of 8 — operation segment only (`_op_segment_of`).
-            tid_norm = _norm_op_segment(t.tool_id)
-            if k in tid_norm:
-                return DiscoveryResult(
-                    tool_id=t.tool_id,
-                    candidates_considered=candidates,
-                    platform=platform,
-                    reason="",
-                    mail_ambiguous=None,
-                )
-    miss = (
-        f"No native mail tool found for {operation_label}. Connect one of "
-        f"{_known_mail_products()} in the Claude app's Settings → Connectors."
-    )
+    # cr1#1877 slice 2 (ruling 151i): with no work mail declared, nothing guesses a connector:
+    # no fingerprints, no product-name hints, no first match. The run says the one line that
+    # gets it chosen (`provenance.mail_ask_line`). A refused job answered above; a declared one
+    # resolved above.
     return DiscoveryResult(
         tool_id=None,
-        reason=miss,
+        reason=_mail_ask_line(),
         candidates_considered=candidates,
         mail_ambiguous=None,
     )
@@ -1593,72 +1466,187 @@ def meeting_notes_tool(workspace_root, tools: Iterable[ToolDescriptor], operatio
 
 
 # ============================================================================
-# Slack — read-side discovery for the commitment-capture leg (v4.6.0 MC3)
+# Chat — the one read-side resolver (cr1#1877 slice 2; was Slack-only, v4.6.0 MC3)
 # ============================================================================
 
+# cr1#1931: a chat operation is never answered with a mail tool. A connector
+# that fronts mail AND chat on one server (Microsoft 365) carries both kinds
+# of tool, and the chat fingerprint classifies the SERVER, not the tool: with
+# a mail tool listed first, the soft match handed `outlook_email_search` back
+# as the chat read for every operation, so a chat leg would read mail as chat.
+# Words of the operation segment decide, chat words first (a chat tool that
+# also spells a mail word stays a chat tool).
+_CHAT_OP_WORDS = ("slack", "teams", "chat", "channel")
+_MAIL_OP_WORDS = ("email", "mail", "outlook", "inbox")
+#: The chat products whose connector carries no mail: a tool on a server named
+#: for one is never a mail tool. Slack only; never Teams (see below).
+_CHAT_NO_MAIL_PLATFORM_HINTS = {"slack": _CHAT_PLATFORM_HINTS["slack"]}
 
-def discover_slack_tool(
-    tools: Iterable[ToolDescriptor],
-    operation: str = "read_channel",
-) -> DiscoveryResult:
-    """Discover a native Slack MCP tool for a read operation
-    (`read_channel`, `read_thread`, `search_channels`, `search_users`,
-    `read_user_profile`, `search_public_and_private`).
 
-    Excludes Zapier-namespaced Slack tools — Zapier is for triggered
-    automations, never connector reads. tool_id=None means Slack simply is
-    not connected in this workspace: per the MC3 contract the calling leg
-    silently doesn't exist (zero errors, zero mentions to the user) — the
-    empty `reason` string here is deliberate diagnostics-only wording.
-    """
-    tools_list = list(tools)
-    candidates = 0
-    soft_match: Optional[ToolDescriptor] = None
-    refused_write = False
-    op_norm = operation.lower().replace("_", "")
+def _spells_chat_op(tool_id: str) -> bool:
+    seg = _norm_op_segment(tool_id)
+    return any(w in seg for w in _CHAT_OP_WORDS)
 
-    for t in tools_list:
-        candidates += 1
-        if _is_zapier(t.tool_id):
-            continue
-        platform = _match_platform(t.tool_id, _CHAT_PLATFORM_HINTS)
-        if not platform:
-            continue
-        # DISC1 site 4 of 8 — operation segment only.
-        tid_norm = _norm_op_segment(t.tool_id)
-        if op_norm in tid_norm:
+
+def _is_mail_tool_not_chat(tool_id: str) -> bool:
+    """True for a tool whose operation segment names mail and not chat. A tool
+    on a server NAMED for Slack is a chat tool whatever its operation spells
+    (`users_lookupByEmail`; decision 158bt NIT 3): Slack ships no mail. That
+    is NOT true of a server named for Teams (decision 158cc): Teams is sold
+    beside Outlook on one server, so a Graph server the owner named "teams"
+    carries mail tools, and they stay mail (cr1#1931)."""
+    seg = _norm_op_segment(tool_id)
+    if any(w in seg for w in _CHAT_OP_WORDS):
+        return False
+    if _match_platform(tool_id, _CHAT_NO_MAIL_PLATFORM_HINTS):
+        return False
+    return any(w in seg for w in _MAIL_OP_WORDS)
+
+
+#: The verbs a tool that READS spells. A preferred message reader carries one
+#: (decision 158cu): "spells message and is not write-class" also described
+#: `slack_edit_message`, `slack_pin_message` and `teams_edit_chat_message`,
+#: writes the write vocabulary does not know.
+_CHAT_READ_VERBS = frozenset(("list", "read", "search", "get", "fetch", "find", "query", "history"))
+
+
+def _reads_chat_messages(tool_id: str) -> bool:
+    """A chat tool that reads MESSAGES: its operation spells "message", it
+    carries a read verb, and it is not write-class. A guess prefers one: on
+    Microsoft 365 the first chat tool in list order is as often
+    `teams_list_teams` or `teams_list_channels`, which read no message at all
+    (decision 158cc)."""
+    if "message" not in _norm_op_segment(tool_id) or _is_write_class_tool(tool_id):
+        return False
+    return any(tok in _CHAT_READ_VERBS for tok in _op_tokens(_op_segment_of(tool_id)))
+
+
+def _chat_intends_write(operation: str) -> bool:
+    """Whether a CHAT operation plainly intends a change, read from its WORDS
+    (decision 158cu). The shared R-D2 test reads letters, so "posts",
+    "settings", "address", "drafts", "invites", "shared_channels", "archive",
+    "edit_history" and "reaction" all counted as intending a change, which
+    switched the write fence off for a read. `send_message`, `sendMessage`,
+    `add_reaction` and `post_message` still intend one. Chat only: the shared
+    test also serves drive and calendar and is left as it is."""
+    return any(tok in _WRITE_INTENT_OPS for tok in _op_tokens(operation))
+
+
+def _chat_read_refused(operation: str, tool_id: str) -> bool:
+    """R-D2 for the chat resolver: a READ is never answered with a tool that
+    sends, creates, replies, posts or schedules, by exact match or by guess."""
+    return _is_write_class_tool(tool_id) and not _chat_intends_write(operation)
+
+
+def _chat_fingerprint_ops(provider: Optional[str]) -> frozenset:
+    """The operation names the manifest's chat row for `provider` is
+    fingerprinted by, normalized. Empty when it cannot be read."""
+    cap = _capability_manifest()
+    try:
+        row = ((cap.providers() or {}).get(provider) or {}) if cap is not None else {}
+        return frozenset(_norm_op(x) for x in (row.get("fingerprint") or ()))
+    except Exception:  # noqa: BLE001
+        return frozenset()
+
+
+def _chat_soft_ok(tool_id: str, provider: Optional[str]) -> bool:
+    """Whether a GUESS on a chat-fingerprinted server may land on this tool:
+    only one the chat fingerprint names, or one whose operation names chat.
+    Identity, files, calendar and mail tools on the same server never are."""
+    return _spells_chat_op(tool_id) or _norm_op_segment(tool_id) in _chat_fingerprint_ops(provider)
+
+
+#: Declared chat providers whose tools spell NONE of Command Room's chat
+#: operations (`read_channel`, `read_thread`, `search_channels`,
+#: `search_users`, `read_user_profile`): Teams ships `teams_list_chats`,
+#: `teams_list_channel_messages`, `chat_message_search`. The declared path is
+#: exact-only, so a seat whose chat is DECLARED on Microsoft 365 resolved no
+#: chat tool for any of them once capture moved onto this resolver, where
+#: main's retired Slack-only resolver had reached a Teams tool (decision
+#: 158bt). Until chat gets per-provider operation candidates, as mail has, a
+#: declared chat job on one of these answers a chat tool on ITS OWN server by
+#: the same guess the undeclared path makes. Slack spells every operation and
+#: stays exact-only.
+_CHAT_DECLARED_SOFT_PROVIDERS = ("ms365_teams",)
+#: Chat providers that SHARE their server with other kinds of tool (mail,
+#: files, identity): a server fingerprinted, declared or named as one answers
+#: only its chat tools. Its own constant (decision 158cu): the declared guess
+#: above can be retired without dropping this hold.
+_CHAT_SHARED_SERVER_PROVIDERS = ("ms365_teams",)
+
+
+def _declared_chat_result(tools_list, operation, declared, zapier_ids):
+    """The declared chat path: a tool on the declared server (or a recorded
+    alias), never another product's; never a mail tool; on a server the chat
+    fingerprint classifies, only a chat tool (cr1#1931: not the file search,
+    the people search or a resource read). `tool_id=None` with the reason
+    when the declared backend cannot serve the operation."""
+    first = discover_for_category("chat", operation, tools_list,
+                                  declared=declared, zapier_ids=zapier_ids)
+    sid = declared["server_id"]
+    sids = [str(x) for x in (declared.get("server_ids") or [sid]) if x]
+    if sid not in sids:
+        sids.insert(0, sid)
+    zap = zapier_servers(tools_list, zapier_ids)
+    on_server = [t for t in tools_list
+                 if _server_id_of(t.tool_id) in sids and not _is_zapier(t.tool_id, zap)]
+    if not on_server:
+        return first   # the declared server is not here: its drift reason stands
+    by_provider = _fingerprint_platforms(on_server, category="chat")
+    declared_provider = str(declared.get("provider") or "").lower()
+
+    def chat_ok(t) -> bool:
+        if _is_mail_tool_not_chat(t.tool_id):
+            return False
+        # a server the chat fingerprint classifies, or one declared as a
+        # provider that shares its server with other kinds of tool, answers
+        # only its chat tools (a Microsoft 365 server with no chat tools at
+        # all is not classified, and must not answer `get_me` as a chat read)
+        provider = by_provider.get(_server_id_of(t.tool_id)) or (
+            declared_provider if declared_provider in _CHAT_SHARED_SERVER_PROVIDERS else None)
+        if not provider:
+            # a server NAMED for such a provider (a Graph server called
+            # "teams") is held to chat tools too (decision 158cc)
+            named = _match_platform(t.tool_id, _CHAT_PLATFORM_HINTS)
+            provider = named if named in _CHAT_SHARED_SERVER_PROVIDERS else None
+        return _chat_soft_ok(t.tool_id, provider) if provider else True
+
+    # R-D2 on every path (decision 158cc): a READ never answers a tool that
+    # sends, creates, replies or schedules, by exact match either. A one-word
+    # operation ("message", "chat", "channel") is a substring of a Teams send.
+    chat_tools = [t for t in on_server
+                  if chat_ok(t) and not _chat_read_refused(operation, t.tool_id)]
+    if first.tool_id and any(t.tool_id == first.tool_id for t in chat_tools):
+        return first
+    if first.tool_id:
+        # the operation spelled a tool that is not a chat tool; ask again
+        # among the chat tools only
+        again = discover_for_category("chat", operation, chat_tools,
+                                      declared=declared, zapier_ids=zapier_ids)
+        if again.tool_id:
+            again.candidates_considered = len(tools_list)
+            return again
+    provider = declared_provider or next(iter(by_provider.values()), "")
+    if provider in _CHAT_DECLARED_SOFT_PROVIDERS:
+        # a guess never lands on a write-class tool, whatever the operation
+        # spells (158cu); a tool that reads messages first
+        guessable = [x for x in chat_tools if not _is_write_class_tool(x.tool_id)]
+        for t in ([x for x in guessable if _reads_chat_messages(x.tool_id)] + guessable)[:1]:
             return DiscoveryResult(
                 tool_id=t.tool_id,
-                candidates_considered=candidates,
-                platform=platform,
-            )
-        if _soft_match_refused(operation, t.tool_id):
-            refused_write = True     # R-D2: a read never guesses onto a send
-            continue
-        if soft_match is None:
-            soft_match = t
-
-    if soft_match is not None:
-        return DiscoveryResult(
-            tool_id=soft_match.tool_id,
-            reason=f"matched Slack tool but operation hint {operation!r} not in tool ID",
-            candidates_considered=candidates,
-            platform="slack",
-        )
-
+                reason=(f"matched the declared chat backend but operation hint "
+                        f"{operation!r} is not in the tool ID"),
+                candidates_considered=len(tools_list),
+                platform=declared.get("provider") or provider)
+    # The server IS here (158bt NIT 2: never the drift reason for a present
+    # server): it cannot serve this operation.
     return DiscoveryResult(
         tool_id=None,
-        reason=("Slack is connected but exposes no tool for "
-                f"{operation!r}; the tools it does expose would post or change "
-                "something, so nothing was matched."
-                if refused_write else "No native Slack MCP tool found."),
-        candidates_considered=candidates,
-    )
+        reason=(f"declared chat backend (server {sid}, {declared.get('provider')}) "
+                f"exposes no {operation!r} tool — capability absent; degrade per "
+                "RELIABILITY.md."),
+        candidates_considered=len(tools_list))
 
-
-# ============================================================================
-# Chat — the PROVIDER-AGNOSTIC resolver (SPEC CHATSCAN1 §2A)
-# ============================================================================
 
 
 def discover_chat_tool(
@@ -1670,96 +1658,122 @@ def discover_chat_tool(
     """Resolve a chat READ tool without knowing, or caring, which chat product
     the workspace runs.
 
-    `discover_slack_tool` above stays exactly as it was — the capture leg
-    calls it and its contract is unchanged — but it can only ever find Slack,
-    which would have made every Teams workspace look like a workspace with no
-    chat at all. This is the resolver the closure and context legs use.
+    cr1#1877 slice 2: this is the ONE chat resolver; the Slack-only one that sat
+    beside it is retired. With nothing declared it keeps today's source and
+    carries the ask beside it (decision 155r).
 
     Order, mirroring the mail seam:
       1. DECLARED backend, server-id first (`discover_for_category`). This is
          the deterministic path and the only one immune to substring hazards.
-      2. FINGERPRINT match against the capability manifest's `chat` rows — the
-         answer for a UUID-namespaced connector whose tool ids spell no
-         product name, which is what every real Microsoft 365 connector is.
-      3. Product-name substring hints, which is what the pre-CHATSCAN1 Slack
-         path did and still covers a connector that spells itself.
+      2. With nothing declared (decision 155r): today's source is kept, the
+         FINGERPRINT match against the capability manifest's `chat` rows, then
+         product-name hints, and each answer that saw a chat connector carries
+         the 151i ask in `job_line`. A refused chat job answers its own line
+         before this, with no source.
 
-    `tool_id=None` means the workspace HAS no chat backend for this operation.
-    Per the connector-down doctrine the calling leg then does not exist for
+    `tool_id=None` means the chat job gives no tool for this operation (its
+    `reason` says why). Per the connector-down doctrine the calling leg then does not exist for
     this fire: no error, no mention to the user — and a receipt, written by
     the leg, so the silence is still provable.
     """
-    tools_list = list(tools)
+    # cr1#1877 slice 2: plain tool names too, as the mail seams take them
+    # (cr1#453); the morning brief hands the names it can see.
+    tools_list = _as_tool_descriptors(tools)
 
     refused = _refused_result(declared, len(tools_list)) if _is_refused(declared) else None
     if refused is not None:
         return refused
     if declared and declared.get("server_id"):
-        res = discover_for_category("chat", operation, tools_list,
-                                    declared=declared, zapier_ids=zapier_ids)
-        if res.tool_id:
-            return res
         # A declared backend that cannot serve THIS operation is a capability
         # gap, not a reason to go looking for some other product's tool: a
         # workspace that declared one chat backend must never be silently read
         # through another.
-        return res
+        return _declared_chat_result(tools_list, operation, declared, zapier_ids)
 
+    # cr1#1877 slice 2, decision 155r (151a, 152m, as 155h S1 for meetings): a
+    # seat with NO chat record keeps today's chat source, the fingerprint and
+    # name-hint discovery below, until a chat job is declared. Every answer
+    # that saw a chat connector carries the ask in `job_line`, said beside the
+    # source by the morning brief, never instead of it. A refused job answered
+    # above, with its own line and no source.
     zap = zapier_servers(tools_list, zapier_ids)
     op_norm = operation.lower().replace("_", "")
     eligible = [t for t in tools_list if not _is_zapier(t.tool_id, zap)]
 
     refused_write = False
+    # the server is classified on everything it exposes; the ANSWER is never a
+    # mail tool (cr1#1931)
     by_provider = _fingerprint_platforms(eligible, category="chat")
+    eligible = [t for t in eligible if not _is_mail_tool_not_chat(t.tool_id)]
     if by_provider:
-        soft = None
+        soft = soft_msg = None
         for t in eligible:
             sid = _server_id_of(t.tool_id)
             provider = by_provider.get(sid) if sid else None
             if not provider:
                 continue
+            if not _chat_soft_ok(t.tool_id, provider):
+                continue   # cr1#1931: on a chat-fingerprinted server only a chat tool answers
+            if _chat_read_refused(operation, t.tool_id):
+                refused_write = True   # R-D2, exact match included (158cc)
+                continue
             # DISC1 site 5 of 8 — operation segment only.
             if op_norm in _norm_op_segment(t.tool_id):
                 return DiscoveryResult(tool_id=t.tool_id,
                                        candidates_considered=len(tools_list),
-                                       platform=provider)
-            if _soft_match_refused(operation, t.tool_id):
-                refused_write = True   # R-D2
+                                       platform=provider, job_line=_chat_ask_line())
+            if _is_write_class_tool(t.tool_id):
+                refused_write = True   # 158cu: a guess never lands on a write
                 continue
             if soft is None:
                 soft = (t, provider)
+            # 158cu: preferred only on the first candidate's own server, so a
+            # seat with two chat products keeps reading the one listed first
+            if (soft_msg is None and _reads_chat_messages(t.tool_id)
+                    and _server_id_of(t.tool_id) == _server_id_of(soft[0].tool_id)):
+                soft_msg = (t, provider)
+        soft = soft_msg or soft
         if soft is not None:
             return DiscoveryResult(
                 tool_id=soft[0].tool_id,
-                reason=(f"matched the declared chat backend by capability "
+                reason=(f"matched a chat connector by capability "
                         f"fingerprint but operation hint {operation!r} is not "
                         f"in the tool ID"),
                 candidates_considered=len(tools_list),
-                platform=soft[1],
+                platform=soft[1], job_line=_chat_ask_line(),
             )
 
-    soft_hint = None
+    soft_hint = soft_hint_msg = None
     for t in eligible:
         platform = _match_platform(t.tool_id, _CHAT_PLATFORM_HINTS)
         if not platform:
+            continue
+        if platform in _CHAT_SHARED_SERVER_PROVIDERS and not _chat_soft_ok(t.tool_id, platform):
+            continue   # 158cc: a server named for Teams answers only its chat tools
+        if _chat_read_refused(operation, t.tool_id):
+            refused_write = True       # R-D2, exact match included (158cc)
             continue
         # DISC1 site 6 of 8 — operation segment only.
         if op_norm in _norm_op_segment(t.tool_id):
             return DiscoveryResult(tool_id=t.tool_id,
                                    candidates_considered=len(tools_list),
-                                   platform=platform)
-        if _soft_match_refused(operation, t.tool_id):
-            refused_write = True       # R-D2
+                                   platform=platform, job_line=_chat_ask_line())
+        if _is_write_class_tool(t.tool_id):
+            refused_write = True       # 158cu: a guess never lands on a write
             continue
         if soft_hint is None:
             soft_hint = (t, platform)
+        if (soft_hint_msg is None and _reads_chat_messages(t.tool_id)
+                and _server_id_of(t.tool_id) == _server_id_of(soft_hint[0].tool_id)):
+            soft_hint_msg = (t, platform)
+    soft_hint = soft_hint_msg or soft_hint
     if soft_hint is not None:
         return DiscoveryResult(
             tool_id=soft_hint[0].tool_id,
             reason=(f"matched a chat tool but operation hint {operation!r} is "
                     f"not in the tool ID"),
             candidates_considered=len(tools_list),
-            platform=soft_hint[1],
+            platform=soft_hint[1], job_line=_chat_ask_line(),
         )
 
     return DiscoveryResult(
@@ -1770,6 +1784,8 @@ def discover_chat_tool(
                 if refused_write
                 else "No chat backend is connected in this workspace."),
         candidates_considered=len(tools_list),
+        # a chat connector was visible (it only offered writes): the ask too
+        job_line=_chat_ask_line() if refused_write else None,
     )
 
 
@@ -1960,11 +1976,13 @@ def discover_for_category(
     deterministic and immune to the substring / H-H hazards entirely — the
     Zapier leg is never the declared email backend.
 
-    When NO backend is declared (empty map), returns tool_id=None with a reason;
-    the caller then falls back to the substring `discover_*` helper below, which
-    IS today's behavior (R4). The `zapier_ids` set (from
-    `workspace.connectors._zapier_server_ids`) is honored so a pinned Zapier
-    server is excluded even on the fallback path.
+    When NO backend is declared (empty map), returns tool_id=None. For EMAIL the
+    reason is the 151i line and nothing guesses a mailbox (cr1#1877 slice 2).
+    For every other category the reason names the fallback: the caller falls
+    back to the substring `discover_*` helper below, which IS today's behavior
+    (R4); chat's helper keeps that source with the ask beside it (decision
+    155r). The `zapier_ids` set (from `workspace.connectors._zapier_server_ids`)
+    is honored so a pinned Zapier server is excluded even on the fallback path.
 
     `op_candidates` (MAILSEAM2) lets a SEAM hand in its own operation
     vocabulary instead of having `operation` substring-matched. Two different
@@ -2071,6 +2089,15 @@ def discover_for_category(
                    if is_intent else f"{operation!r} tool")
                 + " — capability absent; degrade per RELIABILITY.md."
             ),
+            candidates_considered=len(tools_list),
+        )
+    # cr1#1877 slice 2 (ruling 151i): mail has no substring fallback any more; with
+    # nothing declared the caller says the line that gets one chosen. Chat keeps
+    # today's answer: an undeclared chat seat keeps its source (decision 155r).
+    if category == "email":
+        return DiscoveryResult(
+            tool_id=None,
+            reason=_mail_ask_line(),
             candidates_considered=len(tools_list),
         )
     return DiscoveryResult(
@@ -2256,7 +2283,6 @@ __all__ = [
     "repair_backend",
     "zapier_servers",
     "discover_calendar_tool",
-    "discover_gmail_tool",
     "discover_zapier_send_tool",
     # v2.14.2+ cross-stack abstractions
     "discover_mail_send_tool",
@@ -2279,7 +2305,6 @@ __all__ = [
     # v5.11.1 BUG-8538 — workspace-host preference for multi-drive workspaces
     "infer_workspace_drive_platform",
     # v4.6.0 MC3 — Slack commitment-capture leg
-    "discover_slack_tool",
     # DOCS1 (2026-09-24) — the Claude Docs read seam
     "discover_docs_tool",
     "DOCS_READ_OPERATIONS",
@@ -2297,8 +2322,7 @@ if __name__ == "__main__":
         ]
 
     print("Calendar (find_events):", discover_calendar_tool(fake_tools, "find_events"))
-    print("Gmail (send_message):", discover_gmail_tool(fake_tools, "send_message"))
-    print("Zapier send (permissive):", discover_zapier_send_tool(fake_tools))
+    print("Zapier send (named Zap only):", discover_zapier_send_tool(fake_tools))
 
     # Negative cases
     only_zap = [

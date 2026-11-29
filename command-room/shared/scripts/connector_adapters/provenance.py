@@ -521,6 +521,104 @@ def resolve_mail_provider(workspace_root=None, provider: Optional[str] = None) -
     return str(p).strip().lower() if p and str(p).strip() else None
 
 
+#: cr1#1877 slice 2 (ruling 151i): with no work mail declared, nothing guesses a
+#: connector; the run says this instead.
+MAIL_ASK_LINE = "Your work mail connector is not chosen yet. Say 'set up my connectors' to choose it."
+#: cr1#1877 slice 2, decisions 158bp and 158bt: until the Connectors panel can
+#: choose work mail (`connector_setup.ENABLED_JOBS`), "set up my connectors"
+#: leads to a row with no button, and an undeclared mail seat reads no mail
+#: meanwhile. So the line asks the owner to say which connector to use for
+#: email; their natural reply ("use <a connector> for email") is the request
+#: workspace-manager's connector verbs answer. It quotes no phrase and holds
+#: no placeholder (158bt: a quoted phrase with a blank reads literally, and
+#: nothing proves a quoted phrase reaches the writer). Same first sentence,
+#: a statement, within the page's 90-character budget (155s).
+MAIL_INFORM_LINE = "Your work mail connector is not chosen yet. Say which one to use for email."
+
+
+def mail_ask_line(workspace_root=None) -> str:
+    """What an undeclared mail seat is told: the 151i ask once the panel can
+    choose work mail, the informing line until then. Read off
+    `connector_setup.ENABLED_JOBS` at call time, so enabling the mail row
+    flips it with no edit here.
+
+    With a `workspace_root` whose record is missing or empty (decision 158bt:
+    #1910's definition of no book), it says `connector_config.NO_BOOK_LINE`
+    instead: the writer the line would send the owner to refuses that folder,
+    so naming it would be a dead end. Never raises; anything it cannot read
+    informs."""
+    try:
+        try:
+            import connector_config
+            import connector_setup
+        except ImportError:  # pragma: no cover - path shim for odd callers
+            import sys
+            from pathlib import Path
+            sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+            import connector_config
+            import connector_setup
+        if workspace_root is not None and connector_config.no_book(workspace_root):
+            return connector_config.NO_BOOK_LINE
+        enabled = "email" in tuple(connector_setup.ENABLED_JOBS)
+    except Exception:  # noqa: BLE001
+        enabled = False
+    return MAIL_ASK_LINE if enabled else MAIL_INFORM_LINE
+
+
+def _no_book_line() -> str:
+    try:
+        from connector_config import NO_BOOK_LINE
+        return NO_BOOK_LINE
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def mail_refusal_line(workspace_root=None, purpose: str = "read") -> str:
+    """cr1#1877 slice 2: the Refusal's own line when the work-mail job is set
+    but refused, else "" (an unset job keeps the caller's own skip reason).
+    The legs say this instead of "nothing declared". Never raises."""
+    line = mail_job_line(workspace_root, purpose)
+    return "" if line in (MAIL_ASK_LINE, MAIL_INFORM_LINE, _no_book_line()) else line
+
+
+def mail_job_line(workspace_root=None, purpose: str = "read") -> str:
+    """cr1#1877 slice 2: what to say when the work-mail job gives no provider.
+    The Refusal's own line when the job is set but refused (`is_refused`), the
+    151i ask when nothing is declared, and "" when the job may be used, so a
+    caller that got None from `resolve_mail_provider` can say WHY instead of
+    "nothing declared". Never raises; an unreadable book answers the `unreadable` Refusal's line, never the ask."""
+    if workspace_root is None:
+        return ""
+    try:
+        try:
+            from connector_config import declared_backend, is_refused
+        except ImportError:
+            import sys
+            from pathlib import Path
+            sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+            from connector_config import declared_backend, is_refused
+        row = declared_backend("email", workspace_root, purpose=purpose)
+    except Exception:
+        return _unreadable_line("email", purpose)
+    if is_refused(row):
+        return str(row.get("line") or "")
+    if row is None:
+        # an unreadable book never reaches here: the routing reader refuses it
+        # at the source (decision 158aw S3)
+        return mail_ask_line(workspace_root)
+    return ""
+
+
+def _unreadable_line(category: str, purpose: str) -> str:
+    """The `unreadable` Refusal's own line (spec failure table: an unreadable
+    block refuses every job), with a fixed fallback if even that cannot load."""
+    try:
+        from connector_config import job_refusal
+        return str(job_refusal(category, purpose, "unreadable")["line"])
+    except Exception:  # noqa: BLE001
+        return "Work mail's setup could not be read, so nothing is read or written through it."
+
+
 def is_same_artifact(candidate_key: Optional[str],
                      provider: Optional[str] = None,
                      native_id: Optional[str] = None) -> bool:
@@ -815,5 +913,6 @@ __all__ = [
     "normalize_provenance",
     "primary_artifact_key",
     "resolve_account_id",
-    "resolve_mail_provider",
+    "resolve_mail_provider", "mail_job_line", "mail_refusal_line", "MAIL_ASK_LINE",
+    "MAIL_INFORM_LINE", "mail_ask_line",
 ]

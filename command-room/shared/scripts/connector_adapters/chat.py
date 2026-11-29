@@ -106,9 +106,11 @@ class ChatPointerError(ValueError):
 def declared_chat_backend(workspace_root=None, entities: Optional[dict] = None
                           ) -> Optional[Dict[str, Any]]:
     """The workspace's declared chat backend row (`{server_id, provider,
-    label}`), or None when no chat backend is declared. Never raises — an
-    unreadable config is "not declared", which degrades to a silent skip
-    rather than an exception inside somebody's 6:45 AM fire."""
+    label}`), a Refusal (`connector_config.is_refused`) when the chat job is
+    set but refused or the book cannot be read (decision 158aw S3), or None
+    when no chat backend is declared. Never raises: anything that goes wrong
+    in the read itself is "not declared", a silent skip rather than an
+    exception inside somebody's 6:45 AM fire."""
     try:
         from connector_config import declared_backend
     except ImportError:  # pragma: no cover — path shim for odd callers
@@ -136,6 +138,61 @@ def resolve_chat_provider(workspace_root=None, provider: Optional[str] = None,
     row = declared_chat_backend(workspace_root, entities) or {}
     p = row.get("provider")
     return str(p).strip().lower() if p and str(p).strip() else None
+
+
+#: cr1#1877 slice 2 (ruling 151i): with no chat connector declared, nothing
+#: guesses one; the run says this instead.
+CHAT_ASK_LINE = "Your chat connector is not chosen yet. Say 'set up my connectors' to choose it."
+#: cr1#1877 slice 2, decision 158aw (fix check S2): until the Connectors panel
+#: can choose chat (`connector_setup.ENABLED_JOBS`), the ask would send the
+#: owner to a place that cannot do it, so the line informs instead (as 155p
+#: S-a ruled for meeting notes).
+CHAT_INFORM_LINE = "Chat is read from the connector found for now; choosing it comes in a later update."
+
+
+def chat_ask_line() -> str:
+    """What an undeclared chat seat is told: the 151i ask once the panel can
+    choose chat, the informing line until then. Read off
+    `connector_setup.ENABLED_JOBS`, so enabling the chat row flips it with no
+    edit here. Never raises; anything it cannot read informs (no dead end)."""
+    try:
+        try:
+            import connector_setup
+        except ImportError:  # pragma: no cover - path shim for odd callers
+            sys.path.insert(0, str(_HERE.parent))
+            import connector_setup
+        enabled = CATEGORY in tuple(connector_setup.ENABLED_JOBS)
+    except Exception:  # noqa: BLE001
+        enabled = False
+    return CHAT_ASK_LINE if enabled else CHAT_INFORM_LINE
+
+
+def chat_refusal_line(workspace_root=None, entities: Optional[dict] = None) -> str:
+    """cr1#1877 slice 2: the Refusal's own line when the chat job is set but
+    refused, else "" (an unset job keeps the caller's own skip reason)."""
+    line = chat_job_line(workspace_root, entities)
+    return "" if line in (CHAT_ASK_LINE, CHAT_INFORM_LINE) else line
+
+
+def chat_job_line(workspace_root=None, entities: Optional[dict] = None) -> str:
+    """cr1#1877 slice 2: what to say when the chat job gives no provider: the
+    Refusal's own line when it is set but refused, `chat_ask_line()` when
+    nothing is declared, "" when it may be used. Never raises."""
+    if workspace_root is None and entities is None:
+        return ""
+    try:
+        from connector_config import is_refused
+    except ImportError:  # pragma: no cover
+        sys.path.insert(0, str(_HERE.parent))
+        from connector_config import is_refused
+    row = declared_chat_backend(workspace_root, entities)
+    if is_refused(row):
+        return str(row.get("line") or "")
+    if row is None:
+        # an unreadable book never reaches here: the routing reader refuses it
+        # at the source (decision 158aw S3)
+        return chat_ask_line()
+    return ""
 
 
 def chat_capabilities(provider: Optional[str],
@@ -584,7 +641,8 @@ __all__ = [
     "KIND_CHANNEL", "KIND_THREAD", "KIND_DM", "KIND_CHAT", "VALID_REF_KINDS",
     "REQUIRED_REF_FIELDS",
     "ChatPointerError",
-    "declared_chat_backend", "resolve_chat_provider",
+    "declared_chat_backend", "resolve_chat_provider", "chat_job_line", "chat_refusal_line", "CHAT_ASK_LINE",
+    "CHAT_INFORM_LINE", "chat_ask_line",
     "chat_capabilities", "supports", "probed", "provider_label",
     "capability_check", "plan_scan",
     "parse_iso", "is_iso", "canonical_iso",

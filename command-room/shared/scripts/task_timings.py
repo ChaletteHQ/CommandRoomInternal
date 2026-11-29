@@ -287,6 +287,7 @@ TASKS: Dict[str, Dict[str, Any]] = {
             ("config", ("morning_brief_helpers:brief_config", "skill_config_writer:save_skill_config")),
             ("wall", (_WALL,)),
             ("context", ("context_loader:load_context", "morning_brief_helpers:chat_context",
+                         "morning_brief_helpers:chat_job_line",
                          "inbox_helpers:connector_discovery_step", "inbox_helpers:mail_seams")),
             ("prep", ("morning_brief_helpers:prep_config", "morning_brief_helpers:prep_leg_plan",
                       "morning_brief_helpers:prep_leg_result")),

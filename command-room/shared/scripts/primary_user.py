@@ -196,9 +196,21 @@ def resolve_primary_user_from_entities(ent: dict) -> str | None:
     return None
 
 
+def flagged_people(ent: dict) -> list:
+    """The people carrying a legacy user flag (`is_primary_user` or
+    `is_user`, truthy, as leg 4 above reads them), in file order.
+
+    For a caller that must know whether the flag leg's answer was a pick
+    among several (R3c-9a, the Hub greeting's `owner_first`, decision
+    158ga): it counts them here, so the flags are still spelled only in
+    this seam (guard G34)."""
+    return [p for p in _people(ent) if p.get("is_primary_user") or p.get("is_user")]
+
+
 __all__ = [
     "resolve_primary_user",
     "resolve_primary_user_from_entities",
+    "flagged_people",
     "CANONICAL_POINTER_KEY",
     "LEGACY_POINTER_KEY",
     "LEGACY_PRIMARY_POINTER_KEY",
