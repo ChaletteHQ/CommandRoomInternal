@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.12 (2026-11-29)
+
+The Week page draws this week and next, Monday to Friday, and shows where your tasks fit in your free time. The Inbox reads no mail when your people record can't be read, and Today keeps its space so nothing moves under your pointer. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.11 (2026-11-29)
 
 Today opens with its six cards in place, keeps your Focus items in Waiting on others, and no longer shows the old list under To do. Settings shows each connector's state, and mail uses the work mail connector you chose. After updating, press Finish update on the Hub and reload the Hub tab.

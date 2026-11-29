@@ -151,6 +151,10 @@ def _off_limits(workspace_root) -> tuple:
     # would say "nobody", so every wall built from this one holds instead.
     if not gate.off_limits_readable(workspace_root):
         raise ValueError("off-limits list unreadable")
+    # cr1#1939: nor is a people record that cannot be read (the off-limits
+    # answers would be `UNREADABLE`, which `set(...)` below refuses anyway)
+    if not gate.people_record_readable(workspace_root):
+        raise ValueError("people record unreadable")
     off = set(gate.off_limits_senders(workspace_root))
     addrs = {_plain(a) for a in off if a}
     names: set = set()
@@ -211,6 +215,10 @@ def wall(workspace_root) -> Dict[str, Any]:
             return _closed(UNREADABLE_LINE)
         if not gate.off_limits_readable(workspace_root):
             return _closed(OFF_LIMITS_UNREADABLE_LINE)
+        # cr1#1939: shapes `chat_wall` reads as readable (`entities` or
+        # `people` the wrong shape) are no answer either
+        if not gate.people_record_readable(workspace_root):
+            return _closed(UNREADABLE_LINE)
         plan, line = inbox_helpers.fetch_plan_and_line(str(workspace_root), None)
         accounts = cc.accounts(workspace_root)
         walled = {_plain(a.get("address")) for a in accounts if inbox_helpers._is_personal(a)}

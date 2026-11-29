@@ -1287,7 +1287,7 @@ IDENTITY_FIELDS = {"sent_messages": "message_id",
 #: WAVE 2 MAINTHARD2 MUST 1 (D-W2-3, EODHARD3 N-8): the fires that stage,
 #: each in its OWN folder, so two fires never share one folder or one set of
 #: names. A closed set: `fire` is looked up here and never used as a path, so
-#: no caller can name a folder. One staging primitive, four folders.
+#: no caller can name a folder. One staging primitive, five folders.
 #: cr1#955: a typed `run maintenance` on a merged seat
 #: (`maintenance_dispatcher.TYPED_FIRE`) stages under its own name and
 #: folder, so a scheduled fire's clear at its start or end never removes the
@@ -1295,7 +1295,9 @@ IDENTITY_FIELDS = {"sent_messages": "message_id",
 STAGE_DIRS = {"end-of-day": PACK_DIR_REL,
               "maintenance": "_hq/.system/maintenance-fire",
               "morning-brief": "_hq/.system/morning-brief-fire",
-              "run-maintenance": "_hq/.system/run-maintenance-fire"}
+              "run-maintenance": "_hq/.system/run-maintenance-fire",
+              # cr1#2032 (decision 158lk): the Hub Prep run's next-week days, past main's read
+              "hub-prep": "_hq/.system/hub-prep-fire"}
 
 #: cr1#955 review: how old, in minutes, a staged file must be before a
 #: `stale_only` clear removes it. A typed run clears its own batch after each
@@ -1322,7 +1324,9 @@ MAINT_FIRE_KINDS = ("sent_messages", "chat_messages", "inbound_messages",
 FIRE_KINDS = {"end-of-day": STAGED_INPUTS,
               "maintenance": MAINT_FIRE_KINDS,
               "morning-brief": ("chat_messages",),
-              "run-maintenance": MAINT_FIRE_KINDS}
+              "run-maintenance": MAINT_FIRE_KINDS,
+              # cr1#2032: the Week's days past main's read (`cockpit_helpers.WEEK_AHEAD_KIND`)
+              "hub-prep": ("week_ahead",)}
 
 #: cr1#664: the fields the inbound-mail writer KEEPS of a staged inbound
 #: message: the plan's `message_fields` (`inbound_mail_leg.MESSAGE_FIELDS`,
@@ -1356,6 +1360,12 @@ BRIEF_STAGE_UNREAD_LINE = (
     "The morning brief left chat out "
     "because the messages did not arrive, so none were checked.")
 
+#: cr1#2032: the Hub Prep run's words for a stage of next week's days it
+#: refused: the feed then builds none of those days and says the same
+#: (`cockpit_helpers.WEEK_AHEAD_UNREAD_LINE`, pinned equal).
+HUB_PREP_STAGE_LINE = ("Next week's calendar was not read this time, so its "
+                       "days show as not read yet.")
+
 #: Per fire, the one sentence each refusal answers: the fire's own words. A
 #: typed run (cr1#955) runs the maintenance jobs, so it says the maintenance
 #: fire's words.
@@ -1368,6 +1378,8 @@ STAGE_LINES = {
                       "unread": BRIEF_STAGE_UNREAD_LINE},
     "run-maintenance": {"too_large": MAINT_STAGE_TOO_LARGE_LINE,
                         "unread": MAINT_STAGE_UNREAD_LINE},
+    "hub-prep": {"too_large": HUB_PREP_STAGE_LINE,
+                 "unread": HUB_PREP_STAGE_LINE},
 }
 
 

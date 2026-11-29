@@ -30,6 +30,13 @@ FAIL-CLOSED, BUT ONLY ONCE A WORKSPACE OPTS IN (R4 / ACCOUNT_SCOPE §4c):
 Only ever raises the deliberate `AccountScopeError`. Any INTERNAL error degrades
 to "allow the write" (a broken account map must never brick the substrate) — the
 wall is a privacy filter, not a new corruption vector.
+
+EXCEPT (cr1#1939, rulings 158ds / 158fg): a people record that cannot be read
+(missing, bad bytes, a byte-order mark, torn, the wrong shape) is not "nobody
+is off limits". While it cannot be read, the off-limits answers are
+`UNREADABLE`, never an empty set, and the wall refuses every connector-derived
+row, every import row and every done-receipt with `RecordUnreadableError`
+(the owner's own chat words and the other exempt families still write).
 """
 from __future__ import annotations
 
@@ -42,6 +49,65 @@ from typing import List, Optional
 class AccountScopeError(ValueError):
     """An event was rejected because its account is out of business-write scope,
     or a provenance-required family carried no provenance (R2). Fail loud."""
+
+
+#: cr1#1939 (158dt R3): the plain words for a write refused because the
+#: people record cannot be read. Built on `connector_config.NO_WORKSPACE_LINE`;
+#: it never says anyone is off limits, and never advises changing the list.
+RECORD_UNREADABLE_LINE = ("Nothing was saved: this folder's Command Room record is "
+                          "missing or could not be read, so who it may be about "
+                          "cannot be checked. It is read again once the record "
+                          "can be read.")
+#: the refusal reason a door, a receipt and a skill tell this state by
+RECORD_UNREADABLE_REASON = "people_record_unreadable"
+
+
+class RecordUnreadableError(AccountScopeError):
+    """cr1#1939 (158fg): a connector-derived, import or done-receipt row was
+    refused because the people record cannot be read, so whether it is about
+    someone off limits, on the personal lane or on a walled account cannot be
+    told. A kind of `AccountScopeError` (every catcher still refuses), with
+    `cr_refusal_reason` and `line`, so a door answers `ok: false` with the
+    plain line and a skill can tell this state from a row the wall judged."""
+
+    cr_refusal_reason = RECORD_UNREADABLE_REASON
+    line = RECORD_UNREADABLE_LINE
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__(
+            "the people record cannot be read (cr1#1939), so this row cannot be "
+            "shown to be in scope; nothing was written. " + RECORD_UNREADABLE_LINE
+            + (f" [{detail}]" if detail else ""))
+
+
+class _Unreadable:
+    """cr1#1939 (paper 3.C): "who is off limits could not be told", the answer
+    `off_limits_senders` and `off_limits_person_ids` give while the people
+    record cannot be read. Never None (None means "not supplied") and never
+    an empty set (which means "nobody"). Truthy, and everything is `in` it,
+    so a caller that tests truth or membership treats everyone as off
+    limits; iterating it, `len` or `set(...)` raises, so a caller that walks
+    it lands in its own `except`. Never cached, never written anywhere."""
+
+    __slots__ = ()
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __contains__(self, item) -> bool:
+        return True
+
+    def __iter__(self):
+        raise TypeError("off-limits people could not be read (cr1#1939)")
+
+    def __len__(self) -> int:
+        raise TypeError("off-limits people could not be read (cr1#1939)")
+
+    def __repr__(self) -> str:
+        return "UNREADABLE"
+
+
+UNREADABLE = _Unreadable()
 
 
 # Families that ALWAYS carry connector provenance — reject on absent OR
@@ -364,6 +430,42 @@ def off_limits_readable(workspace_root) -> bool:
     return not mail_rules.is_held(store)
 
 
+#: cr1#1939 (review S3, cr1#1230's one parse per change): the stamp of a
+#: people record last read as READABLE, per workspace. Only a readable verdict
+#: is kept; an unreadable one is asked again on every call, so the first read
+#: after the record heals gives the true answer.
+_READABLE_CACHE: dict = {}
+
+
+def people_record_readable(workspace_root) -> bool:
+    """cr1#1939: whether who is on file can be told, by the one strict reader
+    (`personal_leak.read_people_book`). False for a missing record, bad
+    bytes, a byte-order mark, a torn write that stays torn, a record that is
+    not an object or is empty, `entities` not an object, or `people` not a
+    list. Separate from `off_limits_readable`, which is about the mail rules
+    store: each has its own line. Asked before any "nobody is off limits"
+    short-circuit, because the off-limits addresses kept on account
+    overrides live in this same file. Never raises: a doubt is False."""
+    try:
+        root = Path(str(workspace_root))
+        stamp = _stamp(root / "_hq" / "data" / "entities.json")
+        if stamp is not None and _READABLE_CACHE.get(str(root)) == stamp:
+            return True
+        try:
+            from personal_leak import read_people_book
+        except ImportError:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from personal_leak import read_people_book
+        ok = read_people_book(root) is not None
+        if ok and stamp is not None:
+            _READABLE_CACHE[str(root)] = stamp
+        else:
+            _READABLE_CACHE.pop(str(root), None)
+        return ok
+    except Exception:  # noqa: BLE001 - unknown is unreadable
+        return False
+
+
 def off_limits_senders(workspace_root) -> set:
     """cr1#1181: the senders the owner put off limits, as bare lower-case
     addresses (`mail_rules.address_of`).
@@ -378,12 +480,20 @@ def off_limits_senders(workspace_root) -> set:
     Read on every append, so it is cached until entities.json or the rules
     file changes. Never raises: a store that cannot be read puts nobody off
     limits here, so anything that names people asks `off_limits_readable`
-    first and names nobody when it says False (cr1#1830)."""
+    first and names nobody when it says False (cr1#1830).
+
+    cr1#1939: while the people record cannot be read
+    (`people_record_readable`), the answer is `UNREADABLE`, never a set: the
+    override addresses live in that file, so a set read from it would say
+    "nobody" for an override-only seat. Asked before the cache, never
+    stored in it."""
     try:
         import mail_rules
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import mail_rules
+    if not people_record_readable(workspace_root):
+        return UNREADABLE
     root = Path(str(workspace_root))
     key = (str(root), _stamp(root / "_hq" / "data" / "entities.json"),
            _stamp(mail_rules.store_path(root)))
@@ -418,8 +528,19 @@ def off_limits_senders(workspace_root) -> set:
 
 def off_limits_person_ids(workspace_root, off_limits: Optional[set] = None) -> set:
     """cr1#1181: the people on file whose address is off limits, so a row that
-    names its sender only by person id is caught too. Never raises."""
+    names its sender only by person id is caught too. Never raises.
+
+    cr1#1939: `UNREADABLE` while the people record cannot be read, decided
+    before the "nobody is off limits" short-circuit (158dk M1), and when it
+    is handed `UNREADABLE` (a record that healed between two reads; the
+    caller still holds for that call). Returned before either cache."""
+    if off_limits is UNREADABLE:
+        return UNREADABLE
+    if not people_record_readable(workspace_root):
+        return UNREADABLE
     off = off_limits_senders(workspace_root) if off_limits is None else off_limits
+    if off is UNREADABLE:
+        return UNREADABLE
     if not off:
         return set()
     # cr1#1230: read on every append once anyone is off limits, so cached
@@ -430,11 +551,34 @@ def off_limits_person_ids(workspace_root, off_limits: Optional[set] = None) -> s
     if hit is not None and hit[0] == key:
         return set(hit[1])
     got = _off_limits_person_ids(workspace_root, off)
+    if got is UNREADABLE:
+        return UNREADABLE
     _OFF_PIDS_CACHE[key[0]] = (key, frozenset(got))
     return got
 
 
 _OFF_PIDS_CACHE: dict = {}
+
+
+def off_limits_answer_held(workspace_root) -> bool:
+    """cr1#1939 (158je M3): True when who is off limits cannot be told, so a
+    job that reads connectors must hold its window rather than land a
+    complete receipt over rows the wall refused. True when the people record
+    cannot be read (`people_record_readable` False), AND when it reads but
+    the off-limits answer is still `UNREADABLE` (a person record whose odd
+    shape makes the matching loop raise into its closed `except`, or a
+    record that broke between two reads), whatever `people_record_readable`
+    says. Never raises: a doubt holds."""
+    try:
+        if not people_record_readable(workspace_root):
+            return True
+        off = off_limits_senders(workspace_root)
+        if off is UNREADABLE:
+            return True
+        pids = off_limits_person_ids(workspace_root, off) if off else set()
+        return pids is UNREADABLE
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def _mail_sources(workspace_root) -> set:
@@ -466,11 +610,20 @@ def _off_limits_person_ids(workspace_root, off: set) -> set:
     not only the follow-up wall. Over-keying is the safe direction and is
     meant: a record that merely mentions an off-limits address in an address
     field (`Assistant: kai@example.org`, `team|kai@example.org`) is off
-    limits too. An unreadable book still answers an empty set (cr1#1939)."""
+    limits too.
+
+    cr1#1939: read with the strict reader (`personal_leak.read_people_book`),
+    never the lenient `load_entities` (which answers `{}`, "nobody", for a
+    record it cannot read); `UNREADABLE` when it says None, and from the
+    `except` (which also covers `record_address_keys` raising on an odd
+    shape: every doubt is keyed, 158ca). The loop is cr1#1926's; the read
+    and the `except` are cr1#1939's."""
     try:
         import mail_rules
-        from connector_config import load_entities
-        ent = load_entities(workspace_root)
+        from personal_leak import read_people_book
+        ent = read_people_book(workspace_root)
+        if ent is None:
+            return UNREADABLE
         inner = ent.get("entities") if isinstance(ent.get("entities"), dict) else ent
         out = set()
         off_keys = {str(v) for v in off} | {k for v in off for k in mail_rules.address_keys(v)}
@@ -482,18 +635,29 @@ def _off_limits_person_ids(workspace_root, off: set) -> set:
             if mail_rules.record_address_keys(person) & off_keys:
                 out.add(str(person["id"]))
         return out
-    except Exception:  # noqa: BLE001
-        return set()
+    except Exception:  # noqa: BLE001 - cr1#1939: a doubt is "could not be read"
+        return UNREADABLE
 
 
 def sender_off_limits(workspace_root, *, sender_email=None, sender_person_id=None,
                       off_limits: Optional[set] = None, person_ids: Optional[set] = None) -> bool:
     """cr1#1181: one inbound message or capture candidate, by its sender's
     address or the person it resolved to. The upstream check the mail legs
-    run before anything is captured, closed or moved. Never raises."""
+    run before anything is captured, closed or moved. Never raises.
+
+    cr1#1939: True while the people record cannot be read, by address, by
+    id, or with neither given, asked before the "nobody is off limits"
+    short-circuit; True when handed `UNREADABLE` (never recomputed per row);
+    and its `except` answers True (a doubt holds)."""
     try:
         import mail_rules
+        if off_limits is UNREADABLE or person_ids is UNREADABLE:
+            return True
+        if not people_record_readable(workspace_root):
+            return True
         off = off_limits_senders(workspace_root) if off_limits is None else off_limits
+        if off is UNREADABLE:
+            return True
         if not off:
             return False
         if sender_email and mail_rules.address_of(sender_email) in off:
@@ -501,8 +665,8 @@ def sender_off_limits(workspace_root, *, sender_email=None, sender_person_id=Non
         if sender_person_id:
             pids = off_limits_person_ids(workspace_root, off) if person_ids is None else person_ids
             return str(sender_person_id) in pids
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:  # noqa: BLE001 - cr1#1939: a doubt holds
+        return True
     return False
 
 
@@ -551,12 +715,23 @@ IMPORT_SKILLS = frozenset({"workspace-ingest", "intel-intake"})
 def import_walled_ids(workspace_root) -> set:
     """cr1#1577: the people an import row may never link: the people on file
     whose address is off limits, and the people marked personal. The
-    backstop's answer, read the gate's way (a store that cannot be read
+    backstop's answer, read the gate's way (a rules store that cannot be read
     answers what it can; the screen, not this, is the fail-closed fence).
-    Never raises."""
+    Never raises.
+
+    cr1#1939 (ruling 158ds 5.2 b): `UNREADABLE` while the people record
+    cannot be read, asked first, so every import row is refused; and from
+    the `except` (a doubt holds)."""
     try:
+        if not people_record_readable(workspace_root):
+            return UNREADABLE
         off = off_limits_senders(workspace_root)
-        ids = {str(i) for i in off_limits_person_ids(workspace_root, off)} if off else set()
+        if off is UNREADABLE:
+            return UNREADABLE
+        pids = off_limits_person_ids(workspace_root, off) if off else set()
+        if pids is UNREADABLE:
+            return UNREADABLE
+        ids = {str(i) for i in pids}
         try:
             from personal_leak import personal_tie_ids
         except ImportError:
@@ -564,8 +739,8 @@ def import_walled_ids(workspace_root) -> set:
             from personal_leak import personal_tie_ids
         ids |= {str(i) for i in personal_tie_ids(workspace_root) if i}
         return ids
-    except Exception:  # noqa: BLE001
-        return set()
+    except Exception:  # noqa: BLE001 - cr1#1939: a doubt holds
+        return UNREADABLE
 
 
 def _source_skill_of(ev: dict) -> Optional[str]:
@@ -603,6 +778,38 @@ def _workspace_root_from_path(path) -> Optional[Path]:
     return None
 
 
+#: cr1#1939 (158dz a): the done-receipt a capture path writes once its rows
+#: landed. Refused while the people record cannot be read, whatever the
+#: caller, so a meeting whose commitments were refused is processed again.
+_DONE_RECEIPTS_HELD = frozenset({"meeting_processed"})
+
+
+def _held_on_unreadable_record(ev: dict) -> bool:
+    """cr1#1939: True iff the row is refused while the people record cannot
+    be read: an import row (5.2 b), a done-receipt (158dz a), or a row the
+    wall judges on a healthy record (5.1 b: `_classify` not exempt, origin
+    not `user_stated`). A doubt holds."""
+    try:
+        if _source_skill_of(ev) in IMPORT_SKILLS:
+            return True
+        if ev.get("type") in _DONE_RECEIPTS_HELD:
+            return True
+        if _data(ev).get("origin") == ORIGIN_USER_STATED:
+            return False
+        return _classify(ev) != "exempt"
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _refuse_on_unreadable_record(events, holder: str) -> None:
+    """cr1#1939: raise `RecordUnreadableError` on the first row held while the
+    people record cannot be read; return when every row may still write."""
+    for i, ev in enumerate(events or []):
+        if isinstance(ev, dict) and _held_on_unreadable_record(ev):
+            raise RecordUnreadableError(
+                f"event {i} type={ev.get('type')!r}, holder={holder}")
+
+
 def enforce_scope(events: List[dict], *, path=None, workspace_root=None,
                   holder: str = "account_scope_gate") -> List[dict]:
     """Wall a batch of events. Returns them unchanged when in scope; raises
@@ -612,12 +819,29 @@ def enforce_scope(events: List[dict], *, path=None, workspace_root=None,
     (cr1#1181, walled on every book too). A row an import skill writes
     (`IMPORT_SKILLS`) that links a person off limits or on the personal lane
     is refused on every book (cr1#1577, the backstop behind the import's own
-    screen). Defensive: any internal error → allow the write."""
+    screen). Defensive: any internal error → allow the write.
+
+    cr1#1939: while the people record cannot be read (`people_record_
+    readable`), asked FIRST, before the early return and outside the
+    allow-on-error `except`, every row the wall judges on a healthy record
+    (`_classify` not exempt, origin not `user_stated`; ruling 158ds 5.1 b,
+    counted 158dt's way), every import row (5.2 b) and every
+    `meeting_processed` receipt (158dz a: a meeting whose commitments were
+    refused is never read as processed) is refused with
+    `RecordUnreadableError`. The owner's own chat words and the other exempt
+    families still write. This retires the old never-brick posture for those
+    rows on an unreadable record (158fg)."""
     try:
         if workspace_root is None:
             workspace_root = _workspace_root_from_path(path)
         if workspace_root is None:
             return events
+    except Exception:
+        return events
+    if not people_record_readable(workspace_root):
+        _refuse_on_unreadable_record(events, holder)
+        return events
+    try:
         populated = _account_map_populated(workspace_root)
         personal = _personal_connectors(workspace_root)
         off_limits = off_limits_senders(workspace_root)
@@ -626,9 +850,16 @@ def enforce_scope(events: List[dict], *, path=None, workspace_root=None,
         imported = any(isinstance(ev, dict) and _source_skill_of(ev) in IMPORT_SKILLS
                        for ev in events)
         import_ids = import_walled_ids(workspace_root) if imported else set()
-        if not populated and not personal and not off_limits and not import_ids:
+        # cr1#1939: the record broke between the check above and these reads
+        # (or a read raised into its closed except): held the same way below,
+        # never read as "nobody".
+        broke = any(x is UNREADABLE for x in (off_limits, off_pids, import_ids))
+        if not broke and not populated and not personal and not off_limits and not import_ids:
             return events
     except Exception:
+        return events
+    if broke:
+        _refuse_on_unreadable_record(events, holder)
         return events
 
     for i, ev in enumerate(events):
@@ -817,6 +1048,24 @@ def filter_masked_events(events, *, masks=None, workspace_root=None):
         return list(events or [])
 
 
+def _parses_but_unreadable(workspace_root) -> bool:
+    """cr1#1939 (158je): True iff the people record is there and parses, but
+    the strict reader cannot read it (an empty object, `entities` not an
+    object, `people` not a list). Never raises: a doubt is False here, so
+    the writer's own read decides (it refuses what does not parse)."""
+    try:
+        if people_record_readable(workspace_root):
+            return False
+        p = Path(str(workspace_root)) / "_hq" / "data" / "entities.json"
+        if not p.is_file():
+            return False
+        from entities_io import read_entities_json
+        read_entities_json(p)
+        return True
+    except Exception:  # noqa: BLE001 - it does not parse: the writer refuses it
+        return False
+
+
 def enforce_record_scope(workspace_root, *, provenance: Optional[dict] = None,
                          source_ref: Optional[str] = None,
                          account_address: Optional[str] = None,
@@ -836,9 +1085,32 @@ def enforce_record_scope(workspace_root, *, provenance: Optional[dict] = None,
     cr1#1577: a write by an import skill (`holder` in `IMPORT_SKILLS`) to the
     record of a person off limits or on the personal lane (`person_id`) is
     refused on every book, before anything is written: the backstop behind
-    the import's own screen, for its spellings and record changes."""
+    the import's own screen, for its spellings and record changes.
+
+    cr1#1939 (ruling 158ds 5.2 b): while the people record cannot be read, an
+    import's write to a person's record is refused with
+    `RecordUnreadableError`, never the off-limits wording. An import's
+    first-record create (workspace-ingest's BOOTSTRAP, no `person_id`) is not
+    touched (158dt 5.3 c carve-out).
+
+    cr1#1939 (158je, correcting 158jb): a record that PARSES but is not a book
+    the strict reader can read (an empty object, `entities` not an object,
+    `people` not a list) is refused for every record write, with
+    `RecordUnreadableError`: the writers do not refuse these shapes
+    themselves, and would write a fresh record over them. A record that does
+    not parse (bad bytes, a byte-order mark, torn) still passes the wall here
+    (the fix7 never-brick), because the writer's own read refuses it before
+    anything is written; a missing record passes too (BOOTSTRAP)."""
+    if workspace_root is not None and _parses_but_unreadable(workspace_root):
+        raise RecordUnreadableError(f"record write, holder={holder}")
+    if person_id and holder in IMPORT_SKILLS and workspace_root is not None:
+        walled = import_walled_ids(workspace_root)
+        if walled is UNREADABLE:
+            raise RecordUnreadableError(f"record write, holder={holder}")
+    else:
+        walled = set()
     if person_id and holder in IMPORT_SKILLS and workspace_root is not None \
-            and str(person_id) in import_walled_ids(workspace_root):
+            and str(person_id) in walled:
         raise AccountScopeError(
             f"record write by an import (holder={holder}) to a person the "
             "owner keeps off limits or on the personal lane (cr1#1577): an "
@@ -885,7 +1157,10 @@ def enforce_record_scope(workspace_root, *, provenance: Optional[dict] = None,
         )
 
 
-__all__ = ["AccountScopeError", "enforce_scope", "enforce_record_scope",
+__all__ = ["AccountScopeError", "RecordUnreadableError", "RECORD_UNREADABLE_LINE",
+           "RECORD_UNREADABLE_REASON", "UNREADABLE", "people_record_readable",
+           "off_limits_answer_held",
+           "enforce_scope", "enforce_record_scope",
            "off_limits_readable", "off_limits_senders", "off_limits_person_ids", "sender_off_limits",
            "IMPORT_SKILLS", "import_walled_ids",
            "live_masks", "live_masks_from_events", "filter_masked_events",

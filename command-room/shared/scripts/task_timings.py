@@ -122,11 +122,14 @@ STATE_ARGS = {"cockpit_helpers:status_doc": "state"}
 #: fa78b9be0: an unchecked argument never reaches `by_job`). The suite proves
 #: they equal `eod_helpers.STAGE_DIRS` and `eod_helpers.FIRE_KINDS`.
 STAGE_STEP = "eod_helpers:stage_fire_input"
-STAGE_FIRES = frozenset({"end-of-day", "maintenance", "morning-brief", "run-maintenance"})
+STAGE_FIRES = frozenset({"end-of-day", "maintenance", "morning-brief", "run-maintenance",
+                         "hub-prep"})   # cr1#2032
 STAGE_KINDS = frozenset({"sent_messages", "chat_messages", "inbound_messages", "calendar_events",
                          "meeting_records", "decision_transcripts", "shadow_payloads",
                          # cr1#1838: the capture pass stages the calendar reads (train D)
-                         "capture_calendar", "capture_calendar_personal"})
+                         "capture_calendar", "capture_calendar_personal",
+                         # cr1#2032: the Hub Prep run's next-week days
+                         "week_ahead"})
 
 
 def stage_key(args: Any) -> Optional[str]:
@@ -168,7 +171,11 @@ TASKS: Dict[str, Dict[str, Any]] = {
     # stand (`prep_one_pick`) before the leg's plan.
     "cockpit-prep": _hub("prep", [("plan", ("cockpit_helpers:prep_one_pick",
                                             "morning_brief_helpers:prep_leg_plan",
-                                            "morning_brief_helpers:prep_leg_result")),
+                                            "morning_brief_helpers:prep_leg_result",
+                                            # R7a W1a-1 (cr1#2032): step 1b stages the days ahead
+                                            # and the run clears them once the feed is built
+                                            "eod_helpers:stage_fire_input",
+                                            "eod_helpers:clear_fire_staging")),
                                   # Review round 3 of #1613: call-prep, run end
                                   # to end; every door step it names.
                                   ("call_prep", ("brief_writer:make_brief_from_json", "morning_brief_helpers:call_prep_config",

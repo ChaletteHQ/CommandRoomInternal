@@ -721,21 +721,32 @@ def plan_inbound_capture(workspace_root: str, items: List[Dict[str, Any]], *,
     user_names = _user_names(workspace_root, user_person_id)
     # cr1#1181: a candidate from a sender the owner put off limits is never
     # composed (counted under `off_limits`).
+    # cr1#1939: a people record that cannot be read is asked first, before any
+    # "nobody is off limits" answer: nothing is composed, every candidate is
+    # counted under `n_record_unreadable`. The except holds too.
+    record_held = not _people_record_readable(workspace_root)
     try:
         import account_scope_gate as _asg
         off = _asg.off_limits_senders(workspace_root)
         off_pids = _asg.off_limits_person_ids(workspace_root, off) if off else set()
-    except Exception:  # noqa: BLE001
+        if off is _asg.UNREADABLE or off_pids is _asg.UNREADABLE:
+            record_held = True
+    except Exception:  # noqa: BLE001 - cr1#1939: held, never "nobody"
         _asg, off, off_pids = None, set(), set()
+        record_held = True
     # cr1#1831: an off-limits list that cannot be read reads as "nobody" above,
     # which is no answer: nothing is composed, every candidate counted held.
     held = not _off_limits_readable(workspace_root)
     n_off_limits = 0
+    n_record_unreadable = 0
     tracked: Optional[List[Dict[str, Any]]] = None  # read once, only if needed
     meetings: Optional[List[Dict[str, Any]]] = None  # INCAP2 DD-2, likewise
 
     for raw in items or []:
         n_candidates += 1
+        if record_held:
+            n_record_unreadable += 1
+            continue
         if held or off and _asg.sender_off_limits(
                 workspace_root, sender_email=raw.get("sender_email"),
                 sender_person_id=raw.get("sender_person_id"),
@@ -825,6 +836,8 @@ def plan_inbound_capture(workspace_root: str, items: List[Dict[str, Any]], *,
         "n_capped": n_capped, "n_errors": len(errors),
         # cr1#1181: candidates from a sender the owner put off limits.
         "n_off_limits": n_off_limits,
+        # cr1#1939: candidates held because the people record cannot be read.
+        **({"n_record_unreadable": n_record_unreadable} if n_record_unreadable else {}),
         # FIX3 F3-11 — the same number under the name the RECEIPT will
         # use for it, so the two counts stop colliding at Phase 7.
         # `n_errors` stays for one release, for readers that have it.
@@ -1515,6 +1528,16 @@ def _off_limits_readable(workspace_root) -> bool:
         return _asg.off_limits_readable(workspace_root)
     except Exception:  # noqa: BLE001 - unknown is unreadable
         return False
+
+
+def _people_record_readable(workspace_root) -> bool:
+    """cr1#1939: `account_scope_gate.people_record_readable`; False when it
+    cannot be asked."""
+    try:
+        import account_scope_gate as _asg
+        return _asg.people_record_readable(workspace_root)
+    except Exception:  # noqa: BLE001 - unknown is unreadable
+        return False
 #: the keys a connector's account list carries an address under
 _ACCOUNT_ADDRESS_KEYS = ("email", "address", "email_address", "emailAddress")
 
@@ -1553,9 +1576,15 @@ def fetch_plan_and_line(workspace_root: str,
 
     cr1#1831 review: an off-limits list that is there but cannot be read is
     `[]` too, before anything is fetched: who may be read is unknown, so no
-    mailbox is read and nothing from it is drafted in the run itself."""
+    mailbox is read and nothing from it is drafted in the run itself.
+
+    cr1#1939 (158dt R1): a people record that cannot be read is `[]` with
+    the account-settings line, before anything is fetched: the account
+    settings and who is off limits live in it."""
     if not _off_limits_readable(workspace_root):
         return [], OFF_LIMITS_UNREADABLE_LINE
+    if not _people_record_readable(workspace_root):
+        return [], ACCOUNTS_UNREADABLE_LINE
     addresses = []
     for a in accounts or []:
         if isinstance(a, dict):
@@ -1672,9 +1701,12 @@ def fetch_wall(workspace_root: str, *, seams: Optional[Dict[str, Any]] = None,
     empty, or the workspace's own plan reads nothing (a personal mail
     connector, every classified mailbox personal, unreadable settings), no
     fetched item is processed. cr1#1831: nor when the off-limits list is
-    there but cannot be read: who may be listed is then unknown."""
+    there but cannot be read: who may be listed is then unknown. cr1#1939:
+    nor when the people record cannot be read (the account-settings line)."""
     if not _off_limits_readable(workspace_root):
         return OFF_LIMITS_UNREADABLE_LINE
+    if not _people_record_readable(workspace_root):
+        return ACCOUNTS_UNREADABLE_LINE
     if isinstance(seams, dict) and seams.get("fetch_plan") == []:
         return seams.get("fetch_blocked") or PERSONAL_ONLY_LINE
     plan, line = fetch_plan_and_line(
@@ -2559,17 +2591,25 @@ def _without_off_limits(workspace_root, items) -> List[Dict[str, Any]]:
     # cr1#1831: who is off limits is unknown, so no reply may close anything
     if not _off_limits_readable(workspace_root):
         return []
+    # cr1#1939: likewise while the people record cannot be read, asked before
+    # the "nobody is off limits" short-circuit below
+    if not _people_record_readable(workspace_root):
+        return []
     try:
         import account_scope_gate as _asg
         off = _asg.off_limits_senders(workspace_root)
+        if off is _asg.UNREADABLE:
+            return []
         if not off:
             return rows
         pids = _asg.off_limits_person_ids(workspace_root, off)
+        if pids is _asg.UNREADABLE:
+            return []
         return [i for i in rows if not _asg.sender_off_limits(
             workspace_root, sender_email=i.get("sender_email"),
             sender_person_id=i.get("sender_person_id"), off_limits=off, person_ids=pids)]
-    except Exception:  # noqa: BLE001
-        return rows
+    except Exception:  # noqa: BLE001 - cr1#1939: a doubt closes nothing
+        return []
 
 
 def _inbound_messages(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

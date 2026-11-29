@@ -3307,12 +3307,36 @@ INVITE_TEXT_CAP = 2000
 #: each, on `feed/today`'s `meetings` rows (never the Week's or the past's).
 INVITE_ROWS_CAP = 6
 #: cr1#1788 review: feed/today's own size budget, in characters of its JSON,
-#: 85% of `REFRESH_DOC_LIMIT`. Past it the invite texts go first, from the
-#: latest meeting back, counted in `invite_cut`.
+#: about 84.9% of `REFRESH_DOC_LIMIT` (215,000; 85% would be 182,750, so it is
+#: inside S7 5.2's 85% guard). Past it next week's days go first, then this
+#: week's earlier ones (S7 5.11), then the invite texts, from the latest
+#: meeting back, counted in `invite_cut`.
 TODAY_DOC_BUDGET = 182_500
 #: fix check, required item a: what feed/today says when it shows less.
 TODAY_INVITE_CUT_LINE = "Today is long, so the invite's own text is left off {n} of your meetings."
 TODAY_OVER_BUDGET_LINE = "Today is too long to show in full; ask in a chat for the rest."
+#: S7 5.11 (R7a W1a-1): what feed/today says when the Week's own days are cut. They
+#: go in `week_lines`, never `size_lines`: a released Prep page shows `size_lines`
+#: (decision 158ke, ruling f).
+TODAY_AFTER_CUT_LINE = ("Next week is long, so {n} of its days are not in the built feed; they show when the page "
+                        "reads your calendar.")
+TODAY_BEFORE_CUT_LINE = ("This week is long, so {n} of its earlier days are not in the built feed; they show when the "
+                         "page reads your calendar.")
+#: cr1#2032 (decision 158lk, fix B; ruling D-T2B-7's by-path shape): the call carries main's
+#: read inline (seven days back to seven ahead), so its walk at the door is never past main's.
+#: The days past it (`after`, day eight to next Friday) travel as ONE file the run stages
+#: through the house's staging writer (`eod_helpers:stage_fire_input`, this fire and kind),
+#: named by `week_ahead_rel`: the door walks one string.
+WEEK_AHEAD_FIRE = "hub-prep"
+WEEK_AHEAD_KIND = "week_ahead"
+#: the one file `week_ahead_rel` may name (the stage's own `rel`)
+WEEK_AHEAD_REL = "_hq/.system/hub-prep-fire/week_ahead.json"
+#: the most that file may hold, in bytes on disk: the staging writer's own ceiling
+#: (`eod_helpers.STAGE_MAX_BYTES`, pinned equal), so a file it could not land is never read
+WEEK_AHEAD_MAX_BYTES = 32 * 1024 * 1024
+#: what feed/today says, in `week_lines`, when the staged days were named and could not be read:
+#: no `after` day is built then, so none reads as a real empty day
+WEEK_AHEAD_UNREAD_LINE = "Next week's calendar was not read this time, so its days show as not read yet."
 #: fix check, MUST 2: a meeting that moved and whose prep edits could not be matched to it.
 PREPX_UNPLACED_LINE = ("Some of your prep edits were made for another time of their meeting and could not be "
                        "matched to it after a move; they are kept at that time, until two weeks after it.")
@@ -3399,7 +3423,9 @@ def _today_prepx(workspace_root, rows: List[Dict[str, Any]], past: List[Dict[str
         import hub_prep_edit
 
         read: Dict[str, List[str]] = {}
-        every = list(rows) + list(past) + [x for d in (week or {}).get("days") or [] for x in d.get("meetings") or []]
+        # S7 5.11: this week's earlier days and next week's are rows of the read too
+        every = list(rows) + list(past) + [x for k in ("days", "before", "after")
+                                           for d in (week or {}).get(k) or [] for x in d.get("meetings") or []]
         for r in every:
             if isinstance(r, dict) and r.get("jk") and r.get("start"):
                 starts = read.setdefault(str(r["jk"]), [])
@@ -3412,6 +3438,11 @@ def _today_prepx(workspace_root, rows: List[Dict[str, Any]], past: List[Dict[str
         today = lo.astimezone(tzinfo).date()
         midnight = lambda d: _dt.datetime(d.year, d.month, d.day, tzinfo=tzinfo)
         hi = midnight(_week_dates(today)[-1] + _dt.timedelta(days=1))
+        # S7 5.11: a read that covered next week (`week_until`, so `after`) ends at
+        # the midnight after its last day, whatever the cut later keeps
+        after = (week or {}).get("after") or []
+        if after:
+            hi = max(hi, midnight(_dt.date.fromisoformat(str(after[-1]["date"])) + _dt.timedelta(days=1)))
         got_all = hub_prep_edit.today_places(workspace_root, rows, read, (lo, hi), say_from=midnight(today))
         placed = got_all.get("rows") or {}
     except Exception:  # noqa: BLE001 - feed/prepx still carries every edit by its own time
@@ -3436,15 +3467,75 @@ def _today_prepx(workspace_root, rows: List[Dict[str, Any]], past: List[Dict[str
     return lines
 
 
+def _week_ahead_events(workspace_root, rel: Any) -> Optional[List[Dict[str, Any]]]:
+    """cr1#2032: the events the run staged for the days past its inline read,
+    or None when they cannot be read as this run's. Only `WEEK_AHEAD_REL` is
+    read: an absolute `rel` or one with a `..` step is refused before anything
+    is opened, and any other spelling must resolve to exactly that file in the
+    fire's own folder inside the workspace (`eod_helpers._read_staged`'s
+    check). None too for a stage this run refused (its marker), a missing
+    file, one over `WEEK_AHEAD_MAX_BYTES`, one that will not parse, and
+    anything but a list of event objects. Never raises."""
+    try:
+        import eod_helpers
+
+        s = str(rel or "")
+        if (not s or os.path.isabs(s) or s.startswith(("/", "\\"))
+                or ".." in re.split(r"[\\/]", s)):
+            return None
+        root = Path(os.path.abspath(str(workspace_root))).resolve()
+        target = (root / s).resolve()
+        if (target != (root / WEEK_AHEAD_REL).resolve()
+                or not eod_helpers._own_folder(str(workspace_root), WEEK_AHEAD_FIRE)):
+            return None
+        if eod_helpers.stage_refusal(str(workspace_root), WEEK_AHEAD_FIRE, WEEK_AHEAD_KIND) is not None:
+            return None
+        if not target.is_file() or target.stat().st_size > WEEK_AHEAD_MAX_BYTES:
+            return None
+        with open(target, "rb") as fh:
+            raw = fh.read(WEEK_AHEAD_MAX_BYTES + 1)
+        if len(raw) > WEEK_AHEAD_MAX_BYTES:
+            return None
+        loaded = json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001 - an unread file is days not read, never an error
+        return None
+    if not isinstance(loaded, list) or not all(isinstance(e, dict) for e in loaded):
+        return None
+    return loaded
+
+
 def _fit_today(doc: Dict[str, Any]) -> Dict[str, Any]:
-    """cr1#1788 review: keep feed/today under `TODAY_DOC_BUDGET`, the invite
-    texts going first from the latest meeting back (`invite_cut` says how
-    many); `over_budget` when it is over all the same."""
+    """cr1#1788 review: keep feed/today under `TODAY_DOC_BUDGET`. S7 5.11:
+    next week's days go first, from the last back (`week.after_cut`), then
+    this week's earlier days, from the earliest on (`week.before_cut`), each
+    said in `week_lines`; then the invite texts, from the latest meeting back
+    (`invite_cut`, said in `size_lines`); `over_budget` when it is over all
+    the same. A document with no `before` or `after` is cut as it always was."""
     size = lambda: len(json.dumps(doc, separators=(",", ":"), default=str))
     if size() <= TODAY_DOC_BUDGET:
         return doc
+    # S7 5.11 steps 1 and 2: each count and its line are in the document while
+    # it is measured, so the cut stops where the document, lines and all, fits
+    week = doc.get("week") if isinstance(doc.get("week"), dict) else {}
+    wlines = list(doc.get("week_lines") or [])
+    after, n = week.get("after"), 0
+    while isinstance(after, list) and after and size() > TODAY_DOC_BUDGET:
+        after.pop()
+        n += 1
+        week["after_cut"] = n
+        doc["week_lines"] = wlines + [TODAY_AFTER_CUT_LINE.format(n=n)]
+    wlines = list(doc.get("week_lines") or [])
+    before, n = week.get("before"), 0
+    while isinstance(before, list) and before and size() > TODAY_DOC_BUDGET:
+        before.pop(0)
+        n += 1
+        week["before_cut"] = n
+        doc["week_lines"] = wlines + [TODAY_BEFORE_CUT_LINE.format(n=n)]
+    # step 3: the invite texts, as before, only while it is still over
     cut = 0
     for r in reversed(doc.get("meetings") or []):
+        if size() <= TODAY_DOC_BUDGET:
+            break
         if isinstance(r, dict) and r.pop("invite_text", None) is not None:
             cut += 1
             if size() <= TODAY_DOC_BUDGET:
@@ -3518,6 +3609,25 @@ def _free_slots(busy: List[tuple], lo: _dt.datetime, hi: _dt.datetime) -> List[D
 
 def _week_dates(today: _dt.date) -> List[_dt.date]:
     return [today + _dt.timedelta(days=i) for i in range(WEEK_DAYS)]
+
+
+def _week_spans(today: _dt.date) -> tuple:
+    """S7 5.11 (R7a W1a-1): `(before, after)`, the dates the Week carries
+    beside its seven (`_week_dates`) so it can show Monday to Friday of this
+    week and of next. `before` is this week's days before today (none on a
+    Monday or a weekend); `after` is day eight to next Friday, one unbroken run
+    (on a weekend it starts with its weekend dates). This week runs from
+    Monday; on a Saturday or a Sunday it is the week ahead, as `week_end`
+    reads it, so next Friday is the Friday of the week after. The read ends
+    at the midnight after the last `after` date: 8 to 12 days ahead on a
+    weekday, 13 on a Sunday and 14 on a Saturday, never more. Pure."""
+    monday = today - _dt.timedelta(days=today.weekday())
+    if today.weekday() >= 5:
+        monday += _dt.timedelta(days=7)
+    next_friday = monday + _dt.timedelta(days=11)
+    before = [monday + _dt.timedelta(days=i) for i in range(max(0, (today - monday).days))]
+    after = [today + _dt.timedelta(days=i) for i in range(WEEK_DAYS, (next_friday - today).days + 1)]
+    return before, after
 
 
 def week_end(today: _dt.date) -> _dt.date:
@@ -3765,7 +3875,8 @@ def _away_name_before(title: str, m: Dict[str, Any], names: Dict[str, List[str]]
     return False
 
 
-def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False) -> Dict[str, Any]:
+def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False, *,
+               dates: Optional[List[_dt.date]] = None, personal_place: bool = True) -> Dict[str, Any]:
     """The seven days' meetings for the Week view, from the same calendar
     read as the Today list (the run reads seven days for it). Each day: its
     date, its name ("Today" for the first), `away` (the title of an all-day
@@ -3780,11 +3891,15 @@ def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False) -
     (`_meeting_extras`), and each day its `free` time: the gaps inside the
     working hours around every timed event read for it, a personal one
     included (it is time taken, and the gap says nothing of what took it).
-    A day marked away has none; today's start at the next quarter hour."""
+    A day marked away has none; today's start at the next quarter hour.
+    S7 5.11 (R7a W1a-1): `dates`, when given, are the days built in place of
+    the seven (`_week_spans`: this week's earlier days, next week's); a day
+    before today has no free time. `personal_place=False` keeps a personal
+    event's place off every row. The defaults build the seven as always."""
     ckind = calendar_stamp(workspace_root)   # cr1#1815
     tzinfo = _workspace_tz(workspace_root)
     today = now.astimezone(tzinfo).date()
-    dates = _week_dates(today)
+    dates = _week_dates(today) if dates is None else list(dates)
     first, last = dates[0], dates[-1]
     by_day: Dict[_dt.date, List[Dict[str, Any]]] = {d: [] for d in dates}
     away: Dict[_dt.date, str] = {}
@@ -3881,7 +3996,7 @@ def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False) -
         # (the next UPCOMING_HOURS), so the Week shows no more of the personal
         # calendar than Today already does.
         place = str(m.get("place") or m.get("location") or "").strip()[:200]
-        if personal and start > now + _dt.timedelta(hours=UPCOMING_HOURS):
+        if personal and (not personal_place or start > now + _dt.timedelta(hours=UPCOMING_HOURS)):
             place = ""
         for d in span:
             row = {"meeting_id": str(m.get("meeting_id") or "").strip(), "title": title,
@@ -3910,7 +4025,7 @@ def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False) -
                 x["clash"] = bool(not x["all_day"] and not x["personal"] and not x["solo"])
         ms.sort(key=lambda x: (not x["all_day"], x["start"] or ""))
         free: List[Dict[str, str]] = []
-        if d not in away:
+        if d not in away and d >= today:
             lo = _dt.datetime.combine(d, _dt.time(h0), tzinfo)
             hi = (_dt.datetime.combine(d, _dt.time(0), tzinfo) + _dt.timedelta(days=1)
                   if h1 >= 24 else _dt.datetime.combine(d, _dt.time(h1), tzinfo))
@@ -4248,7 +4363,8 @@ def _brief_rel(workspace_root, art: Any) -> Optional[str]:
 
 
 def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
-               *, now_iso=None, device_workspace: Optional[str] = None) -> Dict[str, Any]:
+               *, now_iso=None, device_workspace: Optional[str] = None,
+               week_until: Optional[str] = None, week_ahead_rel: Optional[str] = None) -> Dict[str, Any]:
     """The Today feed: the next 24 hours of meetings as the run read them
     from the calendars (`{meeting_id, title, start, end, calendar, others}`
     each, `calendar` one of business or personal, `others` how many people
@@ -4264,7 +4380,23 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
     day's meetings that ended more than that hour ago are kept apart, in
     `past`, so "Past meetings" lists the whole day and `meetings` (what the
     day's sentence, its count and its clash read) is the list it always was.
-    Every new field is optional: an older page reads none of them."""
+    Every new field is optional: an older page reads none of them.
+
+    S7 5.11 (R7a W1a-1): `week_until` is where the run's calendar read ended
+    (ISO with its offset). With it, the week also carries `before` (this
+    week's days before today) and `after` (day eight to next Friday), each in
+    the shape of `days` and built by the same rules from the whole read,
+    ended meetings included; a day the read did not cover whole is never
+    built, nor one past next Friday. Without it, or unparseable, the feed is
+    exactly what it was. `days` is the same either way.
+
+    cr1#2032 (decision 158lk): `meetings` is main's read (seven days back to
+    seven ahead); the days past it come staged, named by `week_ahead_rel`
+    (`WEEK_AHEAD_REL`), and `after` is built from both. A file that cannot be
+    read (`_week_ahead_events`) builds no `after` day and says
+    `WEEK_AHEAD_UNREAD_LINE` in `week_lines`; `before` and `days` are as
+    without it. With no `week_ahead_rel`, `after` holds only what `meetings`
+    covers, clamped to `week_until` as before."""
     ckind = calendar_stamp(workspace_root)   # cr1#1815
     now = _now(now_iso)
     horizon = now + _dt.timedelta(hours=UPCOMING_HOURS)
@@ -4478,6 +4610,34 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
         week = _week_days(workspace_root, [m for m in meetings or [] if id(m) not in ended], now, wall)
     except Exception:  # noqa: BLE001 - the list never fails for the week's sake
         week = {"today": None, "days": [], "error": True}
+    # S7 5.11: this week's earlier days and next week's, only when the run says
+    # where its read ended: the feed cannot tell a day it was not given from one
+    # with no meetings
+    until = _parse(week_until)
+    ahead_unread = False
+    if until is not None and not week.get("error"):
+        try:
+            wtz = _workspace_tz(workspace_root)
+            before_d, after_d = _week_spans(now.astimezone(wtz).date())
+            midnight = lambda d: _dt.datetime(d.year, d.month, d.day, tzinfo=wtz)  # noqa: E731
+            after_d = [d for d in after_d if midnight(d + _dt.timedelta(days=1)) <= until]
+            # cr1#2032: the days past main's read, staged; unread, no `after` day is built
+            ahead: List[Dict[str, Any]] = []
+            if week_ahead_rel is not None:
+                staged = _week_ahead_events(workspace_root, week_ahead_rel)
+                if staged is None:
+                    after_d, ahead_unread = [], True
+                else:
+                    inline = {(m.get("meeting_id"), m.get("start")) for m in meetings or [] if isinstance(m, dict)}
+                    ahead = [m for m in staged if (m.get("meeting_id"), m.get("start")) not in inline]
+            # the whole read: every `before` meeting has ended, and `past` keeps them too
+            span = lambda ds, evs: _week_days(workspace_root, evs, now, wall,  # noqa: E731
+                                              dates=ds, personal_place=False)["days"] if ds else []
+            before, after = span(before_d, meetings), span(after_d, list(meetings or []) + ahead)
+            week["before"], week["after"] = before, after
+        except Exception:  # noqa: BLE001 - without them the page says the days are not read yet
+            week.pop("before", None)
+            week.pop("after", None)
     try:
         _week_prep(workspace_root, week, rows, hold)
     except Exception:  # noqa: BLE001 - a bad book leaves the week's rows without prep, as the list's
@@ -4488,6 +4648,8 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
             "week": week, "about": _today_about(workspace_root, now),
             # cr1#1788 fix check: edits a move left at another time of their meeting
             **({"prepx_line": " ".join(prepx_lines)} if prepx_lines else {}),
+            # cr1#2032: the staged days were named and could not be read
+            **({"week_lines": [WEEK_AHEAD_UNREAD_LINE]} if ahead_unread else {}),
             # cr1#1830: why the rows name nobody, only when the list cannot be read
             **({"people_line": OFF_LIMITS_UNREAD_TODAY_LINE}
                if wall is None and not _off_limits_readable(workspace_root) else {}),
@@ -19727,14 +19889,17 @@ def prep_all(workspace_root, *, meetings: Optional[List[Dict[str, Any]]] = None,
              discover_error: Optional[str] = None,
              week: Optional[List[Dict[str, Any]]] = None, now_iso=None,
              device_workspace: Optional[str] = None,
-             run_id: Optional[str] = None) -> Dict[str, Any]:
+             run_id: Optional[str] = None, week_until: Optional[str] = None,
+             week_ahead_rel: Optional[str] = None) -> Dict[str, Any]:
     """A WRITER (cr1#1603) only because it keeps its document in a scratch
     folder outside the workspace; it writes nothing to the book. The Prep
     run's work after call-prep, in one process with the event log read once:
     the leg's result (`morning_brief_helpers.prep_leg_result`, exactly as the
     step-by-step run calls it) and the Today feed (`feed_today` over the
-    seven-day read). Answers `{ok, token, task, parts, pages, failed, leg,
-    light, line, seconds}`; `refresh_part` with `task: "prep"` hands the feed
+    Week's read, `week`, with `week_until`, where that read ended, S7 5.11;
+    the days past main's read come staged, `week_ahead_rel`, cr1#2032).
+    Answers `{ok, token, task, parts, pages, failed, leg, light, line,
+    seconds}`; `refresh_part` with `task: "prep"` hands the feed
     back. The light is `done` with "Prepped N, reused M.", or `error` with
     the leg's banner when the leg itself could not run."""
     import time
@@ -19750,7 +19915,9 @@ def prep_all(workspace_root, *, meetings: Optional[List[Dict[str, Any]]] = None,
         leg = mbh.prep_leg_result(str(workspace_root), meetings, generated, started_at=started_at,
                                   discover_error=discover_error)
         _one_call_build(built, report, "feed/today",
-                        lambda: feed_today(workspace_root, week, now_iso=now_s, device_workspace=device_workspace))
+                        lambda: feed_today(workspace_root, week, now_iso=now_s,
+                                           device_workspace=device_workspace, week_until=week_until,
+                                           week_ahead_rel=week_ahead_rel))
     if not isinstance(leg, dict) or leg.get("error"):
         state, line = "error", PREP_ALL_FAILED_LINE
     elif leg.get("status") == pl.STATUS_DEGRADED and leg.get("banner"):

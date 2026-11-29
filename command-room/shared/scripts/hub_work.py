@@ -158,8 +158,14 @@ def fence(workspace_root) -> Optional[Dict[str, set]]:
         personal = _personal_ids(root)
         if personal is None:
             return None
+        # cr1#1939 (review S5): None as a whole, never `{"off": None}` or the
+        # marker inside the dict (its consumers read `fence.get("off") or set()`)
+        from account_scope_gate import UNREADABLE
+        off = off_limits_person_ids(str(root))
+        if off is UNREADABLE or off is None:
+            return None
         return {"personal": {str(i) for i in personal},
-                "off": {str(i) for i in off_limits_person_ids(str(root))}}
+                "off": {str(i) for i in off}}
     except Exception:  # noqa: BLE001 - fail closed: no pile
         return None
 

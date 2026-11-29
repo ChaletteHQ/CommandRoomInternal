@@ -140,12 +140,38 @@ HELD_LINE = ("New mail was not read this time because your off-limits list "
              "back, up to 30 days of it.")
 
 
+#: cr1#1939 (158dt R1): the people record cannot be read, so who is off limits,
+#: personal or on a walled account cannot be told. The same held receipt as
+#: cr1#1831 (status `blocked`, the window stays put), with its own reason and
+#: line: it never names the off-limits list or offers to restore it (158dk M5).
+PEOPLE_RECORD_HELD_REASON = ("your account settings could not be read, so no new "
+                             "mail was read")
+HELD_PEOPLE_RECORD = "people_record_unreadable"
+PEOPLE_RECORD_HELD_LINE = ("Your mail was not read this time, because your account "
+                           "settings could not be read, so nothing was opened or "
+                           "closed from it. Once they can be read again, the next "
+                           "pass reads the mail held back, up to 30 days of it.")
+
+
 def _off_limits_held(workspace_root) -> bool:
     """True when the off-limits list cannot be read (cr1#1830), including a
     held list Maintenance set aside (cr1#1831). Fails closed."""
     try:
         import account_scope_gate as _asg
         return not _asg.off_limits_readable(workspace_root)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _people_record_held(workspace_root) -> bool:
+    """cr1#1939: True while who is off limits cannot be told
+    (`account_scope_gate.off_limits_answer_held`): the people record cannot
+    be read, or it reads and the off-limits answer is still `UNREADABLE`
+    (158je M3), so the window is held rather than moved past rows the wall
+    refused. Fails closed."""
+    try:
+        import account_scope_gate as _asg
+        return _asg.off_limits_answer_held(workspace_root)
     except Exception:  # noqa: BLE001
         return True
 
@@ -541,6 +567,11 @@ def plan_inbound_mail(workspace_root, now=None) -> dict:
     if not skip_reason and provider and _off_limits_held(workspace_root):
         # cr1#1831: fetch nothing; WRITE lands the held receipt.
         skip_reason = OFF_LIMITS_HELD_REASON
+    if skip_reason != OFF_LIMITS_HELD_REASON and _people_record_held(workspace_root):
+        # cr1#1939: fetch nothing; WRITE lands the held receipt. Ahead of the
+        # connector and account skips, which read the same unreadable record
+        # as "none declared".
+        skip_reason = PEOPLE_RECORD_HELD_REASON
     if not skip_reason and open_skip and close_skip:
         # Both halves turned away: fetch nothing, the writer lands the skip.
         skip_reason = "; ".join(dict.fromkeys((open_skip, close_skip)))
@@ -613,14 +644,24 @@ def partition_by_account(workspace_root, items) -> tuple:
     refused = {"n": 0, REFUSED_NO_ACCOUNT: 0, REFUSED_OUT_OF_SCOPE: 0,
                REFUSED_UNREADABLE: 0, REFUSED_OFF_LIMITS: 0}
     rows = [i for i in (items or []) if isinstance(i, dict)]
+    # cr1#1939: while the people record cannot be read, no row can be shown to
+    # be in scope (who is off limits, personal or walled is unknown): every
+    # row is refused, before the loop, counted as unreadable. The writer's
+    # held receipt runs first; this is the backstop behind it.
+    if _people_record_held(workspace_root):
+        refused["n"] = refused[REFUSED_UNREADABLE] = len(rows)
+        return [], refused
     # cr1#1181: a sender the owner put off limits reaches neither half, on
     # every book: nothing of theirs is captured, closed or moved.
     try:
         import account_scope_gate as _asg
         off = _asg.off_limits_senders(workspace_root)
         pids = _asg.off_limits_person_ids(workspace_root, off) if off else set()
-    except Exception:  # noqa: BLE001
-        off, pids = set(), set()
+        if off is _asg.UNREADABLE or pids is _asg.UNREADABLE:
+            raise ValueError("off-limits people could not be read")
+    except Exception:  # noqa: BLE001 - cr1#1939: held, never "nobody"
+        refused["n"] = refused[REFUSED_UNREADABLE] = len(rows)
+        return [], refused
     if off:
         kept_rows = []
         for item in rows:
@@ -745,6 +786,8 @@ def _summary(r: dict) -> str:
         return ""
     if r.get(HELD_REASON_FIELD) == HELD_OFF_LIMITS:
         return HELD_LINE
+    if r.get(HELD_REASON_FIELD) == HELD_PEOPLE_RECORD:
+        return PEOPLE_RECORD_HELD_LINE
     if r.get("status") == "blocked":
         return ("New mail was not read this time, so nothing was opened or "
                 "closed from it; the same mail is read on the next pass.")
@@ -941,6 +984,16 @@ def run_inbound_mail(workspace_root, items, *, user_person_id=None,
         _log(workspace_root, receipt, fired_via=fired_via)
         return receipt
 
+    if _people_record_held(workspace_root):
+        # cr1#1939 (158dt R1): held the same way, with this state's reason,
+        # whatever provider was named (the record that declares it is unread).
+        receipt = dict(base, status="blocked", blocked_reason=PEOPLE_RECORD_HELD_REASON)
+        receipt[HELD_REASON_FIELD] = HELD_PEOPLE_RECORD
+        receipt[WINDOW_INCOMPLETE_FIELD] = _incomplete_marker(window)
+        receipt["summary"] = _summary(receipt)
+        _log(workspace_root, receipt, fired_via=fired_via)
+        return receipt
+
     skip = None
     if not provider:
         skip = _no_mail_reason(workspace_root)
@@ -977,6 +1030,18 @@ def run_inbound_mail(workspace_root, items, *, user_person_id=None,
     # account that does not file into the business book, reaches neither
     # half; the receipt counts it and says why.
     items, refused = partition_by_account(workspace_root, items)
+    if _people_record_held(workspace_root):
+        # cr1#1939 (158je M3): who is off limits could not be told by the time
+        # the rows were walled (the record broke after the check above, or
+        # the off-limits answer is `UNREADABLE` on a readable record): held,
+        # so the window does not move past the mail just refused.
+        receipt = dict(base, status="blocked", blocked_reason=PEOPLE_RECORD_HELD_REASON)
+        receipt[HELD_REASON_FIELD] = HELD_PEOPLE_RECORD
+        receipt["refused"] = refused
+        receipt[WINDOW_INCOMPLETE_FIELD] = _incomplete_marker(window)
+        receipt["summary"] = _summary(receipt)
+        _log(workspace_root, receipt, fired_via=fired_via)
+        return receipt
     items, n_excluded = drop_excluded(reads["close"] or reads["open"], items)
     # cr1#767: one spelling of a message's time before either half reads
     # it. A header date or an epoch number becomes the house ISO form; a

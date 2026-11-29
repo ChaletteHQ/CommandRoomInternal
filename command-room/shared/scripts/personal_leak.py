@@ -137,30 +137,65 @@ def personal_tie_ids(workspace_root) -> frozenset:
         return frozenset()
 
 
-def people_records(workspace_root) -> Optional[list]:
-    """cr1#1682: the people records of entities.json, read strictly, for a
-    privacy fence that must fail CLOSED. `[]` when there is no file or it
-    names no people; None when the file is there and cannot be read, or its
-    `people` is there and is not a list (an object, a string: a hand edit or
-    a migration's shape), which a lenient reader takes as "nobody", so
-    nobody is walled. `personal_tie_ids` keeps its lenient empty answer (the
-    join's documented posture); a fence asks this one."""
-    p = Path(str(workspace_root)) / "_hq" / "data" / "entities.json"
-    if not p.exists():
-        return []
-    try:
-        import json as _json
+def read_people_book(workspace_root) -> Optional[dict]:
+    """cr1#1939: THE strict reader of the people record, for every fence and
+    gate that must fail CLOSED. The parsed document, or None when who is on
+    file cannot be told:
 
-        data = _json.loads(p.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - unreadable is not "nobody"
+      * missing (never "a fresh seat": every onboarded seat has a record,
+        and onboarding's first write copies the seed; ruling 158ds 5.3 c);
+      * unreadable after `entities_io.read_entities_json`'s wait for a torn
+        write (bad bytes, a byte-order mark, a torn file that stays torn,
+        a folder in its place);
+      * parsed but not an object, or an empty object (as `chat_wall` and
+        `connector_config._readable_book` read it; 158dt R2);
+      * `entities` there and not an object (158dk M3), or `people` there and
+        not a list (cr1#1682).
+
+    The seed (`entities.people: []`) reads: nobody is on file. Never raises.
+    `import_wall._load_book` keeps its own "no book" answer for a missing
+    record (workspace-ingest's BOOTSTRAP screen); this reader does not move
+    it."""
+    p = Path(str(workspace_root)) / "_hq" / "data" / "entities.json"
+    try:
+        from entities_io import read_entities_json
+    except ImportError:
+        import sys as _sys
+        _sys.path.insert(0, str(Path(__file__).resolve().parent))
+        try:
+            from entities_io import read_entities_json
+        except Exception:  # noqa: BLE001 - no reader is no answer
+            return None
+    try:
+        data = read_entities_json(p)
+    except Exception:  # noqa: BLE001 - missing or unreadable is not "nobody"
         return None
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not data:
+        return None
+    if "entities" in data and not isinstance(data.get("entities"), dict):
         return None
     entities = data.get("entities") if isinstance(data.get("entities"), dict) else data
     people = entities.get("people")
-    if people is None:
-        return []
-    return list(people) if isinstance(people, list) else None
+    if people is not None and not isinstance(people, list):
+        return None
+    return data
+
+
+def people_records(workspace_root) -> Optional[list]:
+    """cr1#1682: the people records of entities.json, read strictly, for a
+    privacy fence that must fail CLOSED. `[]` when the record names no
+    people; None when who is on file cannot be told (`read_people_book`:
+    missing, unreadable, not an object, empty, `entities` not an object, or
+    `people` not a list), which a lenient reader takes as "nobody", so
+    nobody is walled. cr1#1939 (158fg): a missing record is None too, and
+    a torn write is waited out. `personal_tie_ids` keeps its lenient empty
+    answer (the join's documented posture, #1942); a fence asks this one."""
+    data = read_people_book(workspace_root)
+    if data is None:
+        return None
+    entities = data.get("entities") if isinstance(data.get("entities"), dict) else data
+    people = entities.get("people")
+    return list(people) if isinstance(people, list) else []
 
 
 # Row fields that carry person linkage — the join keys (BUG-8330 item 12).
@@ -568,5 +603,6 @@ __all__ = [
     "is_personal",
     "people_records",
     "personal_tie_ids",
+    "read_people_book",
     "scan_for_personal_leak",
 ]

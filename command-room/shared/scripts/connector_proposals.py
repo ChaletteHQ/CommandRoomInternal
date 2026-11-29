@@ -207,8 +207,18 @@ def propose_from_connectors_and_receipt(workspace_root, items, *, user_person_id
     fired_via = _effective_fired_via(fired_via)
     window = maintenance_window or _window(workspace_root, now)
     from catchup import MAINTENANCE_WINDOW_FIELD, WINDOW_INCOMPLETE_FIELD
-    from tasks_leg import hold_marker
+    from tasks_leg import hold_for_record, hold_marker, record_held
 
+    if record_held(workspace_root):
+        # cr1#1939 (158dz): the people record cannot be read: read nothing,
+        # hold the window (the declared connectors live in the record too)
+        receipt = hold_for_record({"leg": JOB_ID, MAINTENANCE_WINDOW_FIELD: window},
+                                  window, "read")
+        receipt["summary"] = ("Your documents, deals and contracts were not read: "
+                              "your account settings could not be read. The same "
+                              "window is read once they can be.")
+        _log_receipt(workspace_root, receipt, fired_via=fired_via)
+        return receipt
     close_recs = records(workspace_root, "close")
     if not close_recs:
         # cr1#740: a skip reads nothing, so its receipt carries the window
@@ -398,6 +408,13 @@ def propose_from_connectors_and_receipt(workspace_root, items, *, user_person_id
                           "your documents, deals and contracts." if proposed else "")
     note_waiting(receipt)
     note_unread(workspace_root, receipt, unread, unsure)
+    from tasks_leg import hold_for_record, record_held
+    if record_held(workspace_root):
+        # cr1#1939: the record broke mid-run, so sightings may have been refused
+        hold_for_record(receipt, window, "fully read")
+        receipt["summary"] = ("Your documents, deals and contracts were not fully "
+                              "read: your account settings could not be read. The "
+                              "same window is read once they can be.")
     _log_receipt(workspace_root, receipt, fired_via=fired_via)
     return receipt
 

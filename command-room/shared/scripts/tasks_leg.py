@@ -504,6 +504,44 @@ def _skip_receipt(workspace_root, job_id: str, reason: str, *, window, fired_via
     return receipt
 
 
+#: cr1#1939 (158dz): why a connector job read nothing while the people record
+#: cannot be read. Its own words: never the off-limits list's.
+RECORD_HELD_REASON = ("your account settings could not be read, so nothing was "
+                      "read from your connectors")
+RECORD_HELD_FIELD = "held_reason"
+RECORD_HELD = "people_record_unreadable"
+
+
+def record_held(workspace_root) -> bool:
+    """cr1#1939: True while who is off limits cannot be told
+    (`account_scope_gate.off_limits_answer_held`): the people record cannot
+    be read, or it reads and the off-limits answer is still `UNREADABLE`
+    (158je M3), so the window is held rather than moved past rows the wall
+    refused. Fails closed."""
+    try:
+        import account_scope_gate as _asg
+        return _asg.off_limits_answer_held(workspace_root)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def hold_for_record(receipt: dict, window, what: str) -> dict:
+    """cr1#1939 (158dz, the wrapper trace's `hand_off_seen` gap): turn a
+    receipt into a BLOCKED one that holds the window at its start, because
+    the people record cannot be read. Used before a run (nothing is read)
+    and after one whose record broke mid-run: the identity and lifecycle
+    hand-offs count a refused row and return, so a complete receipt would
+    move the window past sightings the book never took. In place; returned."""
+    from catchup import WINDOW_INCOMPLETE_FIELD
+    receipt.update({"ran": bool(receipt.get("ran")), "status": "blocked",
+                    "blocked_reason": RECORD_HELD_REASON,
+                    RECORD_HELD_FIELD: RECORD_HELD,
+                    WINDOW_INCOMPLETE_FIELD: hold_marker(window)})
+    receipt["summary"] = (f"Tasks were not {what}: your account settings could not "
+                          "be read. The same window is read once they can be.")
+    return receipt
+
+
 def _log_receipt(workspace_root, job_id: str, receipt: dict, *, fired_via) -> None:
     """ONE `pack_run` under the job's own id, for every terminal state. A
     receipt failure is stamped on the returned dict and never raised: no
@@ -680,6 +718,12 @@ def capture_tasks_and_receipt(workspace_root, items, *, user_person_id,
     window = maintenance_window or _window(workspace_root, JOB_CAPTURE, now)
     from catchup import MAINTENANCE_WINDOW_FIELD, WINDOW_INCOMPLETE_FIELD
 
+    if record_held(workspace_root):
+        # cr1#1939: asked first: the declared connectors live in the record too
+        receipt = hold_for_record({"leg": JOB_CAPTURE, MAINTENANCE_WINDOW_FIELD: window},
+                                  window, "read")
+        _log_receipt(workspace_root, JOB_CAPTURE, receipt, fired_via=fired_via)
+        return receipt
     records = _records(workspace_root, "open")
     if not records:
         return _skip_receipt(workspace_root, JOB_CAPTURE,
@@ -833,6 +877,9 @@ def capture_tasks_and_receipt(workspace_root, items, *, user_person_id,
     receipt["summary"] = _capture_summary(receipt)
     note_waiting(receipt)
     note_unread(workspace_root, receipt, unread, unsure)
+    if record_held(workspace_root):
+        # cr1#1939: the record broke mid-run, so rows may have been refused
+        hold_for_record(receipt, window, "fully read")
     _log_receipt(workspace_root, JOB_CAPTURE, receipt, fired_via=fired_via)
     return receipt
 
@@ -1096,6 +1143,12 @@ def close_tasks_and_receipt(workspace_root, items, *, user_person_id,
     window = maintenance_window or _window(workspace_root, JOB_CLOSE, now)
     from catchup import MAINTENANCE_WINDOW_FIELD, WINDOW_INCOMPLETE_FIELD
 
+    if record_held(workspace_root):
+        # cr1#1939: asked first: the declared connectors live in the record too
+        receipt = hold_for_record({"leg": JOB_CLOSE, MAINTENANCE_WINDOW_FIELD: window},
+                                  window, "read")
+        _log_receipt(workspace_root, JOB_CLOSE, receipt, fired_via=fired_via)
+        return receipt
     records = _records(workspace_root, "close")
     if not records:
         return _skip_receipt(workspace_root, JOB_CLOSE,
@@ -1312,6 +1365,9 @@ def close_tasks_and_receipt(workspace_root, items, *, user_person_id,
     receipt["summary"] = _close_summary(receipt)
     note_waiting(receipt)
     note_unread(workspace_root, receipt, unread, unsure)
+    if record_held(workspace_root):
+        # cr1#1939: the record broke mid-run, so rows may have been refused
+        hold_for_record(receipt, window, "fully read")
     _log_receipt(workspace_root, JOB_CLOSE, receipt, fired_via=fired_via)
     return receipt
 

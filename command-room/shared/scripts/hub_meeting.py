@@ -187,7 +187,13 @@ def _off_limits(root: Path) -> Optional[set]:
         # cr1#1830: an unreadable off-limits list is unknown, never "nobody"
         if not off_limits_readable(str(root)):
             return None
-        return {str(i) for i in off_limits_person_ids(str(root))}
+        # cr1#1939: `UNREADABLE` (the people record cannot be read) also
+        # raises in the comprehension below; said here, not relied on
+        from account_scope_gate import UNREADABLE
+        got = off_limits_person_ids(str(root))
+        if got is UNREADABLE:
+            return None
+        return {str(i) for i in got}
     except Exception:  # noqa: BLE001 - unknown: fail closed
         return None
 
@@ -935,7 +941,8 @@ def _tie_ids(root: Path) -> Optional[frozenset]:
     """The people with a personal tie (entities.json `tie: "personal"`).
     None when the file is there and cannot be read (review of #1669 round 3,
     item 4: `personal_tie_ids` answers an empty set then, which fails open);
-    an empty set when there is no file. None too when the file parses but its
+    None too when there is no file (cr1#1939, ruling 158ds 5.3 c: a missing
+    record is "could not be read"). None too when the file parses but its
     `people` is there and not a list (cr1#1682): read as "nobody" that would
     fail open."""
     try:

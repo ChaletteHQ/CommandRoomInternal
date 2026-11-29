@@ -153,6 +153,10 @@
   .light.error .dot, .light.no_answer .dot { background: transparent; border: 2px solid var(--band-ink); }
   .light .line { color: var(--band-ink); font-size: 14px; font-weight: 600; }
   .quiet { color: var(--ink-soft); font-size: 13px; padding: 10px 0; }
+  /* R3c-4 (S3c 5.8): the notice slot and the Clean up slot each hold one line; a banner overlays under the sticky bar and never pushes Today down */
+  .noticeslot, .cleanupslot { min-height: 24px; }
+  #banners { position: absolute; left: 0; right: 0; top: 100%; z-index: 16; pointer-events: none; }
+  #banners .banner { pointer-events: auto; }
   .banner { background: var(--sheet); border-left: 3px solid var(--line); padding: 8px 12px; margin: 0 0 12px; font-size: 13px; }
   .banner.err { border-left-color: var(--red); }
 
@@ -973,9 +977,9 @@
   .pmrow .pwho { display: block; font-weight: 400; color: var(--ink-soft); font-size: 12.5px; }
   .pmrow .tag.pst { margin: 3px 0 0; }
   .wkwrap { overflow-x: auto; overflow-y: hidden; margin: 0 0 18px; padding-bottom: 10px; }
-  .wk { position: relative; display: grid; grid-template-columns: 28px repeat(7, minmax(96px, 1fr)); }
+  .wk { position: relative; display: grid; grid-template-columns: 28px repeat(5, minmax(96px, 1fr)); }
   .wkh { position: relative; }
-  .wkall { display: grid; grid-template-columns: 28px repeat(7, minmax(96px, 1fr)); border-bottom: 1px solid var(--line); }
+  .wkall { display: grid; grid-template-columns: 28px repeat(5, minmax(96px, 1fr)); border-bottom: 1px solid var(--line); }
   .wkalh { font-size: 10.5px; color: var(--ink-soft); padding: 4px 2px 0 0; text-align: right; line-height: 1.1; }
   .wkac { border-left: 1px solid var(--line); padding: 3px 3px 4px; min-width: 0; }
   .wkad { font-size: 11.5px; line-height: 1.3; padding: 1px 5px; margin-bottom: 2px; border-radius: var(--radius); background: color-mix(in srgb, var(--line) 60%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -987,6 +991,12 @@
   .wkc.today { background-color: color-mix(in srgb, var(--go) 5%, transparent); }
   .wkd { height: 34px; font-size: 12.5px; font-weight: 600; padding: 6px 6px 0; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--bg); }
   .wkc.today .wkd { color: var(--go-text); }
+  /* R7a W2 (S7 5.3): a day already past is shaded; a day the feed does not hold says so; today's now line; the week switch */
+  .wkc.pastday { background-color: color-mix(in srgb, var(--line) 28%, transparent); }
+  .wkunread { padding: 8px 6px; font-size: 12.5px; }
+  .wknow { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--go); pointer-events: none; }
+  .wkviews { display: flex; gap: 6px; margin: 0 0 8px; }
+  .wkwkend { margin-top: 6px; }
   button.wev { position: absolute; left: 3px; right: 3px; border: 0; border-radius: var(--radius); background: var(--raise); box-shadow: 0 0 0 1px var(--line); padding: 1px 6px; text-align: left; overflow: hidden; font: inherit; color: var(--ink); }
   button.wev .tt { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
   button.wev.past { background: var(--surface); color: var(--ink-soft); }
@@ -1255,6 +1265,9 @@
   </aside>
   <!-- the middle: the day's headline, then Focus (the default) or Everything; a pressed meeting opens here in their place -->
   <div class="tmid">
+    <!-- R3c-4 (S3c 5.8): the notice slot, top of the middle column: the live sources panel, the Changes block,
+         the live calendar line and R4's resting intro line (S4 5.2a), one line held, or the panel's last height while it asks -->
+    <div class="noticeslot" id="noticeslot">
     <!-- cr1#1765: the live sources set-up asks for, until each works or is skipped -->
     <div class="livesetup" id="livesetup" hidden></div>
     <!-- cr1#1561: what was changed from here, with its Put it back and its note, sits where the owner is: here on Today, under the panel on Week -->
@@ -1263,6 +1276,8 @@
     <div class="daysub" id="daysub" hidden></div>
     <!-- cr1#1771: what the live calendar layer is, in one quiet line -->
     <div class="daylive" id="daylive" hidden></div>
+    <div class="restintro" id="restintro"></div>
+    </div>
     <div id="meetview" hidden>
       <button class="backlink" id="meetBack" type="button">&larr; Back to Today</button>
       <div class="meethead" id="meethead"></div>
@@ -1286,6 +1301,8 @@
     <section class="tcard" id="todoCard" data-card="todo" aria-label="To do">
     <div class="cbar" id="todoBar" data-hh-bar="todo"></div>
     <div id="todoBody" data-hh-body="todo">
+    <!-- R3c-4 (S3c 5.8; S4 5.16): the Clean up line's own slot at To do's head, one line held, empty until S4-8 fills it -->
+    <div class="cleanupslot" id="cleanupslot"></div>
     <div id="todaymid">
     <div id="nextmeeting"></div>
     <!-- cr1#1591 B4: one heading, one count (the day's needs-you number), one quiet switch to Everything and back -->
@@ -2888,7 +2905,7 @@
     // PB12 (158fd M2): the frame runs again, so a block that hid while its draw waited is in view with what landed
     if (done && typeof hhFrame === "function") hhFrame();
   }
-  function hhLater() { if (hhKeep.length) setTimeout(hhFlush, 0); }
+  function hhLater() { if (hhKeep.length) setTimeout(hhFlush, 0); if (typeof hhBarWait !== "undefined" && Object.keys(hhBarWait).length) setTimeout(hhBarRun, 0); }
   document.addEventListener("dragstart", function () { hhDragOn = true; }, true);
   ["dragend", "drop"].forEach(function (k) { document.addEventListener(k, function () { hhDragOn = false; hhLater(); }, true); });
   ["focusout", "toggle", "click", "keyup", "input", "change", "pointerup"].forEach(function (k) { document.addEventListener(k, hhLater, true); });
@@ -2954,7 +2971,7 @@
       if (el.hidden) el.hidden = false;
     });
   }
-  function hhUnplace(el) { if (el && el.hhPh) { el.hhPh = false; el.classList.remove("hhph"); el.removeAttribute("data-hh-px"); if (el.style) el.style.minHeight = ""; } }
+  function hhUnplace(el) { if (el && el.hhPh) { var h0 = typeof tdBefore === "function" ? tdBefore(el) : null; el.hhPh = false; el.classList.remove("hhph"); el.removeAttribute("data-hh-px"); if (el.style) el.style.minHeight = ""; if (h0 != null) tdAfter(el, h0); } }   // R3c-4: a placeholder letting go is a shift too
   // in the frame: a block whose feeds are all read lets its placeholder go, unless a draw for it is held; its drawn height is kept.
   // The placeholders go after the whole render pass, not in it: a slice's setBarSummary runs the frame mid-pass, before a
   // block's own draw has landed or been held (a held Urgent lost its slots that way, and To do slid out from under the pointer).
@@ -3013,6 +3030,105 @@
   }
   document.addEventListener("pointerover", function (ev) { var x = ev.target; hhPtr = x && x.closest ? x.closest(HH_CTRL) : null; }, true);
   document.addEventListener("pointerout", function (ev) { var r = ev.relatedTarget; if (hhPtr && !(r && hhInside(hhPtr, r))) { hhPtr = null; hhLater(); } }, true);
+  // ---- R3c-4: the moved-target guard and the held space (S3c 5.8, section 3; decisions 158iw, 158ji) ----
+  // A press by pointer or touch on a control in Today's middle or right column is
+  // refused when the control moved within TD_SETTLE_MS before it: a draw above it in
+  // its column changed height, or it moved between its pointer-down (or touch start)
+  // and its click. The refused press saves nothing and says TD_MOVED_LINE in the one
+  // toast (role status, aria-live polite). Keys are never blocked (a click with no
+  // pointer, `detail` 0), nor is the top bar or any other tab. His own press inside a
+  // block does not count against that block (it is no draw above the control).
+  var TD_SETTLE_MS = 600, TD_MOVED_LINE = "That moved as you pressed. Nothing was done.";
+  var tdDown = null, tdShift = null, tdMoved = null, tdPtrBox = null, tdHold = {}, tdXY = null, tdPtrKey = null;
+  // M1 of the R3c-4 review (decision 158ls): the item under the pointer is judged by its KEY, not its element.
+  // A list redrawn whole (To do's #fxview) makes new nodes, so the row now under a still pointer is a new
+  // element that never "moved". The key is the control's own data-* attributes (else its words) and its row's id.
+  var TD_ROW_SEL = "[data-fx-row],[data-row],[data-ux-wait],[data-ux-id],[data-closech],[data-rid],[data-sx-person]";
+  function tdKeyOf(c) {
+    if (!c || !c.getAttribute) return "";
+    var names = typeof c.getAttributeNames === "function" ? c.getAttributeNames() : Array.prototype.map.call(c.attributes || [], function (a) { return a.name; });
+    var own = names.filter(function (n) { return n.indexOf("data-") === 0; }).sort().map(function (n) { return n + "=" + c.getAttribute(n); }).join("&");
+    var row = c.closest ? c.closest(TD_ROW_SEL) : null, rid = "";
+    if (row && row !== c) TD_ROW_SEL.replace(/\[([a-z-]+)\]/g, function (m, n) { if (!rid && row.hasAttribute(n)) rid = n + "=" + row.getAttribute(n); return m; });
+    return String(c.tagName || "") + "|" + (own || String(c.textContent || "").trim().slice(0, 80)) + "|" + rid;
+  }
+  // after a draw in Today's columns: the control now at the pointer's place is another item
+  function tdHit() {
+    if (!tdXY || typeof document.elementFromPoint !== "function") return;
+    var el = null; try { el = document.elementFromPoint(tdXY.x, tdXY.y); } catch (e) { return; }
+    var c2 = el && el.closest ? el.closest(HH_CTRL) : null, k2 = c2 && tdScope(c2) ? tdKeyOf(c2) : "";
+    // fix check M1 (158mh): a control arriving under a pointer that rested on empty space is a move too
+    if (tdXY && k2 && k2 !== tdPtrKey) tdMoved = { el: c2, key: k2, at: Date.now() };
+    tdPtrKey = k2;
+  }
+  function tdPoint(ev) { if (ev && typeof ev.clientX === "number" && typeof ev.clientY === "number") tdXY = { x: ev.clientX, y: ev.clientY }; }
+  function tdScope(el) { return !!(el && el.closest && el.closest(".tmid, .tside")); }
+  function tdPos(el) { var b = hhBox(el); return b && (b.width || b.height) ? { top: b.top, left: b.left, height: b.height } : null; }
+  function tdHeight(el) { var b = hhBox(el); return b ? b.height : null; }
+  // putHtml's two hooks: a draw in Today's columns that changes its own height is a shift for what sits below it
+  function tdBefore(el) { return tdScope(el) ? tdHeight(el) : null; }
+  function tdAfter(el, h0) { var h1 = tdHeight(el); if (h0 != null && h1 != null && Math.abs(h1 - h0) > 1) { tdShift = { el: el, at: Date.now() }; } tdSaw(); }
+  // after a draw or a frame: the control under the pointer moved
+  function tdSaw() {
+    tdHit();
+    var c = hhPtr; if (!c || !tdScope(c)) { tdPtrBox = null; return; }
+    var b = tdPos(c); if (!b) return;
+    if (tdPtrBox && tdPtrBox.el === c && (Math.abs(b.top - tdPtrBox.top) > 1 || Math.abs(b.left - tdPtrBox.left) > 1)) tdMoved = { el: c, key: tdKeyOf(c), at: Date.now() };
+    tdPtrBox = { el: c, top: b.top, left: b.left };
+  }
+  function tdRecent(x) { return !!(x && Date.now() - x.at < TD_SETTLE_MS); }
+  function tdMovedUnder(c, d) {
+    var k = tdKeyOf(c);
+    // the same control moved, or (M1) another item came to the pointer's place since a draw
+    if (tdRecent(tdMoved) && (tdMoved.el === c || tdMoved.key === k)) return true;
+    if (tdRecent(tdShift) && tdShift.el !== c && !hhInside(tdShift.el, c) && hhAbove(tdShift.el, c)) return true;
+    // its pointer-down was on another item (by key: a redraw between them makes a new element of the same item)
+    if (d && d.key !== k) return true;
+    var b = d ? tdPos(c) : null;
+    return !!(b && d.pos && (Math.abs(b.top - d.pos.top) > 1 || Math.abs(b.left - d.pos.left) > 1));
+  }
+  document.addEventListener("pointerover", function (ev) { tdPoint(ev); var c = hhPtr, b = c && tdScope(c) ? tdPos(c) : null; tdPtrBox = b ? { el: c, top: b.top, left: b.left } : null; tdPtrKey = c && tdScope(c) ? tdKeyOf(c) : ""; }, true);
+  document.addEventListener("pointermove", tdPoint, true);
+  function tdOnDown(ev) {
+    tdPoint(ev);
+    var x = ev.target, c = x && x.closest ? x.closest(HH_CTRL) : null;
+    tdDown = c && tdScope(c) ? { el: c, key: tdKeyOf(c), pos: tdPos(c), at: Date.now() } : null;
+  }
+  document.addEventListener("pointerdown", tdOnDown, true);
+  document.addEventListener("touchstart", tdOnDown, true);
+  document.addEventListener("click", function (ev) {
+    var d = tdDown && Date.now() - tdDown.at < 10000 ? tdDown : null; tdDown = null;
+    var x = ev.target, c = x && x.closest ? x.closest(HH_CTRL) : null;
+    if (!c || !tdScope(c)) return;
+    // keys are never blocked: a click no pointer made
+    if (!(ev.detail > 0) || !d) return tdHoldPress(c);
+    if (tdMovedUnder(c, d)) {
+      if (ev.preventDefault) ev.preventDefault();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); else if (ev.stopPropagation) ev.stopPropagation();
+      toast(TD_MOVED_LINE);
+      return;
+    }
+    tdHoldPress(c);
+  }, true);
+  // His own press on a To do row holds that row's height (5.8: a shift from his own
+  // last press is blocked too): the folded row keeps the height it had when he pressed,
+  // until the pointer or the focus leaves the To do card. Pixels only, in memory.
+  function tdHoldPress(c) {
+    var row = c && c.closest ? c.closest("[data-fx-row]") : null, card = $("todoCard");
+    if (!row || !card || !hhInside(card, row)) return;
+    var h = tdHeight(row); if (h > 0) tdHold[String(row.getAttribute("data-fx-row"))] = Math.round(h * 10) / 10;
+  }
+  function tdKeeps(id) { return tdHold[String(id)] > 0; }
+  function tdHoldOf(id) { var px = tdHold[String(id)]; return px > 0 ? ' style="min-height:' + px + 'px" data-td-px="' + px + '"' : ""; }
+  function tdLetGo() { if (!Object.keys(tdHold).length) return; tdHold = {}; if (typeof renderTodo === "function") renderTodo(true); }
+  document.addEventListener("pointerout", function (ev) { var card = $("todoCard"), r = ev.relatedTarget; if (card && ev.target && hhInside(card, ev.target) && !(r && hhInside(card, r))) tdLetGo(); }, true);
+  document.addEventListener("focusout", function (ev) { var card = $("todoCard"), r = ev.relatedTarget; if (card && ev.target && hhInside(card, ev.target) && !(r && hhInside(card, r)) && !hhPtrIn(card)) tdLetGo(); }, true);
+  function hhPtrIn(el) { return !!(hhPtr && hhInside(el, hhPtr)); }
+  // #2011: a bar the owner did not press (125m's openBar) never opens under the pointer;
+  // it waits while the pointer rests on a control in Today's columns, and opens once it leaves
+  var hhBarWait = {};
+  function hhBarWaits() { return !!(hhPtr && tdScope(hhPtr)); }
+  function hhBarRun() { if (hhBarWaits()) return; Object.keys(hhBarWait).forEach(function (k) { delete hhBarWait[k]; hhBarSet(k, true); }); }
   // toast(text, undo): the one toast (class .toast): bottom centre, about six
   // seconds, with Undo when undo is a function; a new one replaces the old.
   var HH_TOAST_MS = 6000, hhToastTimer = 0;
@@ -3089,7 +3205,7 @@
     var had = !!(document.activeElement && hhInside(bar, document.activeElement));
     putHtml(bar, '<span class="ctitle">' + esc(hhBarTitle[key] || HH_BARS[key] || key) + '</span> <span class="cbarsum" data-hh-sum="' + esc(key) + '">' + esc(sum) + "</span> "
       + '<button type="button" class="act link" data-hh-bar-press="' + esc(key) + '" aria-expanded="' + (open ? "true" : "false") + '"' + (bid ? ' aria-controls="' + esc(bid) + '"' : "") + ">" + (open ? "Hide" : "Show") + "</button>");
-    if (body && body.hidden !== !open) body.hidden = !open;
+    if (body && body.hidden !== !open) { var h0 = typeof tdBefore === "function" ? tdBefore(body) : null; body.hidden = !open; if (h0 != null) tdAfter(body, h0); }   // R3c-4: a bar opening or closing is a shift
     // review of #1816: a redraw under the keyboard puts the focus back on the bar's press
     if (had) { var nb = bar.querySelector("button[data-hh-bar-press]"); if (nb && nb.focus) { try { nb.focus({ preventScroll: true }); } catch (e) { nb.focus(); } } }
     return bar;
@@ -3100,10 +3216,10 @@
     try { localStorage.setItem("hub.bar." + key, open ? "open" : "closed"); } catch (e) {}
     closedBar(key);
   }
-  function openBar(key) { hhBarSet(key, true); }
+  function openBar(key) { if (hhBarWaits()) { hhBarWait[key] = true; return; } hhBarSet(key, true); }   // #2011
   document.addEventListener("click", function (ev) {
     var b = ev.target && ev.target.closest ? ev.target.closest("button[data-hh-bar-press]") : null; if (!b) return;
-    var key = b.getAttribute("data-hh-bar-press"); hhBarSet(key, !hhBarOpen(key));
+    var key = b.getAttribute("data-hh-bar-press"); delete hhBarWait[key]; hhBarSet(key, !hhBarOpen(key));
   });
   // Review of #1816: a slice's hook that throws is caught where it is called, so
   // the rest of Today still draws; the error is kept for the page's own log.
@@ -3128,6 +3244,18 @@
     var hd = $("hubhead"); if (hd) { var hh = !String(($("hubgreet") || {}).textContent || "").trim() && !String(($("hubclock") || {}).textContent || "").trim(); if (hd.hidden !== hh) hd.hidden = hh; }
     var mv = $("meetview"), wv = $("wrapview"), mid = $("hhmid");
     if (mid) { var pg = !!((mv && !mv.hidden) || (wv && !wv.hidden)); if (mid.hidden !== pg) mid.hidden = pg; }
+    // R3c-4: the notice slot holds the live sources panel's last height while it asks Allow or Skip
+    if (typeof tdNoticeHold === "function") tdNoticeHold();
+    if (typeof tdSaw === "function") tdSaw();
+  }
+  // R3c-4 (S3c 5.8): the notice slot is one line at least (CSS); while the live sources panel
+  // asks, it keeps the panel's last drawn height (hub.h.notice, PB12's store: a number only)
+  function tdNoticeHold() {
+    var ns = $("noticeslot"), ls = $("livesetup"); if (!ns || !ls) return;
+    if (ls.hidden) { if (ns.getAttribute("data-td-px")) { ns.removeAttribute("data-td-px"); if (ns.style) ns.style.minHeight = ""; } return; }
+    var h = tdHeight(ns), k = hhKeptPx("notice");
+    if (h > 0 && h > k) { hhKeepPx("notice", h); k = hhKeptPx("notice"); }
+    if (k > 0) { ns.setAttribute("data-td-px", String(k)); if (ns.style) ns.style.minHeight = k + "px"; }
   }
   // What survives a restart (2026-11-25): the page's frame can restart itself,
   // and a restart drops what the owner was typing. heldPut keeps a small plain
@@ -4768,7 +4896,7 @@
   function fxFocusRows() {
     var f = S.focus, rows = f && f.ok !== false && Array.isArray(f.rows) ? f.rows.slice() : [], ov = fxOverlay(), seen = {};
     if (fxOldDay(f)) rows = rows.map(fxDated);
-    rows = rows.filter(function (r) { seen[String(r.id)] = true; return ov[String(r.id)] !== false && !fxClosing(r.id); });
+    rows = rows.filter(function (r) { seen[String(r.id)] = true; return ov[String(r.id)] !== false && (!fxClosing(r.id) || tdKeeps(r.id)); });
     Object.keys(ov).forEach(function (id) {
       if (ov[id] !== true || seen[id] || fxClosing(id)) return;
       var r = fxFind(id); rows.push({ id: id, title: r ? r.title : (titleOf(id) || ""), due: r ? r.due || "" : "", late: !!(r && r.late), due_today: fxDueToday(r), picked: true, who: r ? r.who || "" : "", origin: r && r.origin, waiting: true });
@@ -4788,7 +4916,7 @@
   function fxAllRows() {
     var a = S.allopen, rows = a && a.ok !== false && Array.isArray(a.rows) ? a.rows : [], q = String(fxState().q || "").trim().toLowerCase();
     if (fxOldDay(a)) rows = rows.map(fxDated);
-    rows = rows.filter(function (r) { return !fxClosing(r.id); });
+    rows = rows.filter(function (r) { return !fxClosing(r.id) || tdKeeps(r.id); });
     if (q) rows = rows.filter(function (r) { return [r.title, r.who, r.where].join(" ").toLowerCase().indexOf(q) >= 0; });
     return rows;
   }
@@ -4842,6 +4970,8 @@
   }
   function fxRow(r, where, i) {
     var st = fxState(), id = String(r.id || "");
+    // R3c-4: a row his own Done took away keeps its place, blank, at the height it had, until the pointer or focus leaves To do
+    if (fxClosing(id) && tdKeeps(id)) return '<div class="row one fxrow tdheld" data-fx-row="' + esc(id) + '"' + tdHoldOf(id) + ' aria-hidden="true"></div>';
     if (r.typed) {
       var c = r.typed, res = c.applied && c.result ? c.result : null;
       var bad = res && res.outcome !== "applied" && res.outcome !== "already", out = res && !bad && res.in_focus === false;
@@ -4854,7 +4984,7 @@
     // a Later, a reminder or a move waiting to be saved folds the row to one
     // line with its Undo, as a to-do row did (the to-dos live here now)
     var w = choiceFor("commitment", id), verb = w && typeof pressVerb === "function" && typeof chosenLine === "function" ? pressVerb(w) : "";
-    if (verb) return '<div class="row one chosenrow fxrow" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '"><div class="cfold">'
+    if (verb) return '<div class="row one chosenrow fxrow" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '"' + tdHoldOf(id) + '><div class="cfold">'
       + chosenLine(verb, showTitle(r.title), pressTail(w), undoBtn(w, "Take this back before it reaches your book"))
       + (typeof foldUnder === "function" ? foldUnder(id, r) : "") + "</div></div>";
     // should-fix 5: an All open row keeps Done and Later too (nothing v6.11's row could do is lost)
@@ -4965,7 +5095,7 @@
     var view = $("fxview");
     // .hhtodos: the one-line row's rules the to-dos had (the right column's), copied twin for twin.
     // cr1#1859: never .tside, whose 741-1259px two-column rule split All open into half-width rows.
-    if (!view) { view = document.createElement("div"); view.setAttribute("id", "fxview"); view.setAttribute("class", "hhtodos"); view.setAttribute("data-fx-drop", "todo"); body.insertBefore(view, body.firstChild); }
+    if (!view) { view = document.createElement("div"); view.setAttribute("id", "fxview"); view.setAttribute("class", "hhtodos"); view.setAttribute("data-fx-drop", "todo"); var cs = $("cleanupslot"), at = cs ? Array.prototype.indexOf.call(body.childNodes, cs) : -1; body.insertBefore(view, at >= 0 ? body.childNodes[at + 1] || null : body.firstChild); }
     var st = fxState(), frows = fxFocusRows(), arows = fxAllRows();
     if (!st.restored && typeof heldGet === "function" && !fxMissing(S.focus)) {
       // should-fix 3: a Done note being typed comes back after a restart, in its box
@@ -4976,11 +5106,12 @@
       }
     }
     var na = S.allopen && typeof S.allopen.n === "number" ? S.allopen.n : arows.length;
-    var nToday = frows.filter(function (r) { return r.due_today || r.late; }).length;
-    fxPut(view, fxTabs(frows.length, na) + (st.view === "all" ? fxAllHtml(arows) : fxFocusHtml(frows)), force === true);
+    var nToday = frows.filter(function (r) { return (r.due_today || r.late) && !(fxClosing(r.id) && tdKeeps(r.id)); }).length;
+    var nf = frows.filter(function (r) { return !(fxClosing(r.id) && tdKeeps(r.id)); }).length;   // R3c-4: a held blank row is not counted
+    fxPut(view, fxTabs(nf, na) + (st.view === "all" ? fxAllHtml(arows) : fxFocusHtml(frows)), force === true);
     if (typeof setBarSummary === "function") {
       var sum = fxMissing(S.focus) ? FX_NONE_SUM : fxUnread(S.focus) ? "Focus " + FX_UNREAD_SUM
-        : frows.length + " in Focus · " + nToday + " due today" + (fxNoCount(S.allopen) ? "" : " · " + na + " open");
+        : nf + " in Focus · " + nToday + " due today" + (fxNoCount(S.allopen) ? "" : " · " + na + " open");
       if (sum !== fxState().sum) { fxState().sum = sum; setBarSummary("todo", sum); }
     }
     if (typeof renderAsOf === "function") renderAsOf();
@@ -7429,7 +7560,9 @@
   }
   function toAnyOff(t) {
     var any = function (a) { return Array.isArray(a) && a.some(toOff); };
-    return any(t.meetings) || any(t.past) || !!(t.week && Array.isArray(t.week.days) && t.week.days.some(function (d) { return any(d && d.meetings); }));
+    // R7a W2: the week's `before` and `after` days (W1a) are scrubbed as its `days` are
+    var anyDay = function (list) { return Array.isArray(list) && list.some(function (d) { return any(d && d.meetings); }); };
+    return any(t.meetings) || any(t.past) || !!(t.week && (anyDay(t.week.days) || anyDay(t.week.before) || anyDay(t.week.after)));
   }
   function toScrub(t) {
     // nothing walled: the feed itself, untouched (the live layer and its checks compare Today with the built feed)
@@ -7437,9 +7570,11 @@
     var o = toCopy(t);
     if (Array.isArray(t.meetings)) o.meetings = t.meetings.map(toScrubRow);
     if (Array.isArray(t.past)) o.past = t.past.map(toScrubRow);
-    if (t.week && Array.isArray(t.week.days)) {
+    if (t.week && (Array.isArray(t.week.days) || Array.isArray(t.week.before) || Array.isArray(t.week.after))) {
       o.week = toCopy(t.week);
-      o.week.days = t.week.days.map(function (d) { var c = toCopy(d); if (Array.isArray(d.meetings)) c.meetings = d.meetings.map(toScrubRow); return c; });
+      ["days", "before", "after"].forEach(function (k) {
+        if (Array.isArray(t.week[k])) o.week[k] = t.week[k].map(function (d) { var c = toCopy(d); if (d && Array.isArray(d.meetings)) c.meetings = d.meetings.map(toScrubRow); return c; });
+      });
     }
     return o;
   }
@@ -10656,7 +10791,7 @@
   // The rail, its lists and the next-meeting card are also redrawn by the
   // clock. A redraw that changes nothing leaves the nodes alone, so the focus
   // stays where it was and an opened captured line stays open.
-  function putHtml(el, h) { if (el && el.hubHtml !== h) { el.innerHTML = h; el.hubHtml = h; if (typeof hhDrewIn === "function") hhDrewIn(el); } }
+  function putHtml(el, h) { if (el && el.hubHtml !== h) { var h0 = typeof tdBefore === "function" ? tdBefore(el) : null; el.innerHTML = h; el.hubHtml = h; if (h0 != null) tdAfter(el, h0); if (typeof hhDrewIn === "function") hhDrewIn(el); } }
   function meetIndex() {
     var ms = S.today && S.today.meetings ? S.today.meetings : [];
     if (S.meetOpen) for (var i = 0; i < ms.length; i++) if (meetKey(ms[i]) === S.meetOpen) return i;
@@ -14060,8 +14195,10 @@
   // the feed the page holds.
   var RAIL_LONG_MS = 20 * 60 * 60 * 1000;
   function railSpan() {
-    var t = S.today, wk = t && t.week, days = wk && Array.isArray(wk.days) ? wk.days : [], hrs = wk && wk.hours ? wk.hours : {};
-    var h0 = 7, h1 = 17, ws = Number(hrs.start), we = Number(hrs.end);
+    var t = S.today, wk = t && t.week, hrs = wk && wk.hours ? wk.hours : {};
+    // R7a W2 (S7 5.2): 8 AM to 6 PM at the least, over every day the feed holds (`days`, `before`, `after`)
+    var by = wkSourceDays(t), days = Object.keys(by).map(function (k) { return by[k]; });
+    var h0 = WK_BASE_H0, h1 = WK_BASE_H1, ws = Number(hrs.start), we = Number(hrs.end);
     if (hrs.start != null && ws >= 0 && ws < h0) h0 = Math.floor(ws);
     if (hrs.end != null && we > h1 && we <= 24) h1 = Math.ceil(we);
     days.forEach(function (d) {
@@ -14093,6 +14230,487 @@
       }).join("") + "</div>";
     }).join("") + "</div>";
   }
+  // ---- R7a W2 (S7 5.2, 5.3): the week model ----
+  // Two views, this week and next, Monday to Friday, each date labelled from
+  // the workspace's clock (wsDayNow), never from the feed's own day list or a
+  // column's position. On a Saturday or a Sunday "this week" is the week
+  // ahead (as the feed's `week_end`). A day's meetings come from the built
+  // feed's `week.days`, or its `before` and `after` days (W1a) where it carries
+  // them; a day none of them holds says "Not read yet". The live read is
+  // already joined into S.today (calRefresh). Meetings are placed on this
+  // browser's clock, as the built grid places them; the workspace's clock for
+  // placing is a later piece, since a drag's Move time depends on it.
+  var WEEK_VIEWS = ["this", "next"], WK_BASE_H0 = 8, WK_BASE_H1 = 18;
+  var WK_NOT_READ_LINE = "Not read yet";
+  S.wkv = { view: (function () { var v = null; try { v = localStorage.getItem("hub.week.view"); } catch (e) {} return v === "next" ? "next" : "this"; })() };
+  function wkIsoAdd(iso, n) {
+    var d = new Date(String(iso || "") + "T12:00:00"); if (isNaN(d)) return "";
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  }
+  function wkMonday(dayNow, view) {
+    var d = new Date(String(dayNow || "") + "T12:00:00"); if (isNaN(d)) return "";
+    var dow = d.getDay(), back = dow === 6 ? -2 : (dow === 0 ? -1 : dow - 1);
+    return wkIsoAdd(dayNow, -back + (view === "next" ? 7 : 0));
+  }
+  // every day the built feed holds, by date: `days` first, then `before` and `after`
+  function wkSourceDays(t) {
+    var wk = t && t.week ? t.week : null, by = {};
+    [wk && wk.days, wk && wk.before, wk && wk.after].forEach(function (list) {
+      (Array.isArray(list) ? list : []).forEach(function (d) { if (d && d.date && !by[d.date]) by[d.date] = d; });
+    });
+    return by;
+  }
+  function weekModel(view) {
+    var t = S.today, dayNow = (typeof wsDayNow === "function" && wsDayNow(t)) || hubDay();
+    view = WEEK_VIEWS.indexOf(view) >= 0 ? view : "this";
+    var mon = wkMonday(dayNow, view), by = wkSourceDays(t), days = [], weekend = 0;
+    // W1a-1 review S4: a day only `before` holds is read only when the run's read began before today: the feed's
+    // `past` holds a meeting that starts before today (on the workspace's clock), or `days` itself starts before
+    // today. Otherwise the read did not reach back, and the day is not read (not free).
+    var wk = t && t.week ? t.week : {}, inDays = {}, onlyBefore = {};
+    (Array.isArray(wk.days) ? wk.days : []).forEach(function (d) { if (d && d.date) inDays[d.date] = true; });
+    (Array.isArray(wk.before) ? wk.before : []).forEach(function (d) { if (d && d.date && !inDays[d.date]) onlyBefore[d.date] = true; });
+    var dayOf = function (iso) { return typeof wsDayOf === "function" ? wsDayOf(t, iso) : sentDay(iso); };
+    var readBack = (Array.isArray(t && t.past) ? t.past : []).some(function (m) { return !!(m && m.start && dayOf(m.start) < dayNow); })
+      || (Array.isArray(wk.days) && wk.days.length > 0 && !!wk.days[0] && String(wk.days[0].date || "") < dayNow);
+    for (var i = 0; i < 5 && mon; i++) {
+      var iso = wkIsoAdd(mon, i), src = by[iso] || null;
+      if (src && onlyBefore[iso] && !readBack) src = null;
+      days.push({ date: iso, name: src && src.name ? src.name : fmtDate(iso), read: !!src, away: src ? src.away || null : null,
+                  meetings: src && Array.isArray(src.meetings) ? src.meetings : [], when: iso < dayNow ? "past" : (iso === dayNow ? "today" : "ahead") });
+    }
+    // R7a W2 round 2 (S7 5.3): the weekend the grid does not draw. In "this" view on a weekday, the Saturday and
+    // Sunday after Friday; on a Saturday or a Sunday, the weekend under way (today, and on a Saturday tomorrow),
+    // since "this week" is then the week ahead; in "next" view, the weekend after that view's Friday.
+    var wkendDays = [], wkendWord = view === "next" ? "that" : "this";
+    if (view === "this" && mon && dayNow < mon) { for (var w0 = dayNow; w0 && w0 < mon; w0 = wkIsoAdd(w0, 1)) wkendDays.push(w0); }
+    else wkendDays = [wkIsoAdd(mon, 5), wkIsoAdd(mon, 6)];
+    wkendDays.forEach(function (iso) { var w = by[iso]; if (w) weekend += (w.meetings || []).filter(function (m) { return m && !isBlock(m); }).length; });
+    return { view: view, monday: mon, today: dayNow, days: days, weekend: weekend, weekendWord: wkendWord };
+  }
+  function wkViewsHtml(view) {
+    return '<div class="wkviews" role="group" aria-label="Which week">' + [["this", "This week"], ["next", "Next week"]].map(function (v) {
+      return '<button class="chip' + (v[0] === view ? " on" : "") + '" type="button" data-wkview="' + v[0] + '" aria-pressed="' + (v[0] === view ? "true" : "false") + '">' + v[1] + "</button>";
+    }).join("") + "</div>";
+  }
+  // ---- R7a W5 (S7 5.6): the Week's placing functions ----
+  // Where a work block may go on the Week grid: may it start here, how long it
+  // can be, what slides out of its way, and where Find a time, Solve and Move
+  // the blocks would put things; which blocks missed their time or sit under a
+  // calendar change. Pure: each function reads only what it is handed and
+  // writes nothing (no store, no book, no calendar, no due-day move; D26). The
+  // later pieces save what these return (S3r-1's planner store) and draw it.
+  // Times are wall minutes of a dated day. A block is {id, kind, ref, day:
+  // "YYYY-MM-DD", at: "HH:MM", mins, removed, due, before}, as the planner
+  // store keeps it (S3r 5.4); `due` and `before` come from its item. Nothing
+  // here reads a clock: "now" comes in as {date, min} and the read age as
+  // `fresh` (wpWeekInput, after this region, builds the input). Every answer
+  // is an object: a refusal is {ok: false, why, line}, never an empty answer
+  // that reads as real (158ki).
+  //
+  // The input: {view, monday, days: [{date, read, away, hard: [{s, e, kind}]}],
+  // h0, h1 (the placing hours, in minutes: the seat's working hours, 158mj a),
+  // now: {date, min}, fresh, blocks}. Hard time is every timed event that is
+  // not struck: kind "meeting" for a real meeting with others, "taken" for the
+  // rest (158mj d, h). Own blocks take time like hard time and never move.
+  // Task, mail and prep blocks are soft: they slide out of the way.
+  var WP_STEP = 15, WP_MIN = 15, WP_MAX = 180;
+  var WP_LENS = [30, 45, 60, "fill"];
+  var WP_FIND_FILL_AS = 60;
+  var WP_SOLVE_FILL = [60, 120];
+  // the block kinds the planner store keeps (158mj n; S3r-1 matches these words)
+  var WP_KIND_TASK = "task", WP_KIND_MAIL = "mail", WP_KIND_PREP = "prep", WP_KIND_OWN = "own";
+  var WP_HARD_MEETING = "meeting", WP_HARD_TAKEN = "taken";
+  // 158mj j: PL_STALE_LINE's words, declared here so the built planner can go without taking this with it
+  var WP_STALE_LINE = "Your calendar was last read more than a day ago, so nothing is placed for you until it is read again. Press Go.";
+  var WP_UNREAD_LINE = "That day is not read yet. Pick another day.";
+  var WP_AWAY_LINE = "You are away that day. Pick another day.";
+  var WP_PAST_LINE = "That time has passed. Pick a free time.";
+  var WP_HOURS_LINE = "That is outside your working hours.";
+  var WP_MEETING_LINE = "That time has a meeting. Pick a free time.";
+  var WP_TAKEN_LINE = "That time is taken.";
+  var WP_OWN_LINE = "That time has a work block. Pick a free time.";
+  var WP_NO_ROOM_LINE = "Not enough room there.";
+  var WP_NO_FILL_LINE = "No room to fill there.";
+  var WP_FULL_LINE = "No free time left this week.";
+  // 158mj e: a week with days not read is not a full one
+  var WP_UNREAD_FIND_LINE = "Some days this week are not read yet, so no time was found on them. Press Go.";
+  var WP_EMPTY_LINE = "Everything already has a time.";
+  function wpNo(why, line) { return { ok: false, why: why, line: line == null ? "" : line }; }
+  function wpMinOf(at) {
+    var m = /^(\d{2}):(\d{2})$/.exec(typeof at === "string" ? at : "");
+    if (!m) return null;
+    var h = +m[1], n = +m[2];
+    return h < 24 && n < 60 ? h * 60 + n : null;
+  }
+  function wpAtOf(min) { var h = Math.floor(min / 60), n = min % 60; return (h < 10 ? "0" : "") + h + ":" + (n < 10 ? "0" : "") + n; }
+  // two times {date, min} in order: the date first, then the minute
+  function wpCmp(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : a.min - b.min); }
+  function wpNextQuarter(min) { return Math.floor(min / WP_STEP) * WP_STEP + WP_STEP; }
+  // a start equal to now is not ahead (as the built drop refuses it)
+  function wpAhead(input, date, min) { return wpCmp({ date: date, min: min }, input.now) > 0; }
+  // the read age gate (D7): the built read-age rule, with both instants handed in
+  function wpFresh(generatedAtMs, nowMs) { return generatedAtMs != null && nowMs - generatedAtMs < CAL_FRESH_MS && generatedAtMs - nowMs < 300000; }
+  function wpStale(input) { return input && input.fresh === true ? null : wpNo("stale", WP_STALE_LINE); }
+  function wpDay(input, date) {
+    var ds = input && Array.isArray(input.days) ? input.days : [];
+    for (var i = 0; i < ds.length; i++) if (ds[i] && ds[i].date === date) return ds[i];
+    return null;
+  }
+  function wpDaysInOrder(input) {
+    return (input && Array.isArray(input.days) ? input.days : []).filter(function (d) { return !!(d && typeof d.date === "string"); })
+      .slice().sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+  }
+  // the view's Friday: its fifth day, never a later day a caller hands in
+  function wpFriday(input) { var ds = wpDaysInOrder(input); return ds.length ? ds[Math.min(4, ds.length - 1)].date : ""; }
+  function wpMonday(input) { var ds = wpDaysInOrder(input); return input && typeof input.monday === "string" && input.monday ? input.monday : (ds.length ? ds[0].date : ""); }
+  function wpLive(b) { return !!(b && b.removed !== true && typeof b.id === "string" && typeof b.day === "string" && wpMinOf(b.at) != null && typeof b.mins === "number" && b.mins > 0); }
+  function wpSpanOf(b) { var s = wpMinOf(b.at); return { s: s, e: s + b.mins }; }
+  function wpEndOf(b) { return { date: b.day, min: wpSpanOf(b).e }; }
+  // only task, mail and prep blocks slide; any other kind is held fixed, as an own block
+  function wpSoft(b) { return !!b && (b.kind === WP_KIND_TASK || b.kind === WP_KIND_MAIL || b.kind === WP_KIND_PREP); }
+  function wpByStart(a, b) { return (a.day < b.day ? -1 : (a.day > b.day ? 1 : 0)) || (wpMinOf(a.at) - wpMinOf(b.at)) || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)); }
+  function wpSkip(x) {
+    var out = {};
+    if (typeof x === "string") out[x] = true;
+    else if (x && typeof x === "object") Object.keys(x).forEach(function (k) { if (x[k]) out[k] = true; });
+    return out;
+  }
+  function wpWantOk(want) { return want === "fill" || (typeof want === "number" && want % WP_STEP === 0 && want >= WP_MIN && want <= WP_MAX); }
+  // what takes time on a day: hard events, own blocks and soft blocks (less those skipped), and proposals already made
+  function wpBusy(input, date, skip, extra) {
+    var out = [], d = wpDay(input, date), sk = wpSkip(skip);
+    ((d && Array.isArray(d.hard)) ? d.hard : []).forEach(function (h) {
+      if (h && typeof h.s === "number" && typeof h.e === "number" && h.e > h.s) out.push({ s: h.s, e: h.e, t: "hard", k: h.kind === WP_HARD_MEETING ? WP_HARD_MEETING : WP_HARD_TAKEN });
+    });
+    (input && Array.isArray(input.blocks) ? input.blocks : []).forEach(function (b) {
+      if (!wpLive(b) || b.day !== date || sk[b.id]) return;
+      var p = wpSpanOf(b);
+      out.push({ s: p.s, e: p.e, t: wpSoft(b) ? "soft" : "own", id: b.id });
+    });
+    (extra || []).forEach(function (x) { if (x && x.day === date) out.push({ s: x.s, e: x.e, t: x.t || "soft", id: x.id || "" }); });
+    return out;
+  }
+  // Start (S7 5.6): may a block start at `min` on `date`; `skipId` is the block being moved
+  function wpStartCheck(input, date, min, skipId) {
+    if (!input || !input.now || typeof date !== "string" || typeof min !== "number" || min % WP_STEP !== 0 || min < 0 || min >= 1440) return wpNo("bad_input");
+    var d = wpDay(input, date);
+    if (!d || d.read !== true || date < wpMonday(input) || date > wpFriday(input)) return wpNo("unread", WP_UNREAD_LINE);
+    if (d.away) return wpNo("away", WP_AWAY_LINE);
+    if (!wpAhead(input, date, min)) return wpNo("past", WP_PAST_LINE);
+    if (min < input.h0 || min >= input.h1) return wpNo("hours", WP_HOURS_LINE);
+    var busy = wpBusy(input, date, skipId);
+    var inside = function (t, k) { return busy.some(function (x) { return x.t === t && (!k || x.k === k) && x.s <= min && min < x.e; }); };
+    if (inside("hard", WP_HARD_MEETING)) return wpNo("hard", WP_MEETING_LINE);
+    if (inside("hard")) return wpNo("taken", WP_TAKEN_LINE);
+    if (inside("own")) return wpNo("own", WP_OWN_LINE);
+    return { ok: true };
+  }
+  // Fit and Fill (S7 5.6): how long a block starting here can be
+  function wpFit(input, date, min, want, skipId) {
+    if (!wpWantOk(want)) return wpNo("bad_input");
+    var st = wpStartCheck(input, date, min, skipId);
+    if (!st.ok) return st;
+    var busy = wpBusy(input, date, skipId), end = input.h1;
+    if (want === "fill") {
+      // the open gap around the press: after whatever ends at or before it, to whatever starts after it; never rippling
+      if (busy.some(function (x) { return x.s <= min && min < x.e; })) return wpNo("no_fill", WP_NO_FILL_LINE);
+      var a = input.h0;
+      if (date === input.now.date) a = Math.max(a, wpNextQuarter(input.now.min));
+      busy.forEach(function (x) { if (x.e <= min) a = Math.max(a, x.e); if (x.s > min) end = Math.min(end, x.s); });
+      a = Math.ceil(a / WP_STEP) * WP_STEP;
+      var n = Math.min(WP_MAX, Math.floor((end - a) / WP_STEP) * WP_STEP);
+      if (n < WP_MIN) return wpNo("no_fill", WP_NO_FILL_LINE);
+      return { ok: true, day: date, at: wpAtOf(a), mins: n, cut: false, filled: true };
+    }
+    // a length: the room ends at the next hard event or own block; soft blocks do not end it, they slide
+    busy.forEach(function (x) { if (x.t !== "soft" && x.s > min) end = Math.min(end, x.s); });
+    var m = Math.min(want, Math.floor((end - min) / WP_STEP) * WP_STEP);
+    if (m < WP_MIN) return wpNo("no_room", WP_NO_ROOM_LINE);
+    return { ok: true, day: date, at: wpAtOf(min), mins: m, cut: m < want, filled: false };
+  }
+  // the time a block or item must end by: a prep block its meeting's start (158mj b), else the end of its due day's placing hours
+  function wpBoundOf(input, x) {
+    if (!x) return null;
+    if (x.kind === WP_KIND_PREP) return x.before && typeof x.before.date === "string" && typeof x.before.min === "number" ? { date: x.before.date, min: x.before.min } : null;
+    return typeof x.due === "string" && x.due ? { date: x.due, min: input.h1 } : null;
+  }
+  // Range (S7 5.6): the view week, from the later of now's next quarter hour and Monday's first placing hour, to Friday
+  function wpRange(input) {
+    if (!input || !input.now || !wpDaysInOrder(input).length) return null;
+    var mon = { date: wpMonday(input), min: input.h0 }, nq = { date: input.now.date, min: wpNextQuarter(input.now.min) };
+    var from = wpCmp(nq, mon) > 0 ? nq : mon, to = { date: wpFriday(input), min: input.h1 };
+    return wpCmp(from, to) < 0 ? { from: from, to: to } : null;
+  }
+  // a day in the range that is not read: a search that finds nothing then says so, never "full" (158mj e)
+  function wpUnreadIn(input) {
+    var r = wpRange(input);
+    return !!r && wpDaysInOrder(input).some(function (d) { return d.read !== true && d.date >= r.from.date && d.date <= r.to.date; });
+  }
+  // The shared search: the earliest start in the range where `mins` is wholly free, ending by `bound`
+  // (else Friday), at or after `after` when given. Proposals already made (`extra`) are busy. Never ripples.
+  function wpFirstFit(input, mins, bound, skip, extra, after) {
+    var r = wpRange(input);
+    if (!r || typeof mins !== "number" || mins < WP_MIN) return null;
+    var lo = after && wpCmp(after, r.from) > 0 ? after : r.from, hi = bound && wpCmp(bound, r.to) < 0 ? bound : r.to;
+    var days = wpDaysInOrder(input);
+    for (var i = 0; i < days.length; i++) {
+      var d = days[i];
+      // never on a day not read, a day away, or a day before the range
+      if (d.read !== true) continue;
+      if (d.away || d.date < lo.date || d.date > hi.date) continue;
+      var busy = wpBusy(input, d.date, skip, extra);
+      var t = Math.ceil((d.date === lo.date ? Math.max(input.h0, lo.min) : input.h0) / WP_STEP) * WP_STEP;
+      var last = d.date === hi.date ? Math.min(input.h1, hi.min) : input.h1;
+      for (; t + mins <= last; t += WP_STEP) {
+        var s = t, e = t + mins;
+        if (!busy.some(function (x) { return x.s < e && x.e > s; })) return { day: d.date, min: t };
+      }
+    }
+    return null;
+  }
+  // Ripple (S7 5.6): place a block, new or moved, and slide the soft blocks in its way later, in order.
+  // One answer carries every shift, so it is saved as one batch with one Undo. A `to` of null takes a block off.
+  function wpPlace(input, block, date, min, want) {
+    if (!block || typeof block.id !== "string") return wpNo("bad_input");
+    var f = wpFit(input, date, min, want, block.id);
+    if (!f.ok) return f;
+    var placed = { id: block.id, day: f.day, at: f.at, mins: f.mins }, moved = [];
+    if (f.filled) return { ok: true, placed: placed, cut: f.cut, filled: true, moved: moved };
+    var s0 = wpMinOf(f.at), e0 = s0 + f.mins;
+    var hits = (input.blocks || []).filter(function (b) {
+      if (!wpLive(b) || b.id === block.id || b.day !== date || !wpSoft(b)) return false;
+      var p = wpSpanOf(b);
+      return p.s < e0 && p.e > s0;
+    });
+    hits = hits.slice().sort(wpByStart);
+    // every hit comes off the day first; the placed block holds its time as it lands
+    var skip = wpSkip(block.id);
+    hits.forEach(function (h) { skip[h.id] = true; });
+    var extra = [{ day: date, s: s0, e: e0, t: wpSoft(block) ? "soft" : "own", id: block.id }], cursor = { date: date, min: e0 };
+    hits.forEach(function (h) {
+      var bound = wpBoundOf(input, h), p = null, to = null;
+      if (bound && wpCmp(bound, cursor) > 0) p = wpFirstFit(input, h.mins, bound, skip, extra, cursor);
+      // else by Friday; a prep block has no time after its meeting (158mj b)
+      if (!p && h.kind !== WP_KIND_PREP) p = wpFirstFit(input, h.mins, null, skip, extra, cursor);
+      if (p) {
+        to = { day: p.day, at: wpAtOf(p.min), mins: h.mins };
+        extra.push({ day: p.day, s: p.min, e: p.min + h.mins, t: "soft", id: h.id });
+        cursor = { date: p.day, min: p.min + h.mins };
+      }
+      moved.push({ id: h.id, from: { day: h.day, at: h.at, mins: h.mins }, to: to });
+    });
+    return { ok: true, placed: placed, cut: f.cut, filled: false, moved: moved };
+  }
+  // an item's own block ending after now, if it has one
+  function wpAheadBlock(input, ref) {
+    var bs = (input && Array.isArray(input.blocks) ? input.blocks : []).filter(function (b) { return wpLive(b) && b.ref === ref && wpCmp(wpEndOf(b), input.now) > 0; });
+    return bs.length ? bs.slice().sort(wpByStart)[0] : null;
+  }
+  // Find a time (S7 5.6): the first fit ending by the due day when that is in the range and ahead, else the first fit
+  function wpFind(input, item) {
+    var st = wpStale(input);
+    if (st) return st;
+    if (!item || !wpWantOk(item.len) || !input.now) return wpNo("bad_input");
+    var mins = item.len === "fill" ? WP_FIND_FILL_AS : item.len, mine = wpAheadBlock(input, item.ref);
+    var skip = wpSkip(mine ? mine.id : null), r = wpRange(input), bound = wpBoundOf(input, item), p = null;
+    if (r && bound && wpCmp(bound, r.from) > 0) p = wpFirstFit(input, mins, bound, skip);
+    if (!p && item.kind !== WP_KIND_PREP) p = wpFirstFit(input, mins, null, skip);
+    if (!p) return wpUnreadIn(input) ? wpNo("unread", WP_UNREAD_FIND_LINE) : wpNo("full", WP_FULL_LINE);
+    var beforeDue = !!bound && wpCmp({ date: p.day, min: p.min + mins }, bound) <= 0;
+    return { ok: true, day: p.day, at: wpAtOf(p.min), mins: mins, beforeDue: beforeDue, blockId: mine ? mine.id : null };
+  }
+  // Solve's pool: undone, not held, Focus or This week items and prep rows, with no block ahead in either week, once each
+  function wpSolvePool(input, items) {
+    var seen = {}, out = [];
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (!it || it.ref == null || seen[it.ref]) return;
+      seen[it.ref] = true;
+      if (it.done || it.held) return;
+      if (!(it.focus || it.week || it.kind === WP_KIND_PREP)) return;
+      if (wpAheadBlock(input, it.ref)) return;
+      out.push(it);
+    });
+    return out;
+  }
+  function wpDueKey(x) {
+    if (x.kind === WP_KIND_PREP) return x.before && typeof x.before.date === "string" && typeof x.before.min === "number" ? x.before : null;
+    return typeof x.due === "string" && x.due ? { date: x.due, min: 1440 } : null;
+  }
+  function wpRank(p) { return typeof p === "number" && p >= 1 && p <= 5 ? p : 6; }
+  // Solve's order (158mj m; S7 5.6): earliest due first (a prep row by its meeting's start), undated last;
+  // then his first five priorities in rank; then Focus; then the list's own order. One function, so a later ruling replaces it.
+  function wpSolveOrder(a, b) {
+    var ka = wpDueKey(a), kb = wpDueKey(b);
+    if (ka && kb) { var c = wpCmp(ka, kb); if (c) return c; }
+    else if (ka || kb) return ka ? -1 : 1;
+    var ra = wpRank(a.prio), rb = wpRank(b.prio);
+    if (ra !== rb) return ra - rb;
+    var fa = a.focus ? 0 : 1, fb = b.focus ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    var oa = typeof a.order === "number" ? a.order : 1e9, ob = typeof b.order === "number" ? b.order : 1e9;
+    if (oa !== ob) return oa - ob;
+    var sa = String(a.ref), sb = String(b.ref);
+    return sa < sb ? -1 : (sa > sb ? 1 : 0);
+  }
+  // Solve's Fill: the first free stretch of an hour or more, grown in steps to two hours, ending by `bound`
+  function wpFirstFill(input, bound, extra) {
+    var p = wpFirstFit(input, WP_SOLVE_FILL[0], bound, null, extra), r = wpRange(input);
+    if (!p || !r) return null;
+    var hi = bound && wpCmp(bound, r.to) < 0 ? bound : r.to, last = p.day === hi.date ? Math.min(input.h1, hi.min) : input.h1;
+    var busy = wpBusy(input, p.day, null, extra), n = WP_SOLVE_FILL[0];
+    var clear = function (s, e) { return !busy.some(function (x) { return x.s < e && x.e > s; }); };
+    while (n < WP_SOLVE_FILL[1] && p.min + n + WP_STEP <= last && clear(p.min + n, p.min + n + WP_STEP)) n += WP_STEP;
+    return { day: p.day, min: p.min, mins: n };
+  }
+  function wpReason(item, bound, end) {
+    if (item.kind === WP_KIND_PREP) return "prep";
+    if (bound) return wpCmp(end, bound) <= 0 ? "before_due" : "after_due";
+    return item.focus ? "focus" : "this_week";
+  }
+  // Solve, "Plan it for me" (S7 5.6): each pooled item in order, at the first fit before its due day, else after,
+  // undated by Friday; what is already placed never moves, and each proposal is busy for the next. Nothing is saved.
+  function wpSolve(input, items) {
+    var st = wpStale(input);
+    if (st) return st;   // 158mj l: the stale refusal comes before "Everything already has a time."
+    if (!input.now) return wpNo("bad_input");
+    var pool = wpSolvePool(input, items);
+    if (!pool.length) return wpNo("empty", WP_EMPTY_LINE);
+    if (pool.some(function (it) { return !wpWantOk(it.len); })) return wpNo("bad_input");
+    pool = pool.slice().sort(wpSolveOrder);
+    var r = wpRange(input), extra = [], proposals = [], noRoom = [];
+    pool.forEach(function (it) {
+      var bound = wpBoundOf(input, it), fill = it.len === "fill", p = null;
+      var seek = function (bd) { return fill ? wpFirstFill(input, bd, extra) : wpFirstFit(input, it.len, bd, null, extra); };
+      if (r && bound && wpCmp(bound, r.from) > 0) p = seek(bound);
+      if (!p && it.kind !== WP_KIND_PREP) p = seek(null);
+      if (!p) { noRoom.push(it.ref); return; }
+      var mins = fill ? p.mins : it.len, end = { date: p.day, min: p.min + mins };
+      extra.push({ day: p.day, s: p.min, e: p.min + mins, t: "soft", id: "" });
+      proposals.push({ ref: it.ref, kind: it.kind, day: p.day, at: wpAtOf(p.min), mins: mins, reason: wpReason(it, bound, end) });
+    });
+    return { ok: true, proposals: proposals, noRoom: noRoom, line: noRoom.length ? noRoom.length + " with no open time left." : "" };
+  }
+  // Missed (S7 5.6; 158mj f): an open task or mail item whose newest block this week has ended,
+  // and that has no block in a later week. Prep blocks are never missed. Hand it the "this" view's input.
+  function wpMissed(input, items) {
+    var mon = wpMonday(input), fri = wpFriday(input), list = [], seen = {};
+    var blocks = input && Array.isArray(input.blocks) ? input.blocks : [];
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      if (!it || it.ref == null || seen[it.ref]) return;
+      seen[it.ref] = true;
+      if (it.done || it.held || (it.kind !== WP_KIND_TASK && it.kind !== WP_KIND_MAIL)) return;
+      var newest = null;
+      blocks.forEach(function (b) {
+        if (!wpLive(b) || b.ref !== it.ref || b.kind === WP_KIND_PREP || b.day < mon || b.day > fri) return;
+        if (!newest || wpByStart(b, newest) > 0) newest = b;
+      });
+      if (!newest) return;
+      if (wpCmp(wpEndOf(newest), input.now) > 0) return;   // its newest block has not ended
+      if (blocks.some(function (b) { return wpLive(b) && b.ref === it.ref && b.day > fri; })) return;   // planned again in a later week
+      list.push({ ref: it.ref, blockId: newest.id, day: newest.day, at: newest.at });
+    });
+    var n = list.length;
+    return { list: list, line: !n ? "" : (n === 1 ? "1 item missed its time and is back on the left" : n + " items missed their time and are back on the left") };
+  }
+  // Under a calendar change (S7 5.6): a soft block ending ahead that overlaps hard time on its day. Own blocks never.
+  function wpUnderChange(input) {
+    var out = [];
+    (input && Array.isArray(input.blocks) ? input.blocks : []).forEach(function (b) {
+      if (!wpLive(b)) return;
+      if (!wpSoft(b)) return;
+      var d = wpDay(input, b.day), p = wpSpanOf(b);
+      if (!d || wpCmp(wpEndOf(b), input.now) <= 0) return;
+      if ((Array.isArray(d.hard) ? d.hard : []).some(function (h) { return h && h.s < p.e && h.e > p.s; })) out.push(b);
+    });
+    var ids = out.slice().sort(wpByStart).map(function (b) { return b.id; }), n = ids.length;
+    return { ids: ids, line: !n ? "" : (n === 1 ? "1 block is under a calendar change" : n + " blocks are under a calendar change") };
+  }
+  // Move the blocks (S7 5.6): each block under a change to the next free time at or after it, in start order,
+  // to Friday (a prep block by its meeting); earlier answers are busy. No room: `to` null, and it stays (158mj g).
+  function wpMoveBlocks(input) {
+    var st = wpStale(input);
+    if (st) return st;
+    if (!input.now) return wpNo("bad_input");
+    var ids = wpUnderChange(input).ids, skip = wpSkip(null);
+    ids.forEach(function (id) { skip[id] = true; });   // lifted off the grid together
+    var list = (input.blocks || []).filter(function (b) { return wpLive(b) && skip[b.id]; }).slice().sort(wpByStart);
+    var extra = [], cursor = null, moves = [];
+    list.forEach(function (b) {
+      var start = { date: b.day, min: wpMinOf(b.at) }, after = cursor && wpCmp(cursor, start) > 0 ? cursor : start, to = null, p = null;
+      var bound = b.kind === WP_KIND_PREP ? wpBoundOf(input, b) : null;
+      if (b.kind !== WP_KIND_PREP || (bound && wpCmp(bound, after) > 0)) p = wpFirstFit(input, b.mins, bound, skip, extra, after);
+      if (p) {
+        to = { day: p.day, at: wpAtOf(p.min), mins: b.mins };
+        extra.push({ day: p.day, s: p.min, e: p.min + b.mins, t: "soft", id: b.id });
+        cursor = { date: p.day, min: p.min + b.mins };
+      }
+      moves.push({ id: b.id, from: { day: b.day, at: b.at, mins: b.mins }, to: to });
+    });
+    return { ok: true, moves: moves };
+  }
+  // ---- end of the Week's placing functions
+  // R7a W5: the adapter, outside the pure region. It builds the placing functions' input from the week
+  // model (weekModel) and the page's clock. The clock is {wallOf(ms) -> {date, min}, momentOf(date, min) -> ms}.
+  // Today the only one is this browser's, the clock W2's grid places meetings on, so a block lands exactly
+  // where the grid draws one (158mj k: the later clock piece adds the workspace's, from plWallOf and
+  // plMoment, and hands it in; blocks stay {day, at, mins} wall strings).
+  var WP_CLOCK_BROWSER = {
+    wallOf: function (ms) { var d = new Date(ms); return isNaN(d.getTime()) ? null : { date: sentDay(ms), min: d.getHours() * 60 + d.getMinutes() }; },
+    momentOf: function (date, min) { return calAt(date, min / 60); }
+  };
+  // 158mj a: the placing hours are the seat's working hours, 8 AM to 6 PM at the least, widened to the
+  // seat's own hours as the grid is (railSpan); a meeting outside them widens the grid, never the placing.
+  // 158mj (a), as ruled: the seat's own working hours exactly when the feed names them (a 9-to-5 seat places only
+  // 9 to 5); 8 AM to 6 PM only when it names none; a meeting never widens them
+  function wpPlaceHours(t) {
+    var wk = t && t.week, hrs = wk && wk.hours ? wk.hours : null, ws = hrs ? Number(hrs.start) : NaN, we = hrs ? Number(hrs.end) : NaN;
+    if (hrs && hrs.start != null && hrs.end != null && ws >= 0 && we <= 24 && we > ws) return { h0: Math.round(ws * 60), h1: Math.round(we * 60) };
+    return { h0: WK_BASE_H0 * 60, h1: WK_BASE_H1 * 60 };
+  }
+  // one timed event as hard time on a day, clipped to the day as the grid's wkCovers clips it;
+  // struck meetings and all-day events take no time (158mj h); a real meeting with others says "meeting" (158mj d)
+  function wpHardOf(m, date, clock) {
+    if (!m || m.all_day || m.live === "gone" || m.live === "cancelled" || m.live === "declined") return null;
+    var s = calMs(m.start), e = calMs(m.end);
+    if (s == null || e == null || e <= s) return null;
+    var a = clock.wallOf(s), b = clock.wallOf(e);
+    if (!a || !b || a.date > date || b.date < date) return null;
+    var sm = a.date < date ? 0 : a.min, em = b.date > date ? 1440 : b.min;
+    if (em <= sm) return null;
+    var personal = m.personal === true || m.calendar === "personal";
+    return { s: sm, e: em, kind: realMeeting(m) && !personal && !toOff(m) ? WP_HARD_MEETING : WP_HARD_TAKEN };
+  }
+  // the week input for a view, or null when the week model has no days; `fresh` reads only the built
+  // feed/today's age, never a live read: a live read adds events, not freshness (D7, 158ki)
+  function wpWeekInput(view, blocks, clock) {
+    var M = weekModel(view);
+    if (!M || !Array.isArray(M.days) || !M.days.length) return null;
+    var ck = clock || WP_CLOCK_BROWSER, nowMs = Date.now(), hrs = wpPlaceHours(S.today);
+    // 158mn: each browser day's hard time is clipped from ALL the meetings the built feed holds (its `days`,
+    // `before` and `after`, weekends included), not only the meetings its own model day lists: with the browser in
+    // another zone than the workspace, a meeting's browser day can be the next or the last workspace day (Wednesday
+    // 5 PM in Los Angeles is Thursday morning in Tokyo; Sunday 5 PM is Monday morning). A meeting listed under two
+    // days counts once, by its id and start. Only the gathering widens: an unread day still has no hard time.
+    var pool = [], seen = {}, src = wkSourceDays(S.today);
+    var held = Object.keys(src).sort().map(function (iso) { return src[iso]; });
+    held.forEach(function (d) {
+      (d && Array.isArray(d.meetings) ? d.meetings : []).forEach(function (m) {
+        if (!m) return;
+        var k = String(m.event_id || m.meeting_id || m.id || meetKey(m)) + "|" + String(m.start || "");
+        if (seen[k]) return;
+        seen[k] = true; pool.push(m);
+      });
+    });
+    var days = M.days.map(function (d) {
+      var hard = [];
+      if (d.read) pool.forEach(function (m) { var h = wpHardOf(m, d.date, ck); if (h) hard.push(h); });
+      return { date: d.date, read: d.read === true, away: !!d.away, hard: hard };
+    });
+    return { view: M.view, monday: M.monday, days: days, h0: hrs.h0, h1: hrs.h1, now: ck.wallOf(nowMs),
+             fresh: wpFresh(calMs(S.todayFeed && S.todayFeed.generated_at), nowMs), blocks: Array.isArray(blocks) ? blocks : [] };
+  }
   function renderWeekGrid() {
     var el = $("weekgrid"); if (!el) return;
     if (S.cal.drag && S.cal.drag.on) { S.cal.stale = true; return; }
@@ -14102,10 +14720,11 @@
     // "Today" was the feed's first day, frozen when the feed was built: a feed built yesterday drew "Today" on
     // yesterday beside today's dated column. Days already past are left out, and an older feed says so.
     var dayNow = (typeof wsDayNow === "function" && wsDayNow(t)) || hubDay();
-    var days = all.filter(function (d) { return d && String(d.date || "") >= dayNow; });
     var stale = all.length && String(all[0].date || "") !== dayNow
       ? '<div class="sub wkstale">This week was read on ' + esc(fmtDate(all[0].date)) + "; it catches up at the next update.</div>" : "";
-    if (!days.length) { putHtml(el, stale); putHtml($("weekpick"), ""); return; }
+    // R7a W2 (S7 5.3): the view's Monday to Friday, from the week model; a feed with no week at all draws nothing
+    var M = weekModel(S.wkv.view), days = M.days;
+    if (!all.length || !days.length) { putHtml(el, stale); putHtml($("weekpick"), ""); return; }
     railSpan();
     var wkDrag = false; days.forEach(function (d) { (d.meetings || []).forEach(function (m) { if (calCanDrag(m)) wkDrag = true; }); });
     // cr1#1641 item 22: the day's all-day events in one lane above the
@@ -14126,7 +14745,10 @@
     h += "</div>";
     days.forEach(function (d, i) {
       var isToday = String(d.date || "") === dayNow;
-      h += '<div class="wkc' + (isToday ? " today" : "") + '" data-wkday="' + esc(d.date) + '"><div class="wkd">' + esc(isToday ? "Today" : fmtDate(d.date)) + "</div>";
+      h += '<div class="wkc' + (isToday ? " today" : "") + (d.when === "past" ? " pastday" : "") + '" data-wkday="' + esc(d.date) + '"' + (d.read ? "" : ' data-wkunread="1"') + '><div class="wkd">' + esc(isToday ? "Today" : fmtDate(d.date)) + "</div>";
+      // R7a W2: a day the feed does not hold says so, and draws nothing on its hours
+      if (!d.read) { h += '<div class="wkunread quiet">' + esc(WK_NOT_READ_LINE) + "</div></div>"; return; }
+      if (isToday) { var nd = new Date(now), nh = nd.getHours() + nd.getMinutes() / 60; if (nh >= WK_H0 && nh <= WK_H1) h += '<div class="wknow" aria-hidden="true" style="top:' + (34 + Math.round((nh - WK_H0) * WK_PX)) + 'px"></div>'; }
       // cr1#1591 review (it was the Today rail's): meetings that overlap
       // share their day's width, side by side, each pressable and draggable
       var placed = [];
@@ -14164,7 +14786,9 @@
       h += "</div>";
     });
     h += "</div>";
-    putHtml(el, stale + h);   // SF05: an older feed says so above the grid
+    // R7a W2 (S7 5.3): the weekend is not drawn; its meetings are counted under Friday
+    if (M.weekend) h += '<div class="sub wkwkend">' + M.weekend + (M.weekend === 1 ? " meeting " : " meetings ") + esc(M.weekendWord) + (M.weekend === 1 ? " weekend is" : " weekend are") + " not shown here.</div>";
+    putHtml(el, wkViewsHtml(M.view) + stale + h);   // SF05: an older feed says so above the grid
     var pick = $("weekpick"), open = S.cal.weekOpen, pm = null;
     if (open) days.forEach(function (d) { (d.meetings || []).forEach(function (m) { if (!pm && (m.event_id || meetKey(m)) === open) pm = m; }); });
     if (!pm) { S.cal.weekOpen = null; putHtml(pick, ""); return; }
@@ -14400,8 +15024,10 @@
     start = Math.min(Math.max(start, WK_H0), WK_H1 - g.dur);
     var day = g.day || g.day0, shift = 0;
     if (g.week) {
-      var cols = document.querySelectorAll("#weekgrid .wkc"), from = null, to = null;
-      for (var i = 0; i < cols.length; i++) { var r = cols[i].getBoundingClientRect(); if (cols[i].getAttribute("data-wkday") === g.day0) from = r; if (r.width && ev.clientX >= r.left && ev.clientX < r.right) { to = r; day = cols[i].getAttribute("data-wkday"); } }
+      var cols = document.querySelectorAll("#weekgrid .wkc"), from = null, to = null, unread = false;
+      // R7a W2 round 2: a day the page has not read ("Not read yet") takes no drop: its meetings are not known here
+      for (var i = 0; i < cols.length; i++) { var r = cols[i].getBoundingClientRect(); if (cols[i].getAttribute("data-wkday") === g.day0) from = r; if (r.width && ev.clientX >= r.left && ev.clientX < r.right) { if (cols[i].getAttribute("data-wkunread") === "1") { unread = true; continue; } to = r; day = cols[i].getAttribute("data-wkday"); } }
+      g.unread = unread;
       if (!to) { day = g.day || g.day0; for (var j = 0; j < cols.length; j++) if (cols[j].getAttribute("data-wkday") === day) to = cols[j].getBoundingClientRect(); }
       if (from && to) shift = to.left - from.left;
     }
@@ -14418,6 +15044,7 @@
     var box = $(g.week ? "weekgrid" : "rail"), inside = calInside(box, ev.clientX, ev.clientY, 24);
     var at = g.start != null && g.day ? calAt(g.day, g.start) : null, same = g.start === g.start0 && g.day === g.day0, m = g.m;
     calDragEnd(true);
+    if (g.unread) return;   // R7a W2 round 2: let go over a day not read, nothing
     if (!inside || same || at == null || !(at > Date.now())) return;
     if (calDropAsks()) {
       // nothing is changed by the drop: the panel opens on the dropped time
@@ -14430,6 +15057,14 @@
   }
 
   // ---- wiring ----
+  // R7a W2 (S7 5.3): the week switch, This week or Next week, kept in this browser
+  document.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button[data-wkview]") : null; if (!b) return;
+    var v = b.getAttribute("data-wkview"); if (WEEK_VIEWS.indexOf(v) < 0 || v === S.wkv.view) return;
+    S.wkv.view = v; try { localStorage.setItem("hub.week.view", v); } catch (e) {}
+    renderWeekGrid();
+    var again = document.querySelector('button[data-wkview="' + v + '"]'); if (again && again.focus) again.focus();
+  });
   document.addEventListener("pointerdown", onCalDown);
   document.addEventListener("pointermove", onCalMoveDrag);
   document.addEventListener("pointerup", onCalUp);
@@ -15076,6 +15711,7 @@
     if (ev.preventDefault) ev.preventDefault();
     var cols = document.querySelectorAll("#weekgrid .wkc"), day = null, start = null;
     for (var i = 0; i < cols.length; i++) {
+      if (cols[i].getAttribute("data-wkunread") === "1") continue;   // R7a W2 round 2: no plan on a day not read
       var r = cols[i].getBoundingClientRect();
       if (r.width && x >= r.left && x < r.right && y >= r.top - 10 && y <= r.bottom + 10) {
         day = cols[i].getAttribute("data-wkday");
@@ -15298,17 +15934,36 @@
   // for it (`legState`), so "did not start" is noClaimMs's 240 s. A refused
   // mark narrows nothing (the run rebuilds whole); the answer is how to put
   // back the light the start found, for a fire that fails.
+  // N1 of the touched review (decision 158jj): the light is read fresh just before the
+  // mark, as markMorning reads its own. A run's claim that landed after this view's
+  // last snapshot is never written over: the view takes it and the start stands down
+  // (`busy`). A read that fails goes on with the snapshot (fail open, as the request read).
+  function updateClaimLive(d) {
+    if (!d || d.state !== "running" || d.by_page) return false;
+    if (beatLimit(d)) return !lightDead(d);
+    var at = new Date(d.at || 0);
+    return !isNaN(at) && Date.now() - at.getTime() < (RUNNING_TIMEOUT_BY_LEG.update || RUNNING_TIMEOUT_MS);
+  }
   function markUpdate(scope) {
     if (!db) return Promise.resolve(null);
-    var ref = db.doc("status/update"), was = S.status.update || null;
-    var d = { leg: "update", state: "running", line: "Started.", at: nowIso(), by_page: true,
-      run_id: "page-update-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), scope: scope === "touched" ? "touched" : "all" };
-    if (was && typeof was.full_at === "string" && was.full_at) d.full_at = was.full_at;
-    var mine = function () { var c = S.status.update; return !!(c && c.by_page && c.run_id === d.run_id); };
-    S.status.update = d; renderLights();
-    return ref.set(d).then(function () {
-      return function () { if (!mine()) return; S.status.update = was; renderLights(); (was ? ref.set(was) : ref.delete()).then(null, function () {}); };
-    }, function () { if (mine()) { S.status.update = was; renderLights(); } return null; });
+    var ref = db.doc("status/update");
+    var read = ref.get ? ref.get().then(function (snap) { return snap && snap.exists ? (snap.data() || null) : null; }, function () { return undefined; }) : Promise.resolve(undefined);
+    return read.then(function (fresh) {
+      if (fresh && fresh.state === "running" && !fresh.by_page) {
+        // a claim this view had not seen is a sign of that run's life, as a snapshot of the same light would be (new1's N2)
+        lifeLight(fresh);
+        if (updateClaimLive(fresh)) { S.status.update = fresh; renderLights(); throw { code: "busy", message: UPDATE_BUSY_LINE }; }
+      }
+      var was = fresh !== undefined ? fresh : (S.status.update || null);
+      var d = { leg: "update", state: "running", line: "Started.", at: nowIso(), by_page: true,
+        run_id: "page-update-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), scope: scope === "touched" ? "touched" : "all" };
+      if (was && typeof was.full_at === "string" && was.full_at) d.full_at = was.full_at;
+      var mine = function () { var c = S.status.update; return !!(c && c.by_page && c.run_id === d.run_id); };
+      S.status.update = d; renderLights();
+      return ref.set(d).then(function () {
+        return function () { if (!mine()) return; S.status.update = was; renderLights(); (was ? ref.set(was) : ref.delete()).then(null, function () {}); };
+      }, function () { if (mine()) { S.status.update = was; renderLights(); } return null; });
+    });
   }
   function reqId() { return "req-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function reqCopy(r, fireRow) { var o = {}; for (var k in r) o[k] = r[k]; o.fire = fireRow; return o; }
@@ -15344,7 +15999,12 @@
       return wrote.then(function () {
         // ruling 170: a press's start marks the light; any other start only over a page mark still up
         var cur = S.status.update;
-        return r.scope === "touched" || (cur && cur.by_page && cur.state === "running") ? markUpdate(r.scope) : null;
+        if (!(r.scope === "touched" || (cur && cur.by_page && cur.state === "running"))) return null;
+        // 158jj: a run's claim read fresh at the mark stands the start down; its request is left as never fired
+        return markUpdate(r.scope).then(null, function (e) {
+          if (e && e.code === "busy") keep(reqCopy(r, { state: "failed", at: nowIso(), line: UPDATE_BUSY_LINE }));
+          throw e;
+        });
       }).then(function (undo) {
         // fix check 158de N-4: a refused write marks nothing (no fire counted, no run begun)
         if (o.onGo) o.onGo();

@@ -2717,6 +2717,17 @@ def _account_scope_error():
     return AccountScopeError
 
 
+def _scope_refusal(exc) -> dict:
+    """`{reason, line}` for a refusal the account-scope wall raised. cr1#1939
+    (158fg): `RecordUnreadableError` (the people record cannot be read)
+    answers its own reason and line, never the out-of-scope words; every
+    other refusal answers as before."""
+    reason = getattr(exc, "cr_refusal_reason", None)
+    if reason == "people_record_unreadable":
+        return {"reason": reason, "line": getattr(exc, "line", None) or DOOR_UNREADABLE_LINE}
+    return {"reason": "out_of_scope", "line": DOOR_OUT_OF_SCOPE_LINE}
+
+
 def _door_candidates(candidates) -> list:
     """The ambiguous answer's candidates: id and name only, JSON-able."""
     return [{"id": c.get("id"), "canonical_name": c.get("canonical_name")}
@@ -3100,8 +3111,8 @@ def _door_fact(fn, workspace_root, person_id, *args, **kwargs) -> dict:
         out = fn(workspace_root, person_id, *args, **kwargs)
     except PersonFieldRefused as exc:
         return {"ok": False, "reason": exc.reason, "line": exc.line}
-    except scope_error:
-        return {"ok": False, "reason": "out_of_scope", "line": DOOR_OUT_OF_SCOPE_LINE}
+    except scope_error as exc:
+        return {"ok": False, **_scope_refusal(exc)}
     out = {k: v for k, v in out.items() if k != "record"}
     return {"ok": True, **out}
 
@@ -3218,9 +3229,8 @@ def door_create_person(
                 "candidates": _door_candidates(exc.candidates)}
     except SingleWordNameRefused as exc:
         return {"ok": False, "reason": "single_word_name", "line": exc.line}
-    except scope_error:
-        return {"ok": False, "reason": "out_of_scope",
-                "line": DOOR_OUT_OF_SCOPE_LINE}
+    except scope_error as exc:
+        return {"ok": False, **_scope_refusal(exc)}
     return {"ok": True, "id": record.get("id"),
             "canonical_name": record.get("canonical_name")}
 
@@ -3290,9 +3300,8 @@ def door_update_person(
             people = entities_collection(_load_entities(Path(workspace_root)),
                                          "people")
             answer["record"] = next(p for p in people if p.get("id") == person_id)
-    except scope_error:
-        return {"ok": False, "reason": "out_of_scope",
-                "line": DOOR_OUT_OF_SCOPE_LINE}
+    except scope_error as exc:
+        return {"ok": False, **_scope_refusal(exc)}
     return answer
 
 
@@ -3468,9 +3477,8 @@ def _guarded_add(workspace_root, *, brain_batch_id=None, **kwargs) -> dict:
                 "candidates": _door_candidates(exc.candidates)}
     except SingleWordNameRefused as exc:
         return {"ok": False, "reason": "single_word_name", "line": exc.line}
-    except scope_error:
-        return {"ok": False, "reason": "out_of_scope",
-                "line": DOOR_OUT_OF_SCOPE_LINE}
+    except scope_error as exc:
+        return {"ok": False, **_scope_refusal(exc)}
     return {"ok": True, **answer}
 
 
@@ -3764,8 +3772,9 @@ def _import_row(workspace_root: Path, i: int, row, *, batch_id: str,
                                 now_iso=now_iso)
     except PersonFieldRefused as exc:
         return {**head, **_skip(exc.reason, exc.line)}
-    except _account_scope_error():
-        return {**head, **_skip("out_of_scope", DOOR_OUT_OF_SCOPE_LINE)}
+    except _account_scope_error() as exc:
+        said = _scope_refusal(exc)
+        return {**head, **_skip(said["reason"], said["line"])}
     except (ValueError, OSError, KeyError):
         return {**head, **_skip("write_failed"), **({"added": True} if added else {})}
     changed = added or any(f["status"] != "unchanged" for f in written)
