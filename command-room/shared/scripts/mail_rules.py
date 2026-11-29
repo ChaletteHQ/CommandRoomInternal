@@ -223,6 +223,215 @@ def address_of(text: Any) -> str:
     return addr if re.fullmatch(r"[^@\s,;]+@[a-z0-9.-]+\.[a-z0-9-]+", addr) else ""
 
 
+#: What stands between two addresses in one stored value, or around one: spaces, `,` `;` `/`,
+#: and the ASCII brackets and quotes an address is wrapped in. Every other opening, closing or
+#: quoting mark (Unicode Ps, Pe, Pi, Pf) is a break too (`_is_wrap`).
+_KEY_BREAK = re.compile(r"""[\s,;/<>()\[\]{}"'`]+""")
+#: What can glue a label, a query or a second address onto one inside a part: `Work:addr`,
+#: `mailto:?to=addr`, `a?cc=addr`. Any other punctuation outside ASCII (Unicode Po: an
+#: ideographic comma or full stop) cuts a part the same way (`_is_glue`).
+_KEY_GLUE = ":?&=|"
+#: What an address's local part is made of beside letters and digits, for the core reading.
+_KEY_LOCAL = "._%+-"
+#: Each run of characters that print nothing is read both ways (dropped, and as a space) in every
+#: combination up to this many runs in one value (2 ** 6 readings); past it, see `_mark_readings`.
+KEY_MARK_RUNS = 6
+#: Characters that print nothing and are not format characters (Cf): the combining grapheme
+#: joiner, the Hangul fillers, the braille blank and NUL. Variation selectors are added by range.
+_KEY_BLANK = frozenset("\u034f\u115f\u1160\u3164\uffa0\u2800\x00")
+
+
+def _is_wrap(ch: str) -> bool:
+    import unicodedata
+
+    return unicodedata.category(ch) in ("Ps", "Pe", "Pi", "Pf")
+
+
+def _is_glue(ch: str) -> bool:
+    import unicodedata
+
+    return ch in _KEY_GLUE or (ord(ch) > 127 and unicodedata.category(ch) == "Po")
+
+
+def _is_unseen(ch: str) -> bool:
+    """A character that prints nothing: a format character (Cf: zero-width
+    marks, the soft hyphen, the word joiner), one of `_KEY_BLANK`, or a
+    variation selector."""
+    import unicodedata
+
+    o = ord(ch)
+    return unicodedata.category(ch) == "Cf" or ch in _KEY_BLANK or 0xFE00 <= o <= 0xFE0F or 0xE0100 <= o <= 0xE01EF
+
+
+def _key_of(run: str) -> str:
+    """One run of text as a key: lower case, and every trailing character
+    that is not a letter or a digit cut. Empty when no "@" stands inside it."""
+    key = run.lower()
+    while key and not key[-1].isalnum():
+        key = key[:-1]
+    return key if "@" in key.strip("@") else ""
+
+
+def _core_keys(text: str) -> set:
+    """The closing rule (decision 158dr): at every "@", the run just left of
+    it (letters and digits of any script, and `.` `_` `%` `+` `-`, with what
+    leads it that is not a letter or digit cut) joined to the run just right
+    of it (letters, digits, `.` and `-`, with a trailing `.` or `-` cut). So
+    whatever is stuck to an address (markdown stars, a dash, a `#`, an emoji,
+    `#work` after it) is not part of its key."""
+    out: set = set()
+    for i, ch in enumerate(text):
+        if ch != "@":
+            continue
+        a = i
+        while a > 0 and (text[a - 1].isalnum() or text[a - 1] in _KEY_LOCAL):
+            a -= 1
+        left = text[a:i]
+        while left and not left[0].isalnum():
+            left = left[1:]
+        b = i + 1
+        while b < len(text) and (text[b].isalnum() or text[b] in ".-"):
+            b += 1
+        right = text[i + 1:b].rstrip(".-")
+        if left and right:
+            out.add((left + "@" + right).lower())
+    return out
+
+
+def _mark_readings(text: str) -> set:
+    """`text` with each run of characters that print nothing (`_is_unseen`)
+    read both ways, dropped and as a space: such a mark can sit inside an
+    address or be all that separates two, and one value can hold both. Every
+    combination up to `KEY_MARK_RUNS` runs; past that, all dropped, all as
+    spaces, and each run alone as a space (linear, and still over-keying)."""
+    import itertools
+
+    pieces: List[str] = [""]
+    runs = 0
+    unseen = False
+    for ch in text:
+        if _is_unseen(ch):
+            if not unseen:
+                runs += 1
+                pieces.append("")
+            unseen = True
+        else:
+            unseen = False
+            pieces[-1] += ch
+    if not runs:
+        return {text}
+    if runs <= KEY_MARK_RUNS:
+        choices = itertools.product(("", " "), repeat=runs)
+    else:
+        choices = [("",) * runs, (" ",) * runs] + [("",) * k + (" ",) + ("",) * (runs - k - 1) for k in range(runs)]
+    return {pieces[0] + "".join(gap + piece for gap, piece in zip(choice, pieces[1:])) for choice in choices}
+
+
+def _key_readings(value: Any) -> set:
+    """The ways one stored value is read before it is cut into keys (the
+    union is keyed): as written, HTML-unescaped (`&lt;` `&gt;` `&quot;`
+    `&#64;`) and URL-unquoted (`%40`), each with its runs of characters that
+    print nothing read both ways (`_mark_readings`), each through the one
+    wall fold (`wall_text.strip`), and each with an ideographic full stop
+    read as a dot as well (a domain may be written with one)."""
+    import html
+    import urllib.parse
+
+    raw = str(value if value is not None else "")
+    forms = {raw, html.unescape(raw)}
+    forms |= {urllib.parse.unquote(f) for f in forms}
+    out: set = set()
+    for form in forms:
+        for reading in _mark_readings(form):
+            text = wall_text.strip(reading)
+            out.add(text)
+            out.add(text.replace("\u3002", "."))
+    return out
+
+
+def address_keys(value: Any) -> set:
+    """Every address a stored value names, as keys (cr1#1926, decisions
+    158ca, 158ct and 158dr): THE one keying for holding an address and for
+    looking one up, so a record's side and a query's side always meet. It
+    fails closed: more keys only add holders, so every doubt is keyed, and it
+    is never narrower than `address_of`.
+
+    Each reading of the value (`_key_readings`; no fold of its own here,
+    `run_wall_norm_test` keeps `unicodedata.normalize` inside `wall_text`)
+    gives three kinds of key:
+      * what `address_of` reads in it (so an address with a quoted or
+        bracketed local part, which the cuts below would break, keeps its
+        key);
+      * the core reading at every "@" (`_core_keys`), the closing rule:
+        whatever is stuck to an address is not part of its key;
+      * each part between spaces, `,` `;` `/`, ASCII brackets and quotes and
+        every Unicode opening, closing or quoting mark, and every run inside
+        a part between `:` `?` `&` `=` `|` and punctuation outside ASCII
+        (`_key_of`): `Work:addr`, `mailto:?to=addr`, a `?` in a local part.
+    Empty when the value names none. `address_of` stays the reader of ONE
+    address (a rule's value, a sender)."""
+    out: set = set()
+    for text in _key_readings(value):
+        whole = address_of(text)
+        if whole:
+            out.add(whole)
+        out |= _core_keys(text)
+        text = "".join(" " if _is_wrap(c) else c for c in text)
+        for part in _KEY_BREAK.split(text):
+            runs = "".join(" " if _is_glue(c) else c for c in part).split()
+            for run in [part] + runs:
+                key = _key_of(run)
+                if key:
+                    out.add(key)
+    return out
+
+
+def text_keys(text: Any) -> set:
+    """`address_keys(text)` and the text itself, trimmed and lower case: what
+    one stored text is filed under and looked up by. The second is the floor:
+    a text written the same way on both sides meets even where no reading
+    finds an address in it."""
+    out = set(address_keys(text))
+    plain = str(text if text is not None else "").strip().lower()
+    if plain:
+        out.add(plain)
+    return out
+
+
+def texts_in(value: Any) -> List[str]:
+    """Every text inside an address field of any shape: the text itself, each
+    entry of a list, each key and value of a dict, at any depth."""
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, dict):
+        return [t for k, v in value.items() for t in texts_in(k) + texts_in(v)]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [t for v in value for t in texts_in(v)]
+    return []
+
+
+def record_texts(person: Any) -> List[str]:
+    """Every text in a person record's `emails` and `email`, whatever shape
+    they were written in, once each, in order."""
+    out: List[str] = []
+    if isinstance(person, dict):
+        for text in texts_in(person.get("emails")) + texts_in(person.get("email")):
+            if text not in out:
+                out.append(text)
+    return out
+
+
+def record_address_keys(person: Any) -> set:
+    """Every key a person record holds: `text_keys` of each of its
+    `record_texts`. The one reader for "does this record hold that address":
+    who is off limits reads it, and the follow-up wall's index files each
+    record under the same `text_keys` of the same `record_texts`."""
+    out: set = set()
+    for text in record_texts(person):
+        out |= text_keys(text)
+    return out
+
+
 def domain_of(text: Any) -> str:
     addr = address_of(text)
     if addr:

@@ -87,7 +87,7 @@ COCKPIT_TASKS = {
     # cr1#1722: Apply and Refresh are one run. It saves what the owner pressed,
     # then rebuilds the page from the book, in that order, so nothing waits on
     # a second task. Hourly at the old Refresh's minute, and fired by the page
-    # about two minutes after a press.
+    # about a minute after the last press (S1 5.14, Q2).
     "cockpit-update": {"leg": "update", "cron": "30 7-15 * * 1-5", "label": "half past, 7 AM to 3 PM weekdays",
                        "orchestrator": "orchestrator-cockpit-update.md"},
     # cr1#1722 step 2: the one Morning run. The inbox, meeting prep, the day's
@@ -131,6 +131,15 @@ TEMPLATE_REL = Path("shared") / "templates" / "cockpit" / "cockpit.html"
 
 LEGS = ("prep", "inbox", "apply", "refresh", "update", "morning")
 SEND_TOKEN_MIN_LEN = 24
+#: S1-P14 (S1 5.9, D4): a send handed to a run lapses once it is this old by
+#: the run's clock, checked by both planner calls (the save's and the one
+#: right before the token). The same age covers every run-side outside
+#: effect (`RUN_EFFECT_VERBS`).
+SEND_RUN_MAX_AGE_S = 900
+#: S1-P14: the inbox verbs that change something outside the book when a run
+#: does them: the send, and the 3-day mailbox mark. A draft is not one (D4 as
+#: the coordinator reads it, reversible: the owner's own text in his Drafts).
+RUN_EFFECT_VERBS = frozenset({"send", "snooze"})
 STATUS_STATES = ("idle", "running", "done", "error", "no_answer", "waiting")
 RUNNING_TIMEOUT_MINUTES = 15
 #: A leg that reads and drafts a whole inbox runs longer than the rest; its
@@ -354,6 +363,26 @@ EXPIRED_LINE = "Waited more than {days} days without a run, so it was not applie
 STALE_INBOX_LINE = "This inbox row is from an older inbox run; the inbox was checked again since, so pick it again on the new list."
 SEND_NEEDS_CONFIRM_LINE = "Send needs the second press on the page before a run sends anything."
 SEND_TOKEN_REUSED_LINE = "This send carries a token another choice already used, so it was not sent; press Send again on the page."
+#: S1-P14 fix check (158ay, S-B2 option a): a send taken over from a stale
+#: claim whose token an earlier run recorded may already have gone out, so its
+#: line never says "not sent" and never asks for Send again (a second press
+#: makes a new token and would send twice). Its reason stays `token_reused`.
+SEND_TAKEN_OVER_REUSED_LINE = ("An earlier run recorded this send before it stopped, so it may already have gone out. "
+                               "Check your sent mail before you send it again.")
+#: S1-P14 fix check (158ay, S-B1): the same send when the record of sends could
+#: not be read; it may have gone too, so the same care. Its reason stays `no_tokens`.
+SEND_TAKEN_OVER_NO_TOKENS_LINE = ("The record of sends already made could not be read, and an earlier run may already "
+                                  "have sent this. Check your sent mail before you send it again.")
+#: S1-P14: section 3's words. The text stays on the press (`draft`, `input.body`).
+SEND_LAPSED_LINE = "This send waited too long, so it was not sent. Your text is here; press Send when you are ready."
+#: S1-P14 (review change 5): the 3-day mark's lapse, in the 7-day line's words.
+EFFECT_LAPSED_LINE = "This change waited too long, so it was not made; press it again if it still stands."
+#: S1-P14 (H2-38, review answer B): the run about to send could not read which
+#: inbox read the row came from, so no inbox press that names a row goes.
+NO_STAMP_LINE = ("The inbox this came from could not be checked, so nothing was sent or changed. "
+                 "Your text is here; press it again when you are ready.")
+#: S1-P14 (review change 4): the run about to send was not given the used tokens.
+NO_TOKENS_LINE = "The record of sends already made could not be read, so this was not sent. Press Send again when you are ready."
 NEWER_MESSAGE_LINE = "A newer message arrived on this thread after the draft, so it was not sent; check the thread."
 #: cr1#1251: a reply with others on it, on a mail service whose reply tool
 #: answers the sender alone (Microsoft 365) or one the run cannot name.
@@ -1978,7 +2007,9 @@ REQUEST_NO_CLAIM_PROSE_S = 240
 #: `_press_clock` (a press's own `created_at` ahead is not trusted, and the
 #: page's `date` it dated is dropped). Bound: it stays under the send page's
 #: lapse margin, `CLOCK_SKEW_LOG_S < SEND_PAGE_LAPSE_MARGIN_S` (P10's, not
-#: on this train), so a press inside the skew never reads as lapsed.
+#: on this train), so a press inside the skew never reads as lapsed. P14 (S1 5.18)
+#: reads it too: a send whose press's `created_at` leads this clock by more
+#: lapses (fail closed). One definition (158cm, 158fp).
 CLOCK_SKEW_LOG_S = 60
 UPDATE_LIMITS_SCRIPT = {"beat_dead_s": UPDATE_BEAT_DEAD_S, "claim_stale_s": 1200, "no_claim_s": REQUEST_NO_CLAIM_S}
 UPDATE_LIMITS_PROSE = {"beat_dead_s": UPDATE_LEGACY_DEAD_S, "claim_stale_s": 1200,
@@ -4888,13 +4919,13 @@ HUB_WORD_TABS = (("today", "Today"), ("brief", "Brief"), ("week", "Done"), ("set
                  ("projects", "Work streams"), ("people", "People"))
 #: The tabs whose label is a seat's word (cr1#1017 part 1b), by the key in
 #: `words.DEFAULTS`; every other tab keeps its label from `HUB_WORD_TABS`.
-HUB_TAB_WORDS = {"projects": "work_stream"}
+HUB_TAB_WORDS = {"projects": "work_stream", "priorities": "priority"}
 
 
 def hub_words(workspace_root) -> Dict[str, Any]:
     """READ (cr1#1017 part 1b, ruling A6). The seat's words as every Hub feed
-    carries them under `words`: the word for one piece of work and for a group
-    of them, each `{one, many}`, whether the seat set them (`source`, `set`),
+    carries them under `words`: the word for one piece of work, for a group of
+    them and for a priority, each `{one, many}`, whether the seat set them (`source`, `set`),
     and the tabs in `HUB_WORD_TABS` order with the seat's label on each. The page
     reads the labels from here (train 3); a seat with no list reads the ruled
     defaults, which are `HUB_WORD_TABS` as written. Never raises: a list that will
@@ -4910,7 +4941,10 @@ def hub_words(workspace_root) -> Dict[str, Any]:
     tabs = [{"key": key, "label": (_w.label(w, HUB_TAB_WORDS[key], many=True, title=True)
                                    if key in HUB_TAB_WORDS else text)}
             for key, text in HUB_WORD_TABS]
+    # S3 5.4 (cr1#1893 PB3): the seat's word for a priority rides along, add-only; a page that predates it
+    # never reads the key (load_words and the fallback above always hold it)
     return {"thread": dict(w["thread"]), "work_stream": dict(w["work_stream"]),
+            "priority": dict(w["priority"]),
             "source": doc.get("source") or "default", "set": list(doc.get("set") or []),
             "tabs": tabs}
 
@@ -9834,6 +9868,27 @@ def _has_personal_account(workspace_root) -> bool:
 # choices: the plan (read) and the apply (write)
 # ---------------------------------------------------------------------------
 
+def _lapsed(choice: Dict[str, Any], now: _dt.datetime) -> bool:
+    """S1-P14: a run-side outside effect (`RUN_EFFECT_VERBS`) whose press is
+    past `SEND_RUN_MAX_AGE_S` by this run's clock. Fails closed (review
+    change 1): a `created_at` that is missing, unparsable, or ahead of this
+    run's clock by more than `CLOCK_SKEW_LOG_S` lapses too. The residual
+    (review S-P14-1): a page clock ahead of this run's by any lead L makes
+    every press look L younger. The skew check catches it only in the press's
+    first L - `CLOCK_SKEW_LOG_S` of real age; after that the press lapses here
+    only at a real `SEND_RUN_MAX_AGE_S` + L, while the page, on its own clock,
+    gives the text back at `SEND_RUN_MAX_AGE_S` plus its margin
+    (`SEND_PAGE_LAPSE_MARGIN_S`, 120 s in S1 5.18, P11's).
+    So a lead over that margin lets a run send a press the page already gave
+    back. Kept: `CLOCK_SKEW_LOG_S` < the page margin; the close is P11's.
+    Pure."""
+    created = _parse(choice.get("created_at"))
+    if created is None:
+        return True
+    age = (now - created).total_seconds()
+    return age > SEND_RUN_MAX_AGE_S or age < -CLOCK_SKEW_LOG_S
+
+
 def _expired(choice: Dict[str, Any], now: _dt.datetime) -> bool:
     created = _parse(choice.get("created_at"))
     if created is None:
@@ -9851,6 +9906,12 @@ CLAIM_BATCH_MAX = 50
 #: What still waits after a claim batch (cr1#689): the run claims again, in
 #: rounds, and names what is left when its rounds run out.
 CLAIM_MORE_LINE = "{n} more wait for the next run."
+#: S1-P14 review C-3 (decision 158m): a run that takes a confirmed send over
+#: from a stale claim writes the earlier run's id here. That run may have
+#: recorded the token and sent before it died, so the save never lapses such
+#: a send: the call right before the token decides, and a used token answers
+#: as reused, never "not sent".
+SEND_TAKEN_OVER_FIELD = "taken_over_from"
 
 
 def _flat_choice(raw: Any) -> Optional[Dict[str, Any]]:
@@ -9916,6 +9977,12 @@ def plan_claim(workspace_root=None, choices: Optional[List[Any]] = None, *,
         claimable.append(cid)
         w: Dict[str, Any] = {"op": "update", "collection": "choices", "doc_id": cid,
                              "data": {"claimed_by": rid_, "claimed_at": _iso(now)}}
+        # S1-P14 review C-3: a confirmed send taken over from a stale claim names
+        # the earlier run (the first one named stays named)
+        prior = str(c.get("claimed_by") or "").strip()
+        if (prior and str(c.get("kind") or "") == "inbox" and str(c.get("action") or "").strip().lower() == "send"
+                and c.get("confirmed") is True):
+            w["data"][SEND_TAKEN_OVER_FIELD] = str(c.get(SEND_TAKEN_OVER_FIELD) or "").strip() or prior
         if c.get("_version") is not None:
             w["if_version"] = c["_version"]
         writes.append(w)
@@ -10552,7 +10619,8 @@ def _commitment_row(c: Dict[str, Any], now: _dt.datetime,
 def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = None, *,
                inbox_fire_stamp: Optional[str] = None, now_iso=None,
                run_id: Optional[str] = None,
-               used_tokens: Optional[List[str]] = None) -> Dict[str, Any]:
+               used_tokens: Optional[List[str]] = None,
+               before_send: bool = False) -> Dict[str, Any]:
     """Sort the page's waiting choices into what this run applies and what
     it refuses, each refusal with its one line. READ/COMPUTE ONLY.
 
@@ -10568,7 +10636,19 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
     every other one is listed in `skipped` and left alone, because another run
     holds it or no run has claimed it yet. `used_tokens` (cr1#684) are the
     send tokens a run already recorded at `config/sent_tokens`: a send whose
-    token is among them is refused as reused, whatever its document says."""
+    token is among them is refused as reused, whatever its document says.
+
+    S1-P14 (S1 5.9, D4, H2-38). In every call, a send or a 3-day snooze
+    (`RUN_EFFECT_VERBS`) past `SEND_RUN_MAX_AGE_S`, or with a press time this
+    clock cannot trust (`_lapsed`), is refused `outcome: "lapsed"`: its text
+    stays on the press, and nothing of it is drafted, marked or sent. A
+    catch-up run therefore never sends. `before_send` is set only by the call
+    right before the token (`cockpit-apply-detail.md` step 1, and P21's
+    form); with it, a missing, null or empty `inbox_fire_stamp`, or a press
+    with no `fire_stamp` of its own, refuses every inbox press that names a
+    row (send, draft, snooze: `no_stamp`), and missing `used_tokens` refuses
+    every send (`no_tokens`). The save's call (`apply_run`) passes neither
+    and keeps the stamp check as it was; the pre-send call checks again."""
     now = _now(now_iso)
     rid_ = str(run_id or "").strip()
     skipped: List[str] = []
@@ -10588,6 +10668,8 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
     refused: List[Dict[str, Any]] = []
     seen = set()
     tokens_seen = set(str(t) for t in (used_tokens or []) if isinstance(t, str) and t)
+    # S1-P14 review C-3: the tokens a run already recorded, apart from this call's own
+    used_set = frozenset(tokens_seen)
     for raw in choices or []:
         raw = _flat_choice(raw)
         if not raw:
@@ -10601,6 +10683,19 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
             continue
         verb = str(raw.get("action") or "").strip().lower()
         kind = str(raw.get("kind") or "").strip().lower()
+        # S1-P14 fix check (158ay, S-B1 and N-B1): right before the token, a
+        # send taken over from a stale claim may already have gone out, so what
+        # the record of sends says comes before the 7-day expiry and the lapse:
+        # an unread record is no_tokens, a recorded token is token_reused, and
+        # neither line says "not sent"
+        if (kind == "inbox" and verb == "send" and before_send
+                and str(raw.get(SEND_TAKEN_OVER_FIELD) or "").strip()):
+            if used_tokens is None:
+                refused.append({"id": cid, "line": SEND_TAKEN_OVER_NO_TOKENS_LINE, "reason": "no_tokens"})
+                continue
+            if str(raw.get("token") or "") in used_set:
+                refused.append({"id": cid, "line": SEND_TAKEN_OVER_REUSED_LINE, "reason": "token_reused"})
+                continue
         if _expired(raw, now):
             refused.append({"id": cid, "line": EXPIRED_LINE.format(days=CHOICE_EXPIRY_DAYS),
                             "reason": "expired"})
@@ -10661,9 +10756,38 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
                 refused.append({"id": cid, "line": UNKNOWN_VERB_LINE.format(verb=verb or "none"),
                                 "reason": "unknown_verb"})
                 continue
+            # S1-P14 review C-3: a send whose token a run already recorded may
+            # have gone out; that answer comes before the lapse, as it did before P14
+            if verb == "send" and before_send and str(raw.get("token") or "") in used_set:
+                refused.append({"id": cid, "line": SEND_TOKEN_REUSED_LINE, "reason": "token_reused"})
+                continue
+            # S1-P14 review C-3 (158m amended): a send the page has already marked
+            # lapsed (its own lapse, `page_lapse`, included) is never sent. This is
+            # defence only (158ay N-B2): the page writes that result with
+            # `applied: true`, which the loop's head skips, so the real guard is
+            # that skip plus the send step's re-read of the choice right before
+            # its token (cockpit-apply-detail.md); this line answers only a row
+            # that reaches here unapplied
+            res_ = raw.get("result") if isinstance(raw.get("result"), dict) else {}
+            if verb == "send" and res_.get("outcome") == "lapsed":
+                refused.append({"id": cid, "outcome": "lapsed", "reason": "lapsed", "line": SEND_LAPSED_LINE})
+                continue
+            # the save cannot read the used tokens, so a send taken over from a
+            # stale claim is left to the call right before the token
+            taken_over = verb == "send" and not before_send and bool(str(raw.get(SEND_TAKEN_OVER_FIELD) or "").strip())
+            if verb in RUN_EFFECT_VERBS and not taken_over and _lapsed(raw, now):
+                refused.append({"id": cid, "outcome": "lapsed", "reason": "lapsed",
+                                "line": SEND_LAPSED_LINE if verb == "send" else EFFECT_LAPSED_LINE})
+                continue
             stamp = str(raw.get("fire_stamp") or "")
+            if before_send and (not str(inbox_fire_stamp or "").strip() or not stamp.strip()):
+                refused.append({"id": cid, "line": NO_STAMP_LINE, "reason": "no_stamp"})
+                continue
             if inbox_fire_stamp and stamp != str(inbox_fire_stamp):
                 refused.append({"id": cid, "line": STALE_INBOX_LINE, "reason": "stale_inbox"})
+                continue
+            if verb == "send" and before_send and used_tokens is None:
+                refused.append({"id": cid, "line": NO_TOKENS_LINE, "reason": "no_tokens"})
                 continue
             if verb == "send":
                 token = str(raw.get("token") or "")
@@ -16349,7 +16473,8 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
 
     for r in _keep([x for x in plan.get("refused") or [] if isinstance(x, dict) and x.get("id")]):
         if isinstance(r, dict) and r.get("id"):
-            results[str(r["id"])] = {"outcome": "refused", "line": r.get("line") or ""}
+            results[str(r["id"])] = {"outcome": r.get("outcome") or "refused", "line": r.get("line") or "",
+                                     **({"reason": r["reason"]} if r.get("reason") == "lapsed" else {})}
 
     def _take(kind: str, rows: List[Dict[str, Any]], answer: Dict[str, Any]) -> None:
         got = {str(x.get("id")): x for x in (answer.get("results") or [])
@@ -16510,7 +16635,7 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
             partial.append(str(res.get("light_line") or res.get("line") or ""))
         if out == "error" and res.get("partial") is not True:
             failed.append(str(res.get("line") or ROW_ERROR_LINE))
-        elif out == "refused":
+        elif out in ("refused", "lapsed"):  # S1-P14: a lapse is a refusal, never a save
             refused += 1
         else:  # applied, or already as pressed
             applied += 1
@@ -16613,7 +16738,7 @@ def apply_finish(workspace_root, prior: Optional[Dict[str, Any]] = None,
         out = (res or {}).get("outcome") if isinstance(res, dict) else None
         if out == "error":
             failed.insert(0, str(res.get("line") or ROW_ERROR_LINE))
-        elif out == "refused":
+        elif out in ("refused", "lapsed"):  # S1-P14
             c["refused"] += 1
         elif out in ("applied", "already"):
             c["applied"] += 1
@@ -19026,9 +19151,45 @@ def _update_only(state: Dict[str, Any], workspace_root=None, now: Optional[_dt.d
 UPDATE_ALL_START_S = 20
 
 
+#: S1 P05 (5.3): an id a run passes as applied is a press id, never a title,
+#: party or count: this shape, at most this many kept for one run.
+UPDATE_APPLIED_ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,80}")  # always fullmatch (P05 review N4)
+UPDATE_APPLIED_IDS_MAX = 500
+
+
+def _update_keep_applied(workspace_root, run_id: str, applied_ids: Optional[List[Any]],
+                         results: Optional[Dict[str, Any]]) -> None:
+    """S1 P05: the run's applied press ids, kept in its state by `run_id`:
+    the ids its save wrote as applied (passed by the Update script), and the
+    connector part's results that applied. Ids only; one that is not an id
+    is dropped. Never stops the rebuild."""
+    got = [str(x) for x in (applied_ids or []) if isinstance(x, str) and UPDATE_APPLIED_ID_RE.fullmatch(x)]
+    for cid, res in (results or {}).items():
+        if isinstance(cid, str) and UPDATE_APPLIED_ID_RE.fullmatch(cid) and isinstance(res, dict) \
+                and res.get("outcome") in ("applied", "already"):
+            got.append(cid)
+    if not got:
+        return
+    state = _update_state(workspace_root, run_id)
+    if not state:
+        return
+    have = set(str(x) for x in state.get("applied_ids") or [])
+    state["applied_ids"] = sorted(have | set(got))[:UPDATE_APPLIED_IDS_MAX]
+    _update_state_write(workspace_root, state)
+
+
+def _update_publish_applied(ans: Dict[str, Any], workspace_root, run_id: str) -> Dict[str, Any]:
+    """S1 P05: a `record` answer carries `applied_ids`, the run's applied
+    press ids as kept (sorted; `[]` when none), for `feed/counts` (S3 5.3)."""
+    if isinstance(ans, dict) and ans.get("stage") == "record" and run_id and workspace_root:
+        ans = dict(ans, applied_ids=list(_update_state(workspace_root, run_id).get("applied_ids") or []))
+    return ans
+
+
 def update_build(workspace_root, *, run_id: str = "", stage: str = "", token: str = "",
                  results: Optional[Dict[str, Any]] = None, now_iso=None,
-                 budget_s: Optional[float] = None) -> Dict[str, Any]:
+                 budget_s: Optional[float] = None,
+                 applied_ids: Optional[List[Any]] = None) -> Dict[str, Any]:
     """A WRITER (it builds the plate, which mints display numbers). The
     Update's rebuild (cr1#1722): `refresh_all` for the Update, one call per
     part, each under the door's time.
@@ -19051,8 +19212,14 @@ def update_build(workspace_root, *, run_id: str = "", stage: str = "", token: st
     record's, when it got there), with `ran`, the parts it ran. When time ran
     out first, that answer's `next` names the part to call next, with the
     plate's `token`, exactly as after a single part. Nothing is built that a
-    part-by-part run would not build, in the same order."""
+    part-by-part run would not build, in the same order.
+
+    S1 P05 (5.3): `applied_ids` are the press ids the run's save wrote as
+    applied; they and the connector results that applied are kept by
+    `run_id`, and the `record` answer carries them as `applied_ids`."""
     want = str(stage or "").strip()
+    if run_id and (applied_ids or results):
+        _update_keep_applied(workspace_root, run_id, applied_ids, results)
     if want == "all":
         import time
 
@@ -19084,7 +19251,7 @@ def update_build(workspace_root, *, run_id: str = "", stage: str = "", token: st
         elif out == "error":
             saved["failed"] = int(saved.get("failed") or 0) + 1
             saved["first_failed"] = str(saved.get("first_failed") or res.get("line") or ROW_ERROR_LINE)
-        elif out == "refused":
+        elif out in ("refused", "lapsed"):  # S1-P14
             saved["refused"] = int(saved.get("refused") or 0) + 1
         elif out in ("applied", "already"):
             saved["applied"] = int(saved.get("applied") or 0) + 1
@@ -19102,7 +19269,8 @@ def update_build(workspace_root, *, run_id: str = "", stage: str = "", token: st
     ans = refresh_all(workspace_root, now_iso=now_iso, run_id=run_id or None, stage=want,
                       budget_s=budget_s, task="update", only=_update_only(state, workspace_root, _now(now_iso)),
                       saved=saved)
-    return _with_next_call(ans, workspace_root, run_id) if want == "plate" else ans
+    return _with_next_call(ans, workspace_root, run_id) if want == "plate" \
+        else _update_publish_applied(ans, workspace_root, run_id)
 
 
 #: cr1#1808 cut 3: the helper every `next_call` names, and the only one.
@@ -19119,7 +19287,7 @@ def _with_next_call(ans: Dict[str, Any], workspace_root, run_id: str) -> Dict[st
     the command's shape carries none (the run composes from the file, as
     before). Answered only, never kept: the manifest, the light and the
     receipt are written before this is added."""
-    out = {k: v for k, v in ans.items() if k != "next_call"}
+    out = _update_publish_applied({k: v for k, v in ans.items() if k != "next_call"}, workspace_root, run_id)
     nxt, tok = out.get("next"), out.get("token")
     if (out.get("stage") == "record" or not isinstance(nxt, str) or nxt not in REFRESH_STAGE_NAMES
             or not isinstance(tok, str) or not _REFRESH_TOKEN_RE.match(tok)
@@ -20220,6 +20388,9 @@ __all__ = [
     "PREPEDIT_SURFACE", "feed_prepx",
     "TASK_ID", "SOURCE_SKILL", "LEGS", "STATUS_STATES", "COMMITMENT_VERBS",
     "INBOX_VERBS", "INBOX_WIRE_ACTION", "CHOICE_EXPIRY_DAYS",
+    "SEND_RUN_MAX_AGE_S", "CLOCK_SKEW_LOG_S", "RUN_EFFECT_VERBS", "SEND_LAPSED_LINE", "EFFECT_LAPSED_LINE",
+    "NO_STAMP_LINE", "NO_TOKENS_LINE", "SEND_TAKEN_OVER_FIELD",
+    "SEND_TAKEN_OVER_REUSED_LINE", "SEND_TAKEN_OVER_NO_TOKENS_LINE",
     "RUNNING_TIMEOUT_MINUTES", "CONFIG_REL", "TEMPLATE_REL",
     "CALENDAR_LIVE", "CALENDAR_LIVE_MARK", "EVENT_KEY_LEN", "calendar_live", "event_key", "prep_one_pick",
     "PREP_ONE_DOC", "PREP_ONE_LINES", "PREP_ONE_NONE_LINE", "PREP_ONE_MAX_AGE_MINUTES", "PREP_ONE_CAP",

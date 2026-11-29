@@ -1201,7 +1201,7 @@
     </svg>
     <button class="ring" id="startBtn" disabled title="Start the day: switch every task on and run the morning">Go</button>
   </div>
-  <!-- cr1#1722: no Apply button; a press saves itself about two minutes later, and the count of what waits is kept here, not shown (the waiting line beside it is what is read out) -->
+  <!-- cr1#1722: no Apply button; a press saves itself about a minute later, and the count of what waits is kept here, not shown (the waiting line beside it is what is read out) -->
   <span class="tabside"><span class="applyn" id="applyN" hidden></span></span>
   <span class="srlive" id="waitingLive" role="status" aria-live="polite"></span>
   <a class="ghost" id="missTop" href="#" target="_blank" rel="noopener" title="Open a chat to say what is wrong; it counts in your week">Something is wrong</a>
@@ -1468,7 +1468,7 @@
   <div class="drawerhead"><h2 id="settingsTitle">Settings</h2><button class="ghost" type="button" data-drawer-close>Close</button></div>
   <p class="tabhelp">How Command Room works for you: what it learned, its connectors and how it talks to you.</p>
   <!-- cr1#1643 review: the top bar's Apply sits under this panel and its backdrop -->
-  <div class="quiet" id="settingsapply" hidden>Your changes here are saved in about two minutes.</div>
+  <div class="quiet" id="settingsapply" hidden>Your changes here are saved in about a minute.</div>
   <!-- cr1#1591 (Part A 11): the look, moved here from the top bar; it changes this browser only, at once, with no Apply. -->
   <div class="row lookrow"><div class="main"><div class="title">Look</div></div><div class="acts"><div class="viewseg" id="lookrow" role="group" aria-label="Look"><button type="button" data-look="olive" aria-pressed="true">Black Olive</button><button type="button" data-look="day" aria-pressed="false">Day</button></div></div></div>
   <!-- cr1#1730: Maintenance speaks here only, and only when it needs the owner -->
@@ -1574,7 +1574,8 @@
   // a minute or two, so after this long it reads as no answer and Start is
   // free again (cr1#633: a failed run held the ring on Running for 15 minutes).
   var NO_START_MS = 8 * 60 * 1000;
-  var S = { projects: null, pquery: "", pcompany: "", panel: "", wpanel: "", today: null, plate: null, inbox: null, status: {}, choices: [], measure: null, pendingSend: {}, query: "",
+  // S1-P11: `req` is `requests/update` as last read; `life` is when this view last saw the update's run move.
+  var S = { req: null, life: { at: 0, key: "", run: "", newRunAfter: "", claimKey: "" }, backShown: {}, backTried: {}, backTimer: null, projects: null, pquery: "", pcompany: "", panel: "", wpanel: "", today: null, plate: null, inbox: null, status: {}, choices: [], measure: null, pendingSend: {}, query: "",
     // What the owner has typed or opened, kept across every redraw (cr1#677,
     // cr1#679): a draft's edits, an open note or snooze box, an open brief.
     drafts: {}, open: {}, prepOpen: {}, sending: {}, answering: {}, boardMenu: null,
@@ -2211,12 +2212,83 @@
   $("lookrow").addEventListener("click", function (ev) { var b = ev.target.closest("button[data-look]"); if (b) setTheme(b.getAttribute("data-look")); });
 
   // ---- status lights -------------------------------------------------------
+  // S1-P11 (S1 5.10, 5.11): the page no longer paints the update's light. Its
+  // own start is `requests/update` (S.req); until a run answers it, the request
+  // stands in for the light: "Started." while it is younger than `no_claim_s`,
+  // did not start after that, an error when its fire failed.
+  var NO_START_LINE = "The task did not start. Is this computer on with the folder allowed? Press Go to try again.";
+  function reqMs(iso) { var v = new Date(iso || 0).getTime(); return isNaN(v) ? 0 : v; }
+  // `no_claim_s`: the light's own limits, else 240 s for a light with none (a prose run, or a press's mark: ruling 170), else 480 s (S1 5.18)
+  function noClaimMs() {
+    var d = S.status.update, l = d && d.limits;
+    if (l && typeof l.no_claim_s === "number" && l.no_claim_s > 0) return l.no_claim_s * 1000;
+    return d ? 240 * 1000 : NO_START_MS;
+  }
+  // A run took the request: it names it (`answers_req`), or this view saw a new
+  // run's claim after the request was there (a prose run names nothing), or the
+  // light is newer than the request.
+  // Review S-P11-2: the light's time is the run's clock and the request's a
+  // page's, so a light that names a request (`answers_req`) answers that one
+  // only, and an unnamed light counts as newer only past CLOCK_SKEW_LOG_S.
+  function reqAnswered(r) {
+    if (!r) return true;
+    var d = S.status.update;
+    if (!d) return false;
+    if (d.answers_req) return d.answers_req === r.req_id;
+    if (S.life.newRunAfter && S.life.newRunAfter === r.req_id) return true;
+    return reqMs(d.at) > reqMs(r.at) + CLOCK_SKEW_LOG_S * 1000;
+  }
+  function reqState() {
+    var r = S.req; if (!r) return null;
+    // review S-P11-2: no_claim_s is timed from when this view first saw the request, on this view's clock
+    if (S.reqSeenId !== r.req_id) { S.reqSeenId = r.req_id; S.reqSeenAt = Date.now(); }
+    if (reqAnswered(r)) return null;
+    if (r.fire && r.fire.state === "failed") return { state: "error", line: r.fire.line || "Did not start", at: r.at, req: true };
+    if (Date.now() - S.reqSeenAt >= noClaimMs()) return { state: "no_answer", line: NO_START_LINE, at: r.at, req: true, unclaimed: true };
+    return { state: "running", line: "Started.", at: r.at, req: true };
+  }
+  // S1 5.11: a light with `limits.beat_dead_s` is dead after that long with no
+  // sign of life, timed by what this view has seen (never by comparing clocks),
+  // from the first snapshot after a load. A light with no limits keeps today's
+  // minutes from `at` (coordinator decision 158c (3)).
+  // Signs of life (S1 5.11): any change to `status/update`, any feed while it
+  // runs, any change to a press its run claimed. The first snapshot after a load counts.
+  function lifeLight(d) {
+    var key = d ? JSON.stringify(d) : "";
+    // S1-P12 (158db M1): when this view last saw the update's light change, a first snapshot included
+    // ruling 170: the page's own mark is no sign of a run's life, so signal 3 still reads its request
+    if (!S.life.at || key !== S.life.key) { S.life.at = Date.now(); if (!(d && d.by_page)) S.life.moved = Date.now(); }
+    S.life.key = key;
+    var run = d && d.state === "running" ? String(d.run_id || d.claimed_at || d.at || "") : "";
+    if (run && run !== S.life.run && S.req && S.life.at >= (S.reqSeenId === S.req.req_id ? S.reqSeenAt : Date.now()) - 1000 && !(d && d.by_page)) S.life.newRunAfter = S.req.req_id;
+    // ruling 170: the page's own mark is no run, so the run that claims it (keeping its run id) is a new run
+    if (run && !(d && d.by_page)) S.life.run = run;
+  }
+  function lifeFeed() { var d = S.status.update; if (d && d.state === "running") S.life.at = Date.now(); }
+  function lifeChoices() {
+    var d = S.status.update, run = d && d.state === "running" ? d.run_id : "";
+    if (!run) return;
+    var key = JSON.stringify(S.choices.filter(function (c) { return c.claimed_by === run; }).map(function (c) { return [c.id, !!c.applied, c.progress || null]; }));
+    if (key !== S.life.claimKey) { S.life.claimKey = key; S.life.at = Date.now(); }
+  }
+  function beatLimit(d) { var l = d && d.limits; return l && typeof l.beat_dead_s === "number" && l.beat_dead_s > 0 ? l.beat_dead_s : 0; }
+  function lightDead(d) { var b = beatLimit(d); return !!b && !!S.life.at && Date.now() - S.life.at >= b * 1000; }
   function legState(leg) {
-    var d = S.status[leg]; if (!d) return { state: "idle", line: "Not run yet." };
+    var d = S.status[leg];
+    if (leg === "update") {
+      var rs = reqState();
+      // ruling 170: the page's own mark (`by_page`) is no run's light; the request stands in for it
+      if (rs && !(d && d.state === "running" && !d.by_page && !lightDead(d))) return rs;
+    }
+    if (!d) return { state: "idle", line: "Not run yet." };
     if (d.state === "running") {
       var at = new Date(d.at || 0);
       if (d.by_page && !isNaN(at) && (Date.now() - at.getTime()) >= NO_START_MS) {
-        return { state: "no_answer", line: "The task did not start. Is this computer on with the folder allowed? Press Go to try again.", at: d.at };
+        return { state: "no_answer", line: NO_START_LINE, at: d.at };
+      }
+      if (leg === "update" && beatLimit(d)) {
+        if (lightDead(d)) return { state: "no_answer", dead: true, life_at: S.life.at, line: "No answer for " + Math.max(1, Math.round(beatLimit(d) / 60)) + " minutes. Is your computer on?" + (d.stop_reason ? " Last stop: " + d.stop_reason : ""), at: d.at };
+        return { state: d.state, line: d.line || "", at: d.at };
       }
       var limit = RUNNING_TIMEOUT_BY_LEG[leg] || RUNNING_TIMEOUT_MS;
       if (isNaN(at) || (Date.now() - at.getTime()) >= limit) {
@@ -2452,41 +2524,185 @@
     return r || fallback;
   }
   function legBad(st) { return st.state === "error" || st.state === "no_answer"; }
+  // S1-P12 (S1 5.12): the computer-off line's signals. Signals 1 and 4 return
+  // false until probe T names a listing field (158az B); no field is invented.
+  function listingAbsent() { return false; }
+  function declineSeen() { return false; }
+  var MISSED_SLOT_GRACE_S = 600, RELIST_MS = 10 * 60 * 1000;
+  // A five-field cron in UTC: numbers, ranges, lists and `*` in minute, hour
+  // and weekday (7 is Sunday); day and month must be `*`. Anything else is null.
+  function cronParse(s) {
+    var f = String(s || "").trim().split(/\s+/);
+    if (f.length !== 5 || f[2] !== "*" || f[3] !== "*") return null;
+    function field(x, lo, hi) {
+      var out = {};
+      if (x === "*") { for (var i = lo; i <= hi; i++) out[i] = 1; return out; }
+      var ok = x.split(",").every(function (p) {
+        var m = /^(\d+)(?:-(\d+))?$/.exec(p); if (!m) return false;
+        var a = +m[1], b = m[2] == null ? a : +m[2]; if (a < lo || b > hi || a > b) return false;
+        for (var j = a; j <= b; j++) out[j] = 1; return true;
+      });
+      return ok ? out : null;
+    }
+    var mi = field(f[0], 0, 59), h = field(f[1], 0, 23), d = field(f[4], 0, 7);
+    if (!mi || !h || !d) return null;
+    if (d[7]) d[0] = 1;
+    return { m: mi, h: h, d: d };
+  }
+  // The newest slot at or before `ms` (UTC), or 0 within 8 days.
+  function cronLastAtOrBefore(c, ms) {
+    var t = new Date(ms);
+    for (var back = 0; back < 8; back++) {
+      var day = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - back);
+      if (!c.d[new Date(day).getUTCDay()]) continue;
+      for (var h = 23; h >= 0; h--) { if (!c.h[h]) continue;
+        for (var m = 59; m >= 0; m--) { if (!c.m[m]) continue; var s = day + h * 3600000 + m * 60000; if (s <= ms) return s; } }
+    }
+    return 0;
+  }
+  // The workspace's day of an instant, by the zone the today feed names; "" when it names none (158db SHOULD 9).
+  function wsDayAt(ms) {
+    var tz = S.today && S.today.week ? S.today.week.tz : null; if (!tz || !ms) return "";
+    try {
+      var v = {}; new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms)).forEach(function (x) { v[x.type] = x.value; });
+      return v.year && v.month && v.day ? v.year + "-" + v.month + "-" + v.day : "";
+    } catch (e) { return ""; }
+  }
+  function lightSeenAt(d) {
+    if (!d) return 0;
+    return Math.max(reqMs(d.at) || 0, reqMs(d.beat_at) || 0, reqMs(d.stop_at) || 0, reqMs(d.claimed_at) || 0);
+  }
+  // S8 5.9's "counts": a scheduled or Go morning (`pressed` not true) claimed today, or a part done today.
+  function morningCounted(now) {
+    var mo = S.status.morning, day = wsDayAt(now); if (!mo || !day) return false;
+    if (mo.pressed !== true && !mo.by_page && (wsDayAt(reqMs(mo.claimed_at)) === day || wsDayAt(reqMs(mo.at)) === day)) return true;
+    var parts = mo.done || {};
+    return Object.keys(parts).some(function (k) { var p = parts[k] || {}; return p.state === "done" && wsDayAt(reqMs(p.at)) === day; });
+  }
+  // A task the fresh listing (no older than RELIST_MS) says is on, as its row says it.
+  function onFresh(task) { var t = trig(task); return !!(t && t.onRaw && S.trigOkAt && Date.now() - S.trigOkAt <= RELIST_MS); }
+  function offFresh(task) { var t = trig(task); return !!(t && !t.enabled && S.trigOkAt && Date.now() - S.trigOkAt <= RELIST_MS); }
+  function relistMaybe() {
+    if (S.relistAt && Date.now() - S.relistAt < RELIST_MS) return;
+    S.relistAt = Date.now(); S.relisting = true;
+    Promise.resolve().then(loadTriggers).then(function () { S.relisting = false; renderLights(); }, function () { S.relisting = false; });
+  }
+  // Signal 2: the Hub task whose newest slot past the grace is newer than its
+  // light, or "". Memoised per minute, per light and per listing.
+  function missedSlot() {
+    if (declineSeen()) return "";
+    var key = [Math.floor(Date.now() / 60000), lightSeenAt(S.status.update), lightSeenAt(S.status.morning), S.trigOkAt || 0, wsDayAt(Date.now())].join("|");
+    if (S.slotMemo && S.slotMemo.key === key) return S.slotMemo.v;
+    var now = Date.now(), v = "";
+    [["update", TASKS.update], ["morning", TASKS.morning], ["update", TASKS.weekend]].forEach(function (x) {
+      var t = x[1] ? trig(x[1]) : null; if (v || !t || !t.onRaw) return;
+      var c = cronParse(t.cron); if (!c) return;
+      var slot = cronLastAtOrBefore(c, now - MISSED_SLOT_GRACE_S * 1000); if (!slot) return;
+      // a `next_run_at` the row carries must sit on this cron's grid, within the grace
+      if (t.hasNext) { var nx = reqMs(t.nextRun); if (!nx) return; var on = cronLastAtOrBefore(c, nx); if (!on || nx - on > MISSED_SLOT_GRACE_S * 1000) return; }
+      // review of 7a2986a62 M1 (158gq): counted on the slot's workspace day, so yesterday's 8:45 is never missed overnight
+      if (x[0] === "morning" && (!wsDayAt(slot) || morningCounted(slot))) return;
+      if (lightSeenAt(S.status[x[0]]) < slot) v = x[1];
+    });
+    S.slotMemo = { key: key, v: v };
+    return v;
+  }
+  // Signal 3: a sent request no run took, with nothing seen on the light or a stop note since this view saw it.
+  function unclaimedSent() {
+    if (declineSeen()) return false;
+    var rs = reqState(), r = S.req, L = S.status.update || {};
+    if (!rs || !rs.unclaimed || !r || !r.fire || r.fire.state !== "sent") return false;
+    if (S.life.moved && S.reqSeenAt && S.life.moved > S.reqSeenAt) return false;
+    if (L.stop_at && reqMs(L.stop_at) > reqMs(r.at) + CLOCK_SKEW_LOG_S * 1000) return false;
+    return true;
+  }
   // The page is updated by the Update (cr1#1722): "Updated" is its last good
   // run. "Couldn't update" when the newest one failed, or another part failed
   // after the last good one (a tie counts as the failure). An Update whose
   // save failed says how many changes it could not save, from the count its
   // own light carries (ruling of review of #1734, item 5). One more queued
   // behind a running one still reads "Updating…". Maintenance is not on the line.
+  // S1-P12 (5.12): the row that wins, then the stop note, then the owner clause,
+  // each joined by the built line's last character (158db M4).
   function statusLine(view) {
+    var row = topRow(view), line = row.line;
+    var join = function (a, b) { return !b ? a : (/[.…?!"”’]$/.test(a) ? a + " " + b : a + ". " + b); };
+    var L = S.status.update || {};
+    var stop = L.state !== "running" && L.stop_reason && (reqMs(L.stop_at) > reqMs(L.at) || (L.state === "error" && L.stop_reason !== L.line)) ? String(L.stop_reason) : "";
+    if (stop && row.n !== 1 && line.indexOf("Last stop:") < 0) line = join(line, "Last stop: " + stop.replace(/\.$/, "") + ".");
+    var c = S.counts;
+    if (c && c.owner === null && typeof c.line === "string" && c.line) line = join(line, c.line);
+    return line;
+  }
+  function topRow(view) {
+    var R = function (n, line) { return { n: n, line: line }; };
     // cr1#1784 part B (seen on a real seat): the line names the part that is running, not only "Updating…"
     if (SEQ.starting || (view && view.anyRunning) || updateQueued) {
       var running = LEGS.filter(function (l) { return isRunning(l[0]); }).map(function (l) { return l[1]; });
       if (!running.length && isRunning("morning")) running = ["Morning"];
       // review round 1, should i: the Update alone is just "Updating…"
-      return running.length && !(running.length === 1 && running[0] === "Update") ? "Updating: " + running.join(", ") + "…" : "Updating…";
+      return R(1, running.length && !(running.length === 1 && running[0] === "Update") ? "Updating: " + running.join(", ") + "…" : "Updating…");
     }
-    var up = legState("update"), sv = (S.status.update || {}).saved;
-    if (legBad(up) && sv && sv.failed > 0) return COULDNT_SAVE + sv.failed + " of your changes";
-    var r = up, ok = r.state === "done" && r.at ? r.at : "";
+    var L = S.status.update;
+    // Row 2: the update's light is dead (it carries limits). Saved by the first update after the run's newest held claim lapses.
+    if (L && L.state === "running" && beatLimit(L) && lightDead(L)) {
+      var held = 0;
+      S.choices.forEach(function (c) { if (!c.applied && c.claimed_by && c.claimed_by === L.run_id) held = Math.max(held, reqMs(c.claimed_at) || 0); });
+      var from = held || reqMs(L.claimed_at) || reqMs(L.at), lim = L.limits || {};
+      var stale = typeof lim.claim_stale_s === "number" && lim.claim_stale_s > 0 ? lim.claim_stale_s * 1000 : CLAIM_MS;
+      return R(2, "The last update stopped partway. Nothing is lost: your changes are saved by the first update after " + fmtTime(new Date(from + stale).toISOString()) + ".");
+    }
+    // Row 3: today's trouble check, whole (158az c2). Two states leave it: the
+    // dead light above, and a sent request signal 3 takes (row 7) or a
+    // decline covers (row 4). A paused Update keeps its own line (c17).
+    var up = legState("update"), sv = (L || {}).saved;
+    if (up.req && up.unclaimed && offFresh(TASKS.update)) return R(3, PAUSED_LINE);
+    // a failed Morning today keeps its own line (row 8), never covered by computer off (158az c2)
+    var mst = legState("morning"), moBad = legBad(mst) && mst.at && dayKey(new Date(mst.at)) === dayKey(new Date());
+    // review of 7a2986a62 M2 (158gq): a sent request leaves row 3 only when row 7 takes it (a fresh
+    // listing that says the Update is on, no failed Morning today) or a decline covers it
+    var un = unclaimedSent();
+    if (un && !onFresh(TASKS.update)) relistMaybe();
+    var leaves = up.req && up.unclaimed && ((un && onFresh(TASKS.update) && !moBad) || declineSeen());
+    if (legBad(up) && !leaves && sv && sv.failed > 0) return R(3, COULDNT_SAVE + sv.failed + " of your changes");
+    var ok = L && L.state === "done" && L.at ? L.at : "";
     var worst = null;
     LEGS.forEach(function (l) {
       var st = legState(l[0]);
+      if (l[0] === "update") {
+        if (leaves) st = { state: "idle" };
+        // the error light itself, even behind an unanswered request
+        if (L && L.state === "error" && !legBad(st)) st = { state: "error", line: L.line || "", at: L.at };
+      }
       if (legBad(st) && (!ok || !after(ok, st.at)) && (!worst || after(st.at, worst.at))) worst = st;
     });
-    if (worst) return COULDNT_UPDATE + lineReason(worst, "a part did not finish");
-    // cr1#1784 part B (ruling 135e): when nothing ran, cr1#1811's line says so, never over a failure (review round 1, should i)
-    if (typeof lrNote === "function") { var lr = ""; try { lr = lrNote() || ""; } catch (e) { lr = ""; } if (lr) return String(lr); }
-    // cr1#1722 step 2: the morning's one line, until an update after it
+    if (worst) return R(3, COULDNT_UPDATE + lineReason(worst, "a part did not finish"));
+    // Row 4: a usage decline (off until probe T, 158az B)
+    if (declineSeen()) return R(4, "Your Update did not run: the Claude app reached its usage limit and declined it. It clears on its own; press Go if you want it now.");
+    // Row 5: presses or page rows the book still owes, over 7 days old
+    if (S.oldOwed > 0) return R(5, "These changes are more than a week old");
+    // Row 6: the off-limits list is 24 hours or older; live reads have stopped
+    var wa = liveWallAge();
+    if (wa >= 0 && !(wa <= LIVE_WALL_MAX_MS)) return R(6, "Live mail is paused: the off-limits list is " + Math.floor(wa / 3600000) + " hours old");
+    // Row 7: computer off, only on a listing taken in the last 10 minutes that says the task is on (158az c5)
+    var miss = missedSlot(), gone = listingAbsent();
+    if ((miss || un || gone) && !moBad) {
+      relistMaybe();
+      if ((miss && onFresh(miss)) || ((un || gone) && onFresh(TASKS.update))) return R(7, "Your computer is off. Changes are saved here and reach your book when it is back.");
+    }
+    // Row 8 (cr1#1722 step 2): the morning's one line, until an update after it
     var mo = S.status.morning || {}, ms = legState("morning");
     if (!mo.pressed && ms.at && dayKey(new Date(ms.at)) === dayKey(new Date()) && (!ok || !after(ok, ms.at))) {
-      if (ms.state === "running") return "Morning running…";
-      if (ms.state === "done") return "Morning ready " + fmtTime(ms.at);
-      if (legBad(ms)) return lineReason(ms, "The morning did not finish") + ".";
+      if (ms.state === "running") return R(8, "Morning running…");
+      if (ms.state === "done") return R(8, "Morning ready " + fmtTime(ms.at));
+      if (legBad(ms)) return R(8, lineReason(ms, "The morning did not finish") + ".");
     }
-    if (!ok) return "Not updated yet";
+    // Row 9: S8 5.9's morning line (MM9 supplies mnNotRun; 158az change 7 (a))
+    if (typeof mnNotRun === "function") { var mn = ""; try { mn = mnNotRun() || ""; } catch (e) { mn = ""; } if (mn) return R(9, String(mn)); }
+    // Row 10
+    if (!ok) return R(10, "Not updated yet");
     var at = new Date(ok);
-    return "Updated " + (!isNaN(at) && dayKey(at) === dayKey(new Date()) ? fmtTime(ok) : (fmtWhen(ok) || ok));
+    return R(10, "Updated " + (!isNaN(at) && dayKey(at) === dayKey(new Date()) ? fmtTime(ok) : (fmtWhen(ok) || ok)));
   }
   function lineTrouble(line) { return String(line || "").indexOf(COULDNT_UPDATE) === 0 || String(line || "").indexOf(COULDNT_SAVE) === 0; }
 
@@ -3140,22 +3356,61 @@
   // start the timer). The hourly Apply stays the backstop. A fire carries no
   // text (cr1#651).
   // cr1#1722: the timer starts the one Update (the save, then the rebuild of
-  // what the presses changed), about two minutes after the last press. While
+  // what the presses changed), about a minute after the last press. While
   // an update runs the timer waits again, so the presses made meanwhile go in
   // the next one: one in flight, at most one behind it.
-  var APPLY_SOON_MS = 2 * 60 * 1000;
-  S.soon = { timer: null, fired: null, due: 0 };
+  // S1-P11 (Q2, S1 5.14): about a minute, restarted by each press. The two-view
+  // lease (S1 5.10) lives on its own, no longer tied to the wait.
+  var APPLY_SOON_MS = 60 * 1000;
+  var APPLY_LEASE_MS = 60 * 1000;
+  // S1 5.18: how far the run's clock and a page's may disagree before a time
+  // read across them means anything (the run's CLOCK_SKEW_LOG_S).
+  var CLOCK_SKEW_LOG_S = 60;
+  S.soon = { timer: null, fired: null, due: 0, pageSeen: {} };
   function isSend(c) { return !!c && c.action === "send"; }
+  // S1 5.9: a confirmed send no run claimed within the run's 15 minutes, plus a
+  // margin, comes back (the page's clock, so it shows with the computer off).
+  // Review C-2: before its text comes back, the page closes the press
+  // (`applied: true`, `outcome: lapsed`), read fresh and only while no run has
+  // claimed it, so no later run can claim and send it: a run's claim is pinned
+  // to the version it read and skips an applied press, so a run that read it
+  // before this write fails its claim and reads it again. A press a run
+  // claimed, or wrote lapsed, needs nothing; a write that does not land
+  // leaves the send waiting, and nothing is drawn back.
+  var SEND_RUN_MAX_AGE_S = 900, SEND_PAGE_LAPSE_MARGIN_S = 120;
+  var SEND_BACK_LINE = "This send waited too long, so it was not sent. Your text is here; press Send when you are ready.";
+  function sendLapsedHere(c) { return isSend(c) && c.kind === "inbox" && c.confirmed === true && !c.applied && !c.applied_at && !c.claimed_by && Date.now() - reqMs(c.created_at) > (SEND_RUN_MAX_AGE_S + SEND_PAGE_LAPSE_MARGIN_S) * 1000; }
+  function closeLapsedSends() {
+    if (!db) return;
+    S.choices.forEach(function (c) {
+      if (!sendLapsedHere(c) || S.backTried[c.id]) return;
+      S.backTried[c.id] = true;
+      var ref = db.collection("choices").doc(c.id);
+      ref.get().then(function (s) {
+        var d = s && s.exists ? s.data() : null;
+        if (!d || d.applied || d.applied_at || d.claimed_by) return null;
+        return ref.update({ applied: true, applied_at: nowIso(), result: { outcome: "lapsed", reason: "page_lapse", line: SEND_BACK_LINE } });
+      }).then(null, function () { delete S.backTried[c.id]; });
+    });
+  }
+  // The page closes, and then draws back, the next waiting send when its time is up.
+  function sendBackArm() {
+    if (S.backTimer) { clearTimeout(S.backTimer); S.backTimer = null; }
+    var soon = 0, gap = (SEND_RUN_MAX_AGE_S + SEND_PAGE_LAPSE_MARGIN_S) * 1000 + 1000;
+    S.choices.forEach(function (c) { if (isSend(c) && c.kind === "inbox" && c.confirmed === true && !c.applied && !c.claimed_by && !S.backTried[c.id]) { var due = sendLapsedHere(c) ? Date.now() : reqMs(c.created_at) + gap; if (!soon || due < soon) soon = due; } });
+    if (soon) S.backTimer = setTimeout(function () { S.backTimer = null; closeLapsedSends(); sendBackArm(); }, Math.max(1000, soon - Date.now()));
+  }
   function sendWaits() { return waitingChoices().some(isSend); }
   function taskOn(leg) { var t = trig(TASKS[LEG_TASK[leg] || leg]); return !!(t && t.enabled); }
   function soonSet(ms) {
+    S.soon.lapse = false;
     S.soon.due = Date.now() + ms;
     S.soon.timer = setTimeout(applySoonFire, ms);
   }
   function applySoonArm(row) {
     if (isSend(row)) { renderWaiting(); return; }
     if (S.soon.timer) clearTimeout(S.soon.timer);
-    S.soon.timer = null;
+    S.soon.timer = null; S.soon.lapse = false;
     if (waitingChoices().length) soonSet(APPLY_SOON_MS);
     renderWaiting();
   }
@@ -3163,7 +3418,7 @@
   // minutes, waited for the hourly update (none after 3:30 PM). Arm if not
   // armed, never moving a timer that is set: once the page's choices and
   // lights have both arrived (and its tasks are listed), when an update ends,
-  // and when the tab is shown again. It waits what is left of the two minutes
+  // and when the tab is shown again. It waits what is left of the minute
   // since the newest waiting press, and never less than SOON_FLOOR_MS, so an
   // ended run's saved flags land before anything is counted; at a run's end
   // only a press made after that run started arms it (one the run saw and
@@ -3193,19 +3448,39 @@
     var at = soonMs(st.at); return !w.some(function (c) { return soonMs(c.created_at) > at; });
   }
   function soonHeld(w) { return soonLightHolds(w) || soonRecentlyFired(w) || soonCapped(w); }
-  function soonWaiting() { return waitingChoices().filter(function (c) { return !claimed(c); }); }
+  // S1-P11: a send arms nothing and holds back nothing else (D41, Q29); a direct
+  // page action the book has not recorded yet waits like a press (S1 5.10).
+  function soonWaiting() {
+    return S.choices.filter(function (c) {
+      if (c.by_page === true && c.book_recorded === false) return true;
+      return !c.applied && !claimed(c) && !isSend(c);
+    });
+  }
   function soonNoteFired(w) {
     var m = soonMark(w), n = m ? (m.n || 1) + 1 : 1;
     try { localStorage.setItem(soonKey(), JSON.stringify({ set: soonSetId(w), at: Date.now(), n: n })); } catch (e) {}
   }
   function applySoonEnsure(since) {
-    if (S.soon.timer && Date.now() < S.soon.due + SOON_LATE_MS) return;
+    // fix check 158de M1: a lapse timer never holds back a press that waits now; it gives way to that press's own wait
+    var lapsing = !!(S.soon.timer && S.soon.lapse);
+    if (S.soon.timer && Date.now() < S.soon.due + SOON_LATE_MS && !(lapsing && soonWaiting().length)) return;
     // a timer long past its time was dropped (a hidden tab on a phone): set it again
-    if (S.soon.timer) { clearTimeout(S.soon.timer); S.soon.timer = null; }
+    if (S.soon.timer) { clearTimeout(S.soon.timer); S.soon.timer = null; S.soon.lapse = false; }
     if (!db || !choicesReady || !statusReady) return;
-    var w = soonWaiting(); if (!w.length) return;
-    if (since && !w.some(function (c) { return soonMs(c.created_at) > soonMs(since); })) return;
-    if (soonHeld(w)) return;
+    // S1 5.10, "Lapsed claims" (review S-P11-5): presses a run claimed and
+    // left wait only for its claim; a timer marked as the lapse timer is set
+    // for the earliest `claimed_at` plus `claim_stale_s` (the light's limits,
+    // else 20 minutes), whenever no press timer is set.
+    var armLapse = function () {
+      var lim = (S.status.update || {}).limits, stale = lim && typeof lim.claim_stale_s === "number" && lim.claim_stale_s > 0 ? lim.claim_stale_s * 1000 : CLAIM_MS;
+      var lapse = 0;
+      S.choices.forEach(function (c) { if (claimed(c) && !isSend(c)) { var due = soonMs(c.claimed_at) + Math.max(stale, CLAIM_MS) + 1000; if (!lapse || due < lapse) lapse = due; } });
+      if (lapse) { soonSet(Math.max(SOON_FLOOR_MS, lapse - Date.now())); S.soon.lapse = true; }
+    };
+    var w = soonWaiting();
+    if (!w.length) { armLapse(); return; }
+    if (since && !w.some(function (c) { return soonMs(c.created_at) > soonMs(since); })) { armLapse(); return; }
+    if (soonHeld(w)) { armLapse(); return; }
     var newest = Math.max.apply(null, w.map(function (c) { return soonMs(c.created_at); }));
     var left = newest ? APPLY_SOON_MS - (Date.now() - newest) : 0;
     soonSet(Math.max(SOON_FLOOR_MS, Math.min(APPLY_SOON_MS, left)));
@@ -3215,13 +3490,15 @@
   window.addEventListener("pageshow", function () { applySoonEnsure(); });
   function applySoonFire() {
     S.soon.timer = null;
-    if (!waitingChoices().length || !wired || !taskOn("update") || sendWaits()) { renderWaiting(); return; }
+    if (!soonWaiting().length || !wired || !taskOn("update")) { renderWaiting(); if (!soonWaiting().length) applySoonEnsure(); return; }
+    // Review M-P11-1 (decision 158ay, option a): only the Update script honours
+    // the request's `sends: "hold"`. A prose run, and a light that names no
+    // `path`, claims every confirmed send, so while a send waits the timer
+    // fires nothing, as decision 35 had it; the hourly update, Update now or Go saves them.
+    if (sendWaits() && (S.status.update || {}).path !== "script") { renderWaiting(); return; }
     if (SEQ.starting || isRunning("update")) { applySoonArm(); return; }
     if (soonHeld(soonWaiting())) { renderWaiting(); return; }
-    var doc = db ? db.doc("config/apply_soon") : null;
-    if (!doc || !doc.acquire) { applySoonGo(); return; }
-    doc.acquire({ holder: TAB_ID, ttlMs: APPLY_SOON_MS }).then(function (r) { if (r && r.acquired) applySoonGo(); else applySoonArm(); },
-      function () { applySoonArm(); });
+    applySoonGo();
   }
   // The Apply button's part (Apply, then the refresh it arms), without ever
   // switching a task on: Apply fires as it is, and the refresh follows only
@@ -3229,11 +3506,14 @@
   function applySoonGo() {
     var t = trig(TASKS.update), stamp = nowIso();
     if (!t || !t.enabled) { renderWaiting(); return; }
-    if (!SEQ.startedAt || !SEQ.full || runProgress() === LEGS.length) beginRun(stamp, false);
-    S.soon.fired = stamp; soonNoteFired(soonWaiting());
     // "touched": this run rebuilds only what the saved presses changed
-    markRunning(["update"], "touched").then(function () { return fire(t); }).then(function () { banner("Saving your changes."); },
-      function (e) { failLeg("update", e); banner(errLine(e, "Could not start the update"), true, errText(e)); });
+    startUpdate({ why: "press", scope: "touched", keepPaused: true, onGo: function () {
+      if (!SEQ.startedAt || !SEQ.full || runProgress() === LEGS.length) beginRun(stamp, false);
+      S.soon.fired = stamp; soonNoteFired(soonWaiting());
+    } }).then(function () { banner("Saving your changes."); }, function (e) {
+      // another view's start is on its way, or holds the lease: wait again
+      if (e && e.code === "busy") { applySoonArm(); return; }
+      banner(errLine(e, "Could not start the update"), true, errText(e)); });
     renderWaiting();
   }
   // What the waiting line says about when the choices go: soon, on their way,
@@ -3242,14 +3522,17 @@
   function applySoonLine(w) {
     if (!wired) return "They go to your book once the page is connected to your tasks.";
     if (!taskOn("update")) return "Hub Update is paused, so they wait here. Press " + goWord() + " to save them.";
-    if (w.some(isSend)) return "A send is waiting, so they go at the next hourly update or when you press " + goWord() + ".";
+    // S1-P14 (S1 5.9): a handed send lapses after 15 minutes (the run refuses it, its text back on the row)
+    if (w.length && w.every(isSend)) return "A send goes at the next hourly update if that comes within 15 minutes, or press " + goWord() + "; otherwise it comes back to you.";
+    // fix check 158de M2: the timer starts nothing while a send waits behind a run that is not the script (M-P11-1)
+    if (sendWaits() && (S.status.update || {}).path !== "script") return "A send goes at the next hourly update if that comes within 15 minutes, or press " + goWord() + "; your other changes go with it.";
     if (soonCapped(soonWaiting())) return "The Hub tried to save them " + SOON_MAX_FIRES + " times and they are still here. Press " + goWord() + " to try again.";
     var a = legState("update"), aAt = new Date(a.at || "");
     var stuck = a.state === "no_answer" && !isNaN(aAt)
       && w.some(function (c) { return (c.created_at || "") <= (a.at || ""); });
-    if (stuck && !S.soon.timer) return "Your computer did not answer the last update, so they are saved here. They go at the next hourly update, or press " + goWord() + ".";
+    if (stuck && (!S.soon.timer || S.soon.lapse)) return "Your computer did not answer the last update, so they are saved here. They go at the next hourly update, or press " + goWord() + ".";
     if (isRunning("update")) return "An update is running; any still waiting go in the next one.";
-    if (S.soon.timer) return "They go to your book about two minutes after your last press.";
+    if (S.soon.timer && !S.soon.lapse) return "They go to your book about a minute after your last press.";
     return "They go to your book at the next update.";
   }
   // The round button's name as it reads now (cr1#1722).
@@ -3308,6 +3591,7 @@
       var exists = S.choices.some(function (c) { return c.id === row.id; }); if (!exists) S.choices.push(row); renderAll();
       if (typeof noteHandled === "function") noteHandled(row);
       if (typeof applySoonArm === "function") applySoonArm(row);
+      if (typeof sendBackArm === "function" && isSend(row)) sendBackArm();
       return row;
     }, function (e) { banner("That press was not saved; try again.", true, errText(e)); if (typeof pressLost === "function") pressLost(); return null; });
   }
@@ -4243,7 +4527,7 @@
   function saveNow(row) {
     if (!row || !row.id) return;
     if (!wired) { banner("Saved here; it goes to your book once the page is connected."); return; }
-    if (!onlyAddsWait()) { banner("Saved here; it goes to your book with your other changes, in about two minutes."); return; }
+    if (!onlyAddsWait()) { banner("Saved here; it goes to your book with your other changes, in about a minute."); return; }
     var last = S.addFiredAt || 0;
     // cr1#1722: never switches a paused task on (cr1#914), like the timer
     if (SEQ.starting || isRunning("update") || !taskOn("update") || Date.now() - last < 60000) { banner("Saved here; it goes to your book at the next update."); return; }
@@ -5042,7 +5326,7 @@
     if (!done || !done.result) return "";
     var u = (S.choices || []).filter(function (c) { return c.kind === "commitment" && c.action === "unassign" && c.input === done.id; })[0];
     if (u) return u.applied ? resultTag(u) : waitTag(u, "undo waiting") + undoBtn(u, "Keep the move: take this back before it reaches your book");
-    return resultTag(done) + (done.result.outcome === "applied" ? '<button class="act undo" type="button" data-mmunmove="' + esc(done.id) + '" title="Put it back on the project it was on; it is saved in about two minutes">Undo</button>' : "");
+    return resultTag(done) + (done.result.outcome === "applied" ? '<button class="act undo" type="button" data-mmunmove="' + esc(done.id) + '" title="Put it back on the project it was on; it is saved in about a minute">Undo</button>' : "");
   }
   // cr1#1658 change 4: what this page made from a message's thread, each
   // with its Undo while it waits to be saved and its line once Apply ran.
@@ -5699,6 +5983,12 @@
     return !c.thread_id || !it.thread_id || c.thread_id === it.thread_id;
   }
   function inboxChoice(it) { for (var i = 0; i < S.choices.length; i++) { var c = S.choices[i]; if (!c.applied && samePress(c, it)) return c; } return null; }
+  // S1 5.9: the row's newest press, when it is a send that came back (P11 draws both lapses)
+  function sendBack(it) {
+    var last = null;
+    S.choices.forEach(function (c) { if (samePress(c, it) && (!last || (c.created_at || "") > (last.created_at || ""))) last = c; });
+    return last && last.action === "send" && last.applied && last.result && last.result.outcome === "lapsed" ? last : null;
+  }
   function inboxResults(it) { return S.choices.filter(function (c) { return c.applied && samePress(c, it); }); }
   function inboxResult(it) {
     var best = null;
@@ -6585,7 +6875,7 @@
   function homeUndoActs(press) {
     var u = unassignOf(press);
     if (u && !u.applied) return { tag: waitTag(u, "undo waiting"), acts: undoBtn(u, "Keep the move: take the Undo back before it reaches your book") };
-    return { tag: u && u.applied ? resultTag(u) : "", acts: '<button class="act undo" data-nhact="unassign" data-nhid="' + esc(press.id) + '" title="Put it back under No home yet; it is saved in about two minutes">Undo</button>' };
+    return { tag: u && u.applied ? resultTag(u) : "", acts: '<button class="act undo" data-nhact="unassign" data-nhid="' + esc(press.id) + '" title="Put it back under No home yet; it is saved in about a minute">Undo</button>' };
   }
   function movedFromPage(shown, q) {
     // The moves this page applied and has not taken back, whose item is no
@@ -6614,7 +6904,7 @@
     var box = nhNew();
     if (Object.prototype.hasOwnProperty.call(box, r.id)) {
       return { tag: tag, acts: '<input class="when" data-nhname="' + esc(r.id) + '" maxlength="' + NEW_STREAM_CAP + '" aria-label="Name of the new ' + esc(word("work_stream")) + '" placeholder="Name of the new ' + esc(word("work_stream")) + '" value="' + esc(box[r.id]) + '">'
-        + '<button class="act primary" data-nhact="newsave" data-nhid="' + esc(r.id) + '" title="Keep this; it is saved in about two minutes">Save</button>'
+        + '<button class="act primary" data-nhact="newsave" data-nhid="' + esc(r.id) + '" title="Keep this; it is saved in about a minute">Save</button>'
         + '<button class="act" data-nhact="newcancel" data-nhid="' + esc(r.id) + '">Cancel</button>' };
     }
     var opts = noHomeStreams().map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name || s.id) + "</option>"; }).join("");
@@ -6728,7 +7018,7 @@
     if (last && (!last.applied || (edLanded(last) && !edUndone(last)))) return edPressActs(last);
     if (last) tag = edPressActs(last);
     if (edHas(edKey("person_edit", n + "|" + f))) return tag + edInput("person_edit", n, "The " + ED_FIELDS[f].toLowerCase(), f);
-    return tag + '<button class="act" data-edact="open" data-edkind="person_edit" data-edn="' + esc(n) + '" data-edfield="' + f + '" data-edval="' + esc(current || "") + '" title="Change their ' + ED_FIELDS[f].toLowerCase() + '; it is saved in about two minutes">' + ED_FIELDS[f] + "</button>";
+    return tag + '<button class="act" data-edact="open" data-edkind="person_edit" data-edn="' + esc(n) + '" data-edfield="' + f + '" data-edval="' + esc(current || "") + '" title="Change their ' + ED_FIELDS[f].toLowerCase() + '; it is saved in about a minute">' + ED_FIELDS[f] + "</button>";
   }
   function edLanded(c) { return !!c && !!c.applied && !!c.result && c.result.outcome === "applied"; }
   function edUndoOf(press) {
@@ -6737,7 +7027,7 @@
     return best;
   }
   function edUndone(press) { var u = edUndoOf(press); return !!u && !!u.applied && !!u.result && (u.result.outcome === "applied" || u.result.outcome === "already"); }
-  function edUndoBtn(press) { return '<button class="act undo" data-edact="undo" data-edid="' + esc(press.id) + '" title="Put it back as it was; it is saved in about two minutes">Undo</button>'; }
+  function edUndoBtn(press) { return '<button class="act undo" data-edact="undo" data-edid="' + esc(press.id) + '" title="Put it back as it was; it is saved in about a minute">Undo</button>'; }
   function edPressActs(c) {
     // What one press shows: waiting with its Undo, its result, and after it
     // landed the Undo that takes it back (one at a time).
@@ -6753,7 +7043,7 @@
     var k = edKey(kind, field ? n + "|" + field : n), fa = field ? '" data-edfield="' + field : "";
     return '<input class="when" data-edname="' + esc(k) + (field ? '" data-edfield="' + field : "") + '" maxlength="' + (field ? ED_FIELD_CAP : ED_CAP[kind]) + '" aria-label="' + esc(label) + '" placeholder="' + esc(label) + '" value="' + esc(edBox()[k]) + '">'
       + (kind === "commitment_edit" && !field ? edDueInput(k) : "")
-      + '<button class="act primary" data-edact="save" data-edkind="' + kind + '" data-edn="' + esc(n || "") + fa + '" title="Keep this; it is saved in about two minutes">Save</button>'
+      + '<button class="act primary" data-edact="save" data-edkind="' + kind + '" data-edn="' + esc(n || "") + fa + '" title="Keep this; it is saved in about a minute">Save</button>'
       + '<button class="act" data-edact="cancel" data-edkind="' + kind + '" data-edn="' + esc(n || "") + fa + '">Cancel</button>';
   }
   // cr1#1383 slice 4, PR 2: a commitment's Edit carries its due date beside
@@ -6773,7 +7063,7 @@
     if (last) tag = edPressActs(last);
     var label = kind === "priority_edit" ? "Edit wording" : kind === "commitment_edit" ? "Edit" : "Rename";
     if (edHas(edKey(kind, n))) return tag + edInput(kind, n, kind === "priority_edit" ? "The priority in your words" : kind === "commitment_edit" ? "The commitment in your words" : "The new name");
-    return tag + '<button class="act" data-edact="open" data-edkind="' + kind + '" data-edn="' + esc(n) + '" data-edval="' + esc(current || "") + (kind === "commitment_edit" ? '" data-eddueval="' + esc(String(due || "").slice(0, 10)) + '" title="Change its words or its date; it is saved in about two minutes' : "") + '">' + label + "</button>";
+    return tag + '<button class="act" data-edact="open" data-edkind="' + kind + '" data-edn="' + esc(n) + '" data-edval="' + esc(current || "") + (kind === "commitment_edit" ? '" data-eddueval="' + esc(String(due || "").slice(0, 10)) + '" title="Change its words or its date; it is saved in about a minute' : "") + '">' + label + "</button>";
   }
   function edTag(kind, n) {
     // On a row whose Rename sits on its card: the press's state, seen without opening it.
@@ -6808,7 +7098,7 @@
   // outside the fold: "You told it: <note>" with Take back, the note's Undo.
   var CTX_LABEL = "Add context";
   function ctxPresses(kind, n) { return (S.choices || []).filter(function (c) { return c.kind === kind && c.action === "context" && String(c.n || "") === String(n || ""); }); }
-  function ctxTakeBack(c) { return '<button class="act undo" data-edact="undo" data-edid="' + esc(c.id) + '" title="Take the note off your book; it is saved in about two minutes">Undo</button>'; }
+  function ctxTakeBack(c) { return '<button class="act undo" data-edact="undo" data-edid="' + esc(c.id) + '" title="Take the note off your book; it is saved in about a minute">Undo</button>'; }
   function ctxActs(c) {
     if (!c.applied) return waitTag(c, "note waiting") + undoBtn(c, "Take this back before it reaches your book");
     if (!edLanded(c)) return resultTag(c);
@@ -6831,7 +7121,7 @@
     var k = edKey(kind, n + "|context"), shown = "";
     ctxPresses(kind, n).sort(edNewest).reverse().forEach(function (c, i, all) { if (!c.applied || (edLanded(c) && !edUndone(c)) || i === all.length - 1) shown += '<div class="parts">' + ctxActs(c) + "</div>"; });
     var inner = (lines || []).filter(Boolean).map(function (l) { return '<div class="sub">' + l + "</div>"; }).join("")
-      + (edHas(k) ? "" : '<div class="parts"><button class="act" data-edact="open" data-edkind="' + kind + '" data-edn="' + esc(n) + '" data-edfield="context" title="A note for your book; it is saved in about two minutes">' + CTX_LABEL + "</button></div>");
+      + (edHas(k) ? "" : '<div class="parts"><button class="act" data-edact="open" data-edkind="' + kind + '" data-edn="' + esc(n) + '" data-edfield="context" title="A note for your book; it is saved in about a minute">' + CTX_LABEL + "</button></div>");
     return '<details class="more"><summary>More</summary>' + inner + "</details>"
       + (edHas(k) ? '<div class="parts">' + edInput(kind, n, "What should it know?", "context") + "</div>" : "") + shown;
   }
@@ -7009,7 +7299,7 @@
   function explainText(key) {
     if (key === "work_stream") return capW(aWord(word("work_stream"))) + " is one piece of ongoing work, such as a client or a deal. The " + word("thread", true) + " under it are its smaller pieces, each gathering its own meetings, emails and promises.";
     if (key === "review") return "To confirm holds what the system noticed and wants your yes or no on, such as a new person to put on file. Nothing changes until you answer.";
-    if (key === "go") return "Go starts your day: the first press each day runs the whole morning, your meeting briefs, your inbox and an update. After that the button reads Update now: it saves anything you pressed and rebuilds this page from your book. You rarely need it, because what you press here saves itself to your book about two minutes later, and the page is rebuilt every hour. A send waits for the hourly update or Update now. Open a brief with Open prep on its row in Calendar.";
+    if (key === "go") return "Go starts your day: the first press each day runs the whole morning, your meeting briefs, your inbox and an update. After that the button reads Update now: it saves anything you pressed and rebuilds this page from your book. You rarely need it, because what you press here saves itself to your book about a minute later, and the page is rebuilt every hour. A send waits up to 15 minutes for the hourly update or Update now, then comes back to you. Open a brief with Open prep on its row in Calendar.";
     return "";
   }
   function explainTarget(key) {
@@ -7557,7 +7847,7 @@
     // or standing on the card, the button under More.
     ctxPresses("person_edit", p.id).sort(edNewest).reverse().forEach(function (c, i, all) { if (!c.applied || (edLanded(c) && !edUndone(c)) || i === all.length - 1) r.card += '<div class="parts">' + ctxActs(c) + "</div>"; });
     if (edHas(edKey("person_edit", p.id + "|context"))) r.box += pEdBox("context", edInput("person_edit", p.id, "What should it know?", "context"));
-    else r.more += '<button class="act" data-edact="open" data-edkind="person_edit" data-edn="' + esc(p.id) + '" data-edfield="context" title="A note for your book; it is saved in about two minutes">' + CTX_LABEL + "</button>";
+    else r.more += '<button class="act" data-edact="open" data-edkind="person_edit" data-edn="' + esc(p.id) + '" data-edfield="context" title="A note for your book; it is saved in about a minute">' + CTX_LABEL + "</button>";
     return r;
   }
   function personRow(p, i, home) {
@@ -9331,7 +9621,7 @@
     // What one row of a pressed pile shows, with its own Undo where its verb has one.
     if (!c.applied) return waitTag(c, def.wait + " waiting") + undoBtn(c, "Take this one back before it reaches your book");
     if (!edLanded(c)) return resultTag(c);
-    var b = wkBackOf(c), own = WK_BACK[c.action] ? '<button class="act undo" data-wkback="' + esc(c.id) + '" title="Put this one back; it is saved in about two minutes">Undo</button>' : "";
+    var b = wkBackOf(c), own = WK_BACK[c.action] ? '<button class="act undo" data-wkback="' + esc(c.id) + '" title="Put this one back; it is saved in about a minute">Undo</button>' : "";
     if (!b) return resultTag(c) + own;
     if (!b.applied) return resultTag(c) + waitTag(b, "undo waiting") + undoBtn(b, "Keep the change: take the Undo back before it reaches your book");
     if (wkBackFailed(b)) return resultTag(c) + resultTag(b) + own;
@@ -9507,7 +9797,7 @@
     // offered; otherwise one line. How much the piles hold is its popover.
     var cards = WK_PILES.map(wkPileCard).join(""), head;
     if (why) head = "<h2>Big piles</h2>" + '<div class="quiet">' + esc(why) + "</div>";
-    else if (cards) head = '<div class="wkhead"><h2>Big piles</h2>' + (inPiles ? '<span class="wktip">' + infoTip("Big piles", esc("One press each. Together they are " + inPiles + " of the " + wkCounts(p).open + " open, and nothing is written until it saves, about two minutes after your last press.")) + "</span>" : "") + "</div>";
+    else if (cards) head = '<div class="wkhead"><h2>Big piles</h2>' + (inPiles ? '<span class="wktip">' + infoTip("Big piles", esc("One press each. Together they are " + inPiles + " of the " + wkCounts(p).open + " open, and nothing is written until it saves, about a minute after your last press.")) + "</span>" : "") + "</div>";
     else head = "";   // cr1#1645 item 4: nothing is said when no big pile is offered
     putHtml(b, head + (cards ? '<div class="piles">' + cards + "</div>" : ""));
     putHtml(c, wkLanesHtml(p));
@@ -9620,7 +9910,7 @@
     var byId = {}; (pr.confirmed || []).forEach(function (p) { byId[p.id] = p; });
     var order = wkOrder().map(function (i) { return byId[i]; }).filter(Boolean), cap5 = num(pr.max_shown || WK_SHOWN), n = order.length;
     // cr1#1591: how the order works is one press away, beside the heading
-    var h = '<div class="wkhead"><h2>In your order</h2>' + (n ? '<span class="wktip">' + infoTip("In your order", esc("The first " + Math.min(cap5, n) + " lead. Move one up or down; the order is saved in about two minutes.")) + "</span>" : "") + "</div>"
+    var h = '<div class="wkhead"><h2>In your order</h2>' + (n ? '<span class="wktip">' + infoTip("In your order", esc("The first " + Math.min(cap5, n) + " lead. Move one up or down; the order is saved in about a minute.")) + "</span>" : "") + "</div>"
       + (n ? "" : '<div class="quiet">No priorities yet. Star a ' + esc(word("thread")) + " below, or add one in your words.</div>");
     if (S.wk.note) h += '<div class="quiet wknote" role="status">' + esc(S.wk.note) + "</div>";
     order.slice(0, cap5).forEach(function (p, i) { h += wkPrioRow(p, i, n); });
@@ -9666,7 +9956,7 @@
     if (c && !c.applied) return waitTag(c, "update waiting") + undoBtn(c, "Take this back before it reaches your book");
     var b = wkUndoOf("stream_edit", u.id);
     if (b && !b.applied) return waitTag(b, "take back waiting") + undoBtn(b, "Keep the update: take this back before it reaches your book");
-    return (b && b.result && b.result.outcome === "error" ? resultTag(b) : "") + '<button class="act undo" data-wktake="' + esc(u.id) + '" data-wktid="' + esc(u.thread_id) + '" title="Take this update off the thread; it is saved in about two minutes">Undo</button>';
+    return (b && b.result && b.result.outcome === "error" ? resultTag(b) : "") + '<button class="act undo" data-wktake="' + esc(u.id) + '" data-wktid="' + esc(u.thread_id) + '" title="Take this update off the thread; it is saved in about a minute">Undo</button>';
   }
   // The day an update was posted, where the viewer is (the moment is the book's).
   function wkDay(iso) { var d = new Date(iso); return !iso || isNaN(d) ? "" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); }
@@ -9675,7 +9965,7 @@
   }
   function wkPostBox(key, tid) {
     return '<div class="addrow"><input class="when" data-wkpost="' + esc(key) + '" maxlength="' + WK_UPDATE_CAP + '" aria-label="Post an update" placeholder="Post an update on this ' + esc(word("thread")) + '" value="' + esc(S.wk.post[key] || "") + '">'
-      + '<button class="act primary" data-wkpostgo="' + esc(key) + '"' + (tid ? ' data-wktid="' + esc(tid) + '"' : "") + ' title="Keep this; it is saved in about two minutes">Post</button></div>';
+      + '<button class="act primary" data-wkpostgo="' + esc(key) + '"' + (tid ? ' data-wktid="' + esc(tid) + '"' : "") + ' title="Keep this; it is saved in about a minute">Post</button></div>';
   }
   function wkPost(key, tid) {
     var said = String(S.wk.post[key] || "").replace(/\s+/g, " ").trim().slice(0, WK_UPDATE_CAP);
@@ -9867,7 +10157,7 @@
     // nothing to review, nothing just cleared and nothing to say: no card
     if (!n && !projects.length && !line && !cleared.length) { putHtml(el, ""); return; }
     var h = '<details class="wkfold sy" id="syfold"' + (st.open ? " open" : "") + "><summary>Still yours?" + (n ? '<span class="count info">' + n + "</span>" : "") + "</summary>";
-    h += '<div class="quiet">' + esc("Open items over " + num(f.days || 30) + " days old. Keep, mark done or drop each; nothing is written until it saves, about two minutes after your last press.") + "</div>";
+    h += '<div class="quiet">' + esc("Open items over " + num(f.days || 30) + " days old. Keep, mark done or drop each; nothing is written until it saves, about a minute after your last press.") + "</div>";
     if (line) h += '<div class="quiet">' + esc(line) + "</div>";
     if (syRefreshWaiting()) h += '<div class="quiet syasked">' + esc(SY_ASKED_LINE) + "</div>";
     projects.forEach(function (pj) { h += syProject(pj); });
@@ -10107,7 +10397,7 @@
   function tdItemState(c, def) {
     if (!c.applied) return waitTag(c, def.wait + " waiting") + undoBtn(c, "Take this one back before it reaches your book");
     if (!tdLanded(c)) return resultTag(c);
-    var b = tdBackOf(c, def), own = tdBackRow(c, def) ? '<button class="act undo" data-tdback="' + esc(c.id) + '" title="Put this one back; it is saved in about two minutes">Undo</button>' : "";
+    var b = tdBackOf(c, def), own = tdBackRow(c, def) ? '<button class="act undo" data-tdback="' + esc(c.id) + '" title="Put this one back; it is saved in about a minute">Undo</button>' : "";
     if (!b) return resultTag(c) + own;
     if (!b.applied) return resultTag(c) + waitTag(b, "undo waiting") + undoBtn(b, "Keep the change: take the Undo back before it reaches your book");
     if (!tdBackOk(b)) return resultTag(c) + resultTag(b) + own;
@@ -10195,7 +10485,7 @@
     var nhp = $("nhpile"); if (nhp) putHtml(nhp, nhPile());
     var line = tdLine(tdPile("clutter"));
     var unread = (t.errors || []).length ? '<div class="quiet">' + esc(TD_UNREAD_LINE) + "</div>" : "";
-    var head = '<div class="wkhead"><h2>Tidy' + (n ? " (" + n + ")" : "") + '</h2><span class="wktip">' + infoTip("Tidy", esc("Loose ends in your workspace. One press clears a pile; nothing is written until it saves, about two minutes after your last press, and Undo takes it back.")) + "</span></div>";
+    var head = '<div class="wkhead"><h2>Tidy' + (n ? " (" + n + ")" : "") + '</h2><span class="wktip">' + infoTip("Tidy", esc("Loose ends in your workspace. One press clears a pile; nothing is written until it saves, about a minute after your last press, and Undo takes it back.")) + "</span></div>";
     if (!tdFresh()) { putHtml(el, held ? head + '<div class="quiet">' + esc(TD_STALE_LINE) + "</div>" : ""); return; }
     if (!cards && !line) { putHtml(el, unread ? head + unread : ""); return; }
     putHtml(el, head + unread + line + (cards ? '<div class="piles">' + cards + "</div>" : ""));
@@ -10667,8 +10957,8 @@
     txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json", mp4: "video/mp4", webm: "video/webm" };
   var ATT_ACCEPT = ".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.md,.json,.mp4,.webm";
   var ATT_EMPTY = "Nothing attached yet. What you attach shows in the brief and stays with the meeting.";
-  var ATT_TIP = "A link, or a PDF, picture, text file or video of up to 20 MB. It reaches your book in about two minutes, shows in the next brief and stays with the meeting.";
-  var ATT_TIP_LINK = "A link. It reaches your book in about two minutes, shows in the next brief and stays with the meeting.";
+  var ATT_TIP = "A link, or a PDF, picture, text file or video of up to 20 MB. It reaches your book in about a minute, shows in the next brief and stays with the meeting.";
+  var ATT_TIP_LINK = "A link. It reaches your book in about a minute, shows in the next brief and stays with the meeting.";
   var ATT_FILE_OFF = "Attaching a file is not switched on for this page; paste a link.";
   var ATT_UNREAD = "The attachments could not be checked against the people you keep off limits, so none are listed.";
   var ATT_TWICE = "That file is already attached to this meeting.";
@@ -10717,7 +11007,7 @@
   // A landed one: Remove, a Remove waiting with its Undo, or nothing once removed.
   function attRemoveActs(mid, id) {
     var u = attRemoveOf(id);
-    var rm = '<button class="act" type="button" data-attact="remove" data-attmid="' + esc(mid) + '" data-attid="' + esc(id) + '" title="Take it off this meeting; it is saved in about two minutes">Remove</button>';
+    var rm = '<button class="act" type="button" data-attact="remove" data-attmid="' + esc(mid) + '" data-attid="' + esc(id) + '" title="Take it off this meeting; it is saved in about a minute">Remove</button>';
     if (!u) return rm;
     if (!u.applied) return waitTag(u, "remove waiting") + undoBtn(u, "Keep it: take the Remove back before it reaches your book");
     if (attRemoved(id)) return null;
@@ -10759,10 +11049,10 @@
     var head = attBookUnread() ? '<div class="quiet">' + esc(ATT_UNREAD) + "</div>" : (h || !whole ? "" : '<div class="quiet">' + esc(ATT_EMPTY) + "</div>");
     return head + h
       + '<div class="parts attadd">'
-      + (assetsState === "on" ? '<label class="attfile" tabindex="0" role="button" title="Pick one or more files; each stays with this meeting and reaches your book in about two minutes">' + (busy ? "Keeping " + busy + (busy === 1 ? " file" : " files") : "Attach a file")
+      + (assetsState === "on" ? '<label class="attfile" tabindex="0" role="button" title="Pick one or more files; each stays with this meeting and reaches your book in about a minute">' + (busy ? "Keeping " + busy + (busy === 1 ? " file" : " files") : "Attach a file")
         + '<input type="file" multiple hidden data-attfile="' + esc(mid) + '" data-attstart="' + start + '" accept="' + ATT_ACCEPT + '"></label>' : "")
       + '<input class="when" data-attlink="' + esc(mid) + '" maxlength="' + ATT_LINK_CAP + '" aria-label="Or paste a link" placeholder="Or paste a link" value="' + esc(st.link[mid] || "") + '">'
-      + '<button class="act" type="button" data-attact="link" data-attmid="' + esc(mid) + '" data-attstart="' + start + '" title="Attach this link; it reaches your book in about two minutes">Attach</button></div>'
+      + '<button class="act" type="button" data-attact="link" data-attmid="' + esc(mid) + '" data-attstart="' + start + '" title="Attach this link; it reaches your book in about a minute">Attach</button></div>'
       + (assetsState === "off" ? '<div class="quiet attoff">' + esc(ATT_FILE_OFF) + "</div>" : "")
       + (st.note[mid] ? noteRow({ kind: "fail", text: st.note[mid] }) : "");
   }
@@ -11372,9 +11662,9 @@
     // cr1#1694: the book says this save's Undo failed (after a Refresh the page may hold no Undo
     // press of its own): the save's line and the failure's, with Undo to retry and no fresh save
     // (ruling 78: a retry takes back only the facts still on the book; one that holds drops the save)
-    if (m.prep_saved && !press && m.prep_saved.undo_failed && !meetDone(pu)) { liveClear(m); return '<span class="tag ok">' + esc(m.prep_saved.line || "Saved.") + '</span><span class="tag err">' + esc(m.prep_saved.undo_failed) + '</span><button class="act undo" data-mundo="' + esc(m.prep_saved.press) + '" title="Try the take-back again; only what is still on your book is taken back, in about two minutes">Undo</button>'; }
+    if (m.prep_saved && !press && m.prep_saved.undo_failed && !meetDone(pu)) { liveClear(m); return '<span class="tag ok">' + esc(m.prep_saved.line || "Saved.") + '</span><span class="tag err">' + esc(m.prep_saved.undo_failed) + '</span><button class="act undo" data-mundo="' + esc(m.prep_saved.press) + '" title="Try the take-back again; only what is still on your book is taken back, in about a minute">Undo</button>'; }
     if (m.prep_saved && !press && pu && !meetDone(pu)) { liveClear(m); return '<span class="tag ok">' + esc(m.prep_saved.line || "Saved.") + "</span>" + resultTag(pu); }   // cr1#1671
-    if (m.prep_saved && !press && !meetDone(pu)) { liveClear(m); return '<span class="tag ok">' + esc(m.prep_saved.line || "Saved.") + '</span><button class="act undo" data-mundo="' + esc(m.prep_saved.press) + '" title="Take this save back; it is saved in about two minutes">Undo</button>'; }
+    if (m.prep_saved && !press && !meetDone(pu)) { liveClear(m); return '<span class="tag ok">' + esc(m.prep_saved.line || "Saved.") + '</span><button class="act undo" data-mundo="' + esc(m.prep_saved.press) + '" title="Take this save back; it is saved in about a minute">Undo</button>'; }
     var nd = (P.decide || []).length, ticks = inp.covered.length + inp.asked.length;
     var line = "Saves " + inp.decide.length + " of " + nd + " decisions, " + ticks + " ticked " + (ticks === 1 ? "item" : "items") + " and " + inp.answers.length + (inp.answers.length === 1 ? " answer" : " answers") + ". What is left carries to the next brief.";
     var last = press ? (edUndone(press) ? edUndoOf(press) : press) : pu;
@@ -12116,7 +12406,7 @@
     if (r.due) return '<span class="tag">' + esc("due " + fmtDate(String(r.due).slice(0, 10))) + "</span>";
     if (typeof edHas === "function" && edHas(edKey("commitment_edit", r.id))) return edActs("commitment_edit", r.id, r.title || "", "");
     return '<button type="button" class="act" data-edact="open" data-edkind="commitment_edit" data-edn="' + esc(r.id) + '" data-edval="' + esc(r.title || "")
-      + '" data-eddueval="" title="Give it a date; it is saved in about two minutes">Add date</button>';
+      + '" data-eddueval="" title="Give it a date; it is saved in about a minute">Add date</button>';
   }
   function mdStar(m, cid, act) {
     if (typeof boltBtn !== "function") return "";
@@ -14826,8 +15116,15 @@
       }
       return null;
     };
+    // S1-P12 (5.12 signal 2): the cloud row's `cron_expression` (UTC, as
+    // schedule_backend reads it), its `next_run_at` (raw: unreadable is not
+    // "none"), and `enabled === true` as the row says it. All three are
+    // unverified until probe T records the row's shapes, so each reads closed:
+    // any other shape gives the computer-off line nothing (158db SHOULD 8).
     return { id: r.id || r.trigger_id || r.triggerId || "", name: r.name || r.title || "", enabled: (r.enabled === false || r.paused === true) ? false : true,
-      lastRun: lastRunIso(r.last_run_at || r.lastRunAt || r.last_run), task: String(r.name || "").split(" - Command Room")[0].trim() };
+      lastRun: lastRunIso(r.last_run_at || r.lastRunAt || r.last_run), task: String(r.name || "").split(" - Command Room")[0].trim(),
+      cron: typeof r.cron_expression === "string" ? r.cron_expression : "", hasNext: r.next_run_at != null && r.next_run_at !== "",
+      nextRun: lastRunIso(r.next_run_at), onRaw: r.enabled === true && r.paused !== true };
   }
   function call(tool, input) { return mcp.callTool(server, tool, input); }
   function errText(e) { return e && e.code ? e.code + (e.message ? ": " + e.message : "") : String(e); }
@@ -14882,6 +15179,7 @@
   }
   function loadTriggers() {
     return listAllTriggers().then(function (all) {
+      S.trigOkAt = Date.now(); S.trigFailed = false;
       var suffix = " - Command Room (" + CFG.basename + ")";
       triggers = all.map(normTrigger).filter(function (t) { return t.name.indexOf(suffix) >= 0; });
       var missing = Object.keys(TASKS).filter(function (k) { return !trig(TASKS[k]); });
@@ -14893,7 +15191,11 @@
       // cr1#1799: a timer that fired before the tasks were listed found the page not connected.
       // The page's first listing only: Go lists again, and its own update saves what waits.
       if (wired && !S.soon.listed) { S.soon.listed = true; applySoonEnsure(); }
-    }, function (e) { banner(errLine(e, "Could not read your scheduled tasks"), true, errText(e)); });
+    }, function (e) {
+      // S1-P12: the top line's own re-list says nothing after its first failure
+      if (!(S.relisting && S.trigFailed)) banner(errLine(e, "Could not read your scheduled tasks"), true, errText(e));
+      S.trigFailed = true;
+    });
   }
   function trig(task) {
     var t = byName(task); if (t) return t;
@@ -14917,14 +15219,85 @@
   // payload ran without the computer's device tools, so it never reached the
   // folder; the same fire with no text did. Never put a message back here.
   function fire(t) { return call("fire_trigger", { trigger_id: t.id }); }
-  function markRunning(legs, scope) {
-    if (!db) return Promise.resolve();
-    // cr1#1638: each press names its run, so the run the page fired knows the
-    // running light as its own and a second refresh never takes it over.
-    // cr1#1809: the time of the last whole rebuild rides on the light; a press
-    // carries it forward, or the next run would rebuild everything.
-    var at = nowIso(); var ps = legs.map(function (leg) { var was = S.status[leg] || {}; S.status[leg] = { leg: leg, state: "running", line: "Started.", at: at, by_page: true, run_id: "page-" + leg + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) }; if (leg === "update") { S.status[leg].scope = scope === "touched" ? "touched" : "all"; if (typeof was.full_at === "string" && was.full_at) S.status[leg].full_at = was.full_at; } return db.doc("status/" + leg).set(S.status[leg]); });
-    renderLights(); return Promise.all(ps);
+  // S1-P11 (S1 5.10): every Update start is one function: the lease, a fresh
+  // read of `requests/update`, the request (a whole `set`, page only), the fire,
+  // then the request again with how the fire went. The page writes no
+  // `status/update` but its mark (`markUpdate`, owner ruling 170); a prose
+  // run, which reads no request, rebuilds whole (coordinator decision 158c (1))
+  // unless a press's mark says touched.
+  // A view stands down while the update is live, its own or another view's
+  // request included (`legState`), and when the lease is held elsewhere.
+  var UPDATE_BUSY_LINE = "An update is already on its way.";
+  // Owner ruling 170 (decision 158hz): a press's start marks the update's light
+  // again beside its request, in v6.12.9's markRunning shape: `by_page`, a run
+  // id the run keeps as its own, and `scope: "touched"`, the one thing CH
+  // refresh_start narrows a run on, so the run rebuilds only what the presses
+  // changed. The last whole rebuild (`full_at`, cr1#1809) is carried on, or the
+  // run would rebuild everything. Any other start writes it only over a page
+  // mark still up, as `all`, so Update now never inherits a press's touched.
+  // The mark carries no `limits`: until a run answers, the request stands in
+  // for it (`legState`), so "did not start" is noClaimMs's 240 s. A refused
+  // mark narrows nothing (the run rebuilds whole); the answer is how to put
+  // back the light the start found, for a fire that fails.
+  function markUpdate(scope) {
+    if (!db) return Promise.resolve(null);
+    var ref = db.doc("status/update"), was = S.status.update || null;
+    var d = { leg: "update", state: "running", line: "Started.", at: nowIso(), by_page: true,
+      run_id: "page-update-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), scope: scope === "touched" ? "touched" : "all" };
+    if (was && typeof was.full_at === "string" && was.full_at) d.full_at = was.full_at;
+    var mine = function () { var c = S.status.update; return !!(c && c.by_page && c.run_id === d.run_id); };
+    S.status.update = d; renderLights();
+    return ref.set(d).then(function () {
+      return function () { if (!mine()) return; S.status.update = was; renderLights(); (was ? ref.set(was) : ref.delete()).then(null, function () {}); };
+    }, function () { if (mine()) { S.status.update = was; renderLights(); } return null; });
+  }
+  function reqId() { return "req-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function reqCopy(r, fireRow) { var o = {}; for (var k in r) o[k] = r[k]; o.fire = fireRow; return o; }
+  function startUpdate(o) {
+    o = o || {};
+    var t = trig(TASKS.update);
+    if (!t) return Promise.reject({ code: "not_registered", message: TASKS.update });
+    if (o.keepPaused && !t.enabled) return Promise.reject({ code: "paused", message: PAUSED_LINE });
+    if (isRunning("update")) return Promise.reject({ code: "busy", message: UPDATE_BUSY_LINE });
+    var lease = db ? db.doc("config/apply_soon") : null, ref = db ? db.doc("requests/update") : null;
+    var take = lease && lease.acquire ? lease.acquire({ holder: TAB_ID, ttlMs: APPLY_LEASE_MS }).then(function (r) { return !!(r && r.acquired); }, function () { return false; }) : Promise.resolve(true);
+    return take.then(function (got) {
+      // review S-P11-3 (b): a refused lease stands a timer or a queued start
+      // down; the owner's own press goes on to the fresh read, which is the fence (158c (4))
+      if (!got && o.keepPaused) throw { code: "busy", message: UPDATE_BUSY_LINE };
+      // the fence that holds past the lease (a claim slower than a minute): another view's request, read fresh.
+      // A read that fails goes on (fail open, review N-P11-4): the lease and the light still guard the start.
+      return ref ? ref.get().then(function (s) { if (s && s.exists) S.req = s.data(); }, function () {}) : null;
+    }).then(function () {
+      if (isRunning("update")) throw { code: "busy", message: UPDATE_BUSY_LINE };
+      return o.keepPaused ? null : enableIfOff(t);
+    }).then(function () {
+      var r = { leg: "update", req_id: reqId(), at: nowIso(), view: TAB_ID, page_version: String(CFG.version || ""),
+        scope: o.scope === "touched" ? "touched" : "all", why: o.why || "update_now" };
+      // until the 10 s hold ships, a timer start leaves confirmed sends to the hourly update, Update now or Go (Q29)
+      if (r.why === "press") r.sends = "hold";
+      var prev = S.req;
+      S.req = r; renderLights(); renderWaiting();
+      // review N-P11-2: written back only while it is still this view's request
+      var keep = function (x) { if (!(S.req && S.req.req_id === x.req_id)) return null; S.req = x; renderLights(); return ref ? ref.set(x).then(null, function () {}) : null; };
+      // review S-P11-4: a request whose own write is refused was never fired, so the view goes back to what it had
+      var wrote = ref ? ref.set(r).then(null, function (e) { if (S.req && S.req.req_id === r.req_id) S.req = prev; renderLights(); renderWaiting(); throw e; }) : Promise.resolve();
+      return wrote.then(function () {
+        // ruling 170: a press's start marks the light; any other start only over a page mark still up
+        var cur = S.status.update;
+        return r.scope === "touched" || (cur && cur.by_page && cur.state === "running") ? markUpdate(r.scope) : null;
+      }).then(function (undo) {
+        // fix check 158de N-4: a refused write marks nothing (no fire counted, no run begun)
+        if (o.onGo) o.onGo();
+        return fire(t).then(function () {
+          return keep(reqCopy(r, { state: "sent", at: nowIso() }));
+        }, function (e) {
+          if (undo) undo();
+          keep(reqCopy(r, { state: "failed", at: nowIso(), line: errLine(e, "Did not start") }));
+          throw e;
+        });
+      });
+    });
   }
   // Review round 1 of #1768 (ruling 35, cr1#914): only the owner's own press of
   // the round button may switch a paused task back on. `keepPaused` is every
@@ -15000,10 +15373,10 @@
     return markMorning(parts, meetingId, runId).then(function () {
       return fire(t).then(null, function (e) { if (parts) dropMorningPress(e); throw e; }); });
   }
-  function fireLeg(leg, stamp, keepPaused, meetingId) {
+  function fireLeg(leg, stamp, keepPaused, meetingId, why) {
     var key = LEG_TASK[leg] || leg, t = trig(TASKS[key]); if (!t) return Promise.reject({ code: "not_registered", message: TASKS[key] });
-    var go = key === "morning" ? function () { return fireMorning(t, leg === "morning" ? null : [leg], meetingId); }
-      : function () { return markRunning([leg]).then(function () { return fire(t); }); };
+    if (key === "update") return startUpdate({ why: why || "retry", scope: "all", keepPaused: !!keepPaused });
+    var go = function () { return fireMorning(t, leg === "morning" ? null : [leg], meetingId); };
     if (keepPaused) {
       if (!t.enabled) return Promise.reject({ code: "paused", message: pausedLine(leg) });
       return go();
@@ -15011,11 +15384,12 @@
     return enableIfOff(t).then(go);
   }
   function failLeg(leg, e) {
+    // S1-P11: the update's failed start is its request's `fire` (startUpdate, which puts back the light its mark replaced).
+    if (leg === "update") { renderLights(); return; }
     // The light is written to the page's data, so the next update keeps it
     // instead of putting "Started." back (cr1#679).
     var was = S.status[leg] || {};
     S.status[leg] = { leg: leg, state: "error", line: errLine(e, "Did not start"), at: nowIso() };
-    if (leg === "update" && typeof was.full_at === "string" && was.full_at) S.status[leg].full_at = was.full_at;
     // fix check of #1776: the morning's record of the parts done is kept, or the next Go runs them all again
     if (leg === "morning" && was && was.done) S.status[leg].done = was.done;
     if (db) db.doc("status/" + leg).set(S.status[leg]).then(null, function () {});
@@ -15081,7 +15455,7 @@
     if (!wired) return;
     // a queued update never switches a paused task on: it is dropped, and the page says so
     if (!taskOn("update")) { banner(PAUSED_LINE, true); return; }
-    fireLeg("update", nowIso(), true).then(null, function (e) { failLeg("update", e); });
+    fireLeg("update", nowIso(), true, null, "queued").then(null, function (e) { failLeg("update", e); });
   }
   function beginRun(stamp, full) {
     // A press is a run of this page: the lights that rise after it are this
@@ -15102,7 +15476,7 @@
       }
       fireLeg(leg, stamp, true).then(function () { banner("Started " + leg + "."); }, function (e) {
         // the fresh read found a live morning this view had not heard of yet: the press waits, as above
-        if (e && e.code === "busy") { queueMorning(leg); banner(MORNING_BUSY_LINE); return; }
+        if (e && e.code === "busy") { if (leg === "update") { banner(UPDATE_BUSY_LINE); return; } queueMorning(leg); banner(MORNING_BUSY_LINE); return; }
         failLeg(leg, e); banner(errLine(e, "Could not start " + leg), true, errText(e)); }); }, i * 250); });
   }
   // cr1#1284 (owner's ruling): Go is the one round button. The day's first
@@ -15137,6 +15511,9 @@
     // whole page (cr1#1730: Prep keeps its own schedule). While one runs, the
     // press queues one more, and only one.
     var stamp = nowIso();
+    // review S-P11-3 (a): another view's request, unanswered, is already on its way (158c (2))
+    var ls = legState("update");
+    if (ls.req && ls.state === "running" && S.req && S.req.view !== TAB_ID) { banner(UPDATE_BUSY_LINE); renderLights(); return; }
     if (isRunning("update")) {
       banner(updateQueued ? "Already updating, and one more is queued behind it." : "Updating now; one more update will follow this one.");
       updateQueued = true; renderLights(); return;
@@ -15144,7 +15521,9 @@
     if (!SEQ.startedAt || !SEQ.full || runProgress() === LEGS.length) beginRun(stamp, false);
     // The owner's own press: it may switch a paused Hub Update back on, as Go does, and it says it did.
     var wasPaused = !taskOn("update");
-    fireLeg("update", stamp).then(function () { banner(wasPaused ? "Hub Update was paused. It is switched back on, and the update has started." : "Started the update."); }, function (e) { failLeg("update", e); banner(errLine(e, "Could not start the update"), true, errText(e)); });
+    fireLeg("update", stamp, false, null, dayStarted() ? "update_now" : "go").then(function () { banner(wasPaused ? "Hub Update was paused. It is switched back on, and the update has started." : "Started the update."); }, function (e) {
+      if (e && e.code === "busy") { banner(UPDATE_BUSY_LINE); return; }
+      failLeg("update", e); banner(errLine(e, "Could not start the update"), true, errText(e)); });
   }
   // Every Start runs the two chats that survive the Hub (owner ruling,
   // cr1#682): the click is the morning, so no last-run date decides for them.
@@ -15871,17 +16250,23 @@
     if (w.off_limits_words !== undefined && !Array.isArray(w.off_limits_words)) return false;   // cr1#1845: optional, but a list when there
     return w.known_names == null || Array.isArray(w.known_names);
   }
-  function liveWallPick() {
+  function liveWallChosen() {
     var a = S.wall && typeof S.wall === "object" ? S.wall : null, mr = S.mailrules || {}, b = mr.live && typeof mr.live === "object" ? mr.live : null;
     if (!a && !b) return null;
     var at = a ? (Date.parse(a.generated_at || "") || -1) : -2, bt = b ? (Date.parse(mr.generated_at || "") || -1) : -2;
     var p = at >= bt ? { w: a, at: String(a.generated_at || "") } : { w: b, at: String(mr.generated_at || "") };
     var t = Date.parse(p.at);
     if (!wallSound(p.w) || isNaN(t) || t - Date.now() > WALL_AHEAD_MS) return null;
+    return p;
+  }
+  // The chosen list's age, or -1 when there is no sound list (S1-P12 row 6).
+  function liveWallAge() { var p = liveWallChosen(); return p ? Date.now() - Date.parse(p.at) : -1; }
+  function liveWallPick() {
     // cr1#1771 (coordinator, 2026-11-24): one age for every reader. A wall
     // older than LIVE_WALL_MAX_MS is no wall: live mail, chat and the
     // calendar read nothing, and nobody is named on live Today.
-    if (!(Date.now() - t <= LIVE_WALL_MAX_MS)) return null;
+    var p = liveWallChosen();
+    if (!p || !(liveWallAge() <= LIVE_WALL_MAX_MS)) return null;
     return p;
   }
   function liveWall() { var p = liveWallPick(); return p ? p.w : null; }
@@ -16754,6 +17139,12 @@
     var w = inboxChoice(it), res = inboxResult(it), pend = S.pendingSend[ikey(it)];
     var sending = S.sending[ikey(it)];
     var k = ikey(it), typed = S.drafts[ikey(it)];
+    // S1-P11 (S1 5.9): a send that waited too long comes back, its text in the box, once
+    var back = sendBack(it);
+    if (back && !S.backShown[back.id]) {
+      S.backShown[back.id] = true; S.replyOpen[k] = true;
+      if (typed == null && back.draft && typeof back.draft.body === "string") { S.drafts[k] = back.draft.body; typed = back.draft.body; }
+    }
     // A reply the page sent, or is sending, offers no second Send (cr1#710).
     // Any press on the row counts, not only the newest: a Teach or a Drop
     // after a Draft must not bring Draft back (cr1#1020 review).
@@ -16763,7 +17154,7 @@
     var drafted = draftedAlready(res);
     if (!drafted) drafted = done.some(draftedAlready);
     // cr1#1644: a Drop or Snooze says what it did ("Dropped, waiting to be saved"), beside its Undo
-    var tag = sending ? '<span class="tag wait">' + (sending === "draft" ? "Drafting." : "Sending.") + "</span>" : (w ? waitTag(w, (typeof pressWords === "function" && pressWords(w)) || w.action + " waiting") : resultTag(res));
+    var tag = sending ? '<span class="tag wait">' + (sending === "draft" ? "Drafting." : "Sending.") + "</span>" : (w ? waitTag(w, (typeof pressWords === "function" && pressWords(w)) || w.action + " waiting") : (back ? '<span class="tag err">' + esc(SEND_BACK_LINE) + "</span>" : resultTag(res)));
     // cr1#1020: any email row takes a reply. A row with no draft opens an
     // empty box on Reply; Send and Draft come once there is text to send.
     var email = it.kind === "email_reply";
@@ -18011,14 +18402,35 @@ var pwVoice = (function () {
       // One banner when the data stream ends, however many lists were listening.
       var errShown = false;
       var onErr = function (e) { statusReady = measureReady = true; if (typeof hhFeedsAll === "function") hhFeedsAll(); if (errShown) return; errShown = true; banner("The page's data stream ended. Reload to reconnect.", true, errText(e)); };
-      ["today", "plate", "inbox", "projects"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { hhFeedRead(k); S[k] = snap.exists ? (k === "plate" || k === "projects" ? piScrub(snap.data()) : snap.data()) : null; if (k === "today") { S.todayFeed = S.today; calRefresh(); tlKick(); } else if (k === "plate") calRefresh(); if (!snap.metadata.fromCache) { dbReady = true; clearTimeout(loadTimer); } renderAll(); }, onErr); });
-      db.collection("status").onSnapshot(function (snap) { var st = {}; snap.docs.forEach(function (d) { st[d.id] = d.data(); }); var prev = S.status.update, was = !!(prev && prev.state === "running"); S.status = st; var first = !statusReady; statusReady = true; renderLights(); maybeFireQueued(); if (first) applySoonEnsure(); else if (was && !(st.update && st.update.state === "running")) applySoonEnsure(prev.at || "0"); }, onErr);
-      db.collection("choices").onSnapshot(function (snap) { S.choices = snap.docs.map(function (d) { return d.data(); }).filter(withinWindow); calRefresh(); renderAll(); if (!choicesReady) { choicesReady = true; applySoonEnsure(); } }, onErr);
-      db.doc("feed/brief").onSnapshot(function (snap) { S.brief = snap.exists ? snap.data() : null; renderBriefTab(); }, onErr);
-      db.doc("feed/week").onSnapshot(function (snap) { S.week = snap.exists ? piScrub(snap.data()) : null; renderWeek(); }, onErr);
-      db.doc("feed/review").onSnapshot(function (snap) { S.review = snap.exists ? piScrub(snap.data()) : null; renderReview(); renderBrief(); }, onErr);
-      db.doc("feed/settings").onSnapshot(function (snap) { S.settings = snap.exists ? snap.data() : null; renderSettings(); renderUpdate(); if (typeof renderHubHead === "function") renderHubHead(); }, onErr);
-      db.doc("feed/mine").onSnapshot(function (snap) { hhFeedRead("mine"); S.mine = snap.exists ? piScrub(snap.data()) : null; S.mineErr = false; renderToday(); }, function (e) { S.mineErr = true; renderToday(); onErr(e); });
+      db.doc("requests/update").onSnapshot(function (snap) { var r = snap.exists ? snap.data() : null; if (!r || !S.req || r.req_id === S.req.req_id || reqMs(r.at) >= reqMs(S.req.at)) S.req = r; renderLights(); renderWaiting(); }, onErr);
+      ["today", "plate", "inbox", "projects"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { lifeFeed(); hhFeedRead(k); S[k] = snap.exists ? (k === "plate" || k === "projects" ? piScrub(snap.data()) : snap.data()) : null; if (k === "today") { S.todayFeed = S.today; calRefresh(); tlKick(); } else if (k === "plate") calRefresh(); if (!snap.metadata.fromCache) { dbReady = true; clearTimeout(loadTimer); } renderAll(); }, onErr); });
+      db.collection("status").onSnapshot(function (snap) { var st = {}; snap.docs.forEach(function (d) { st[d.id] = d.data(); }); var prev = S.status.update, was = !!(prev && prev.state === "running"); lifeLight(st.update); S.status = st; var first = !statusReady; statusReady = true; renderLights(); maybeFireQueued(); if (first) applySoonEnsure(); else if (was && !(st.update && st.update.state === "running")) applySoonEnsure(prev.at || "0"); }, onErr);
+      db.collection("choices").onSnapshot(function (snap) { var all = snap.docs.map(function (d) { return d.data(); });
+        // S1-P12 row 5 (158db M3): presses and page rows the book still owes, older than the window that drops them
+        S.oldOwed = all.filter(function (c) {
+          // review of 7a2986a62 S1 (158gq): a page row is owed only as _page_record_due reads it (its lists, kept equal by HUBTOPLINE1)
+          var RK = ["inbox", "chase", "list", "calnote", "followup"], RV = ["send", "draft"], CV = ["book", "move", "cancel", "remove"];
+          var k = String(c.kind || ""), v = String(c.action || "").trim().toLowerCase(), o = c.result && typeof c.result === "object" ? c.result.outcome : "";
+          var due = c.by_page === true && !c.book_recorded && o === "applied" && !(k === "followup" && c.undone)
+            && (k === "meeting" ? CV.indexOf(v) >= 0 : (RK.indexOf(k) >= 0 && RV.indexOf(v) >= 0 && !((k === "list" || k === "calnote") && v !== "draft")));
+          var owed = c.by_page === true ? due : (!c.applied && c.kind !== "job");
+          var at = new Date((c.by_page === true && c.applied_at) || c.created_at || 0);
+          return owed && !isNaN(at) && Date.now() - at.getTime() > CHOICE_WINDOW_MS;
+        }).length;
+        S.choices = all.filter(withinWindow); lifeChoices(); sendBackArm(); calRefresh(); renderAll();
+        // review S-P11-1: a direct page action the book has not recorded starts the wait once its row lands
+        var pageNew = S.choices.some(function (c) { return c.by_page === true && c.book_recorded === false && !S.soon.pageSeen[c.id]; });
+        // fix check 158de N-2: presses a waiting send held arm again once no send waits
+        var sendNow = sendWaits(), sendLeft = !!S.soon.sendWas && !sendNow; S.soon.sendWas = sendNow;
+        S.choices.forEach(function (c) { if (c.by_page === true) S.soon.pageSeen[c.id] = true; });
+        if (!choicesReady) { choicesReady = true; applySoonEnsure(); } else if (pageNew || sendLeft) applySoonEnsure(); }, onErr);
+      // S1-P12: the owner clause (S0 5.8, S3 5.2); dormant until feed/counts is published (PA3)
+      db.doc("feed/counts").onSnapshot(function (snap) { lifeFeed(); var c = snap.exists ? snap.data() : null; S.counts = c ? { owner: c.owner, line: c.line } : null; renderLights(); }, onErr);
+      db.doc("feed/brief").onSnapshot(function (snap) { lifeFeed(); S.brief = snap.exists ? snap.data() : null; renderBriefTab(); }, onErr);
+      db.doc("feed/week").onSnapshot(function (snap) { lifeFeed(); S.week = snap.exists ? piScrub(snap.data()) : null; renderWeek(); }, onErr);
+      db.doc("feed/review").onSnapshot(function (snap) { lifeFeed(); S.review = snap.exists ? piScrub(snap.data()) : null; renderReview(); renderBrief(); }, onErr);
+      db.doc("feed/settings").onSnapshot(function (snap) { lifeFeed(); S.settings = snap.exists ? snap.data() : null; renderSettings(); renderUpdate(); if (typeof renderHubHead === "function") renderHubHead(); }, onErr);
+      db.doc("feed/mine").onSnapshot(function (snap) { lifeFeed(); hhFeedRead("mine"); S.mine = snap.exists ? piScrub(snap.data()) : null; S.mineErr = false; renderToday(); }, function (e) { S.mineErr = true; renderToday(); onErr(e); });
       db.doc("feed/mail_rules").onSnapshot(function (snap) { S.mailrules = snap.exists ? snap.data() : null; liveWallMoved(); tlWallMoved(); renderInbox(); renderLiveSetup(); liveKick(); tlKick(); if (typeof toWallMoved === "function") toWallMoved(); }, onErr);
       // cr1#1765: the off-limits wall on its own, and what set-up asked of each live source
       db.doc("feed/wall").onSnapshot(function (snap) { S.wall = snap.exists ? snap.data() : null; liveWallMoved(); tlWallMoved(); renderInbox(); renderLiveSetup(); liveKick(); tlKick(); if (typeof toWallMoved === "function") toWallMoved(); }, onErr);

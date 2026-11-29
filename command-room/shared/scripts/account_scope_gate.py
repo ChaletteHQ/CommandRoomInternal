@@ -456,17 +456,30 @@ def _mail_sources(workspace_root) -> set:
 
 
 def _off_limits_person_ids(workspace_root, off: set) -> set:
+    """The ids of the people on file who hold an off-limits address (`off`).
+    cr1#1926 (decisions 158ct, 158dr): a person is off limits when ANY text
+    in their `emails` or `email`, at any depth, holds an off-limits address in
+    any shape the one keying reads (`mail_rules.record_address_keys`), the
+    rule values being keyed the same way. This reaches every reader of
+    `off_limits_person_ids` (the sender gate, the import wall, the Hub's
+    live, meeting and work fences, the inbound mail leg, the inbox helpers),
+    not only the follow-up wall. Over-keying is the safe direction and is
+    meant: a record that merely mentions an off-limits address in an address
+    field (`Assistant: kai@example.org`, `team|kai@example.org`) is off
+    limits too. An unreadable book still answers an empty set (cr1#1939)."""
     try:
         import mail_rules
         from connector_config import load_entities
         ent = load_entities(workspace_root)
         inner = ent.get("entities") if isinstance(ent.get("entities"), dict) else ent
         out = set()
+        off_keys = {str(v) for v in off} | {k for v in off for k in mail_rules.address_keys(v)}
         for person in inner.get("people") or []:
             if not isinstance(person, dict) or not person.get("id"):
                 continue
-            addrs = [person.get("email")] + list(person.get("emails") or [])
-            if any(mail_rules.address_of(a) in off for a in addrs if a):
+            # cr1#1926 (158ct): the one keying, over every text in the record's address
+            # fields at any depth, against the rule values keyed the same way
+            if mail_rules.record_address_keys(person) & off_keys:
                 out.add(str(person["id"]))
         return out
     except Exception:  # noqa: BLE001

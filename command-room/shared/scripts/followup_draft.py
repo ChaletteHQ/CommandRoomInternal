@@ -660,15 +660,89 @@ def title_hidden(title: Any, hw: Optional[Dict[str, Any]]) -> bool:
         return True
 
 
-def _email_index(root: Path) -> Optional[Dict[str, str]]:
-    """`{address: person id}` over the people on file. None when unread."""
+class _AddressIndex(dict):
+    """`_email_index`'s answer: `{address key: person id}`, carrying the hidden
+    set it was built with (`hidden`), so `meeting_facts` can tell a hidden id
+    of any shape that a meeting row names."""
+
+    hidden: frozenset = frozenset()
+
+
+def _email_index(root: Path, hidden: Optional[set]) -> Optional[Dict[str, str]]:
+    """`{address: person id}` over the people on file: each address as stored
+    (lower case) and as `mail_rules.address_keys` keys it (`text_keys` of each
+    of its `record_texts`: the one keying, decision 158ca), answering its first holder on file among the `person_`
+    records. cr1#1926: an address that anyone in
+    `hidden` holds answers that hidden record instead, whoever else holds it,
+    in whatever order they are on file and whatever shape its id has (who is
+    hidden is told by ids of any shape), so a caller that walls on
+    `meeting_facts(...)["people"]` sees them. `hidden` is the caller's own
+    one read of `_hidden`; a caller that walls nobody on the people of a
+    meeting passes an empty set. None when the people on file cannot be read,
+    or when `hidden` is None (who is hidden unread: no index, so no draft is
+    kept on it). The answer carries `hidden` (`_AddressIndex`)."""
+    if hidden is None:
+        return None
     try:
-        from entities_io import read_entities_json
+        import mail_rules
+        from entities_io import entities_collection, read_entities_json
         from event_refs import email_person_index
 
-        return dict(email_person_index(read_entities_json(root / "_hq" / "data" / "entities.json")))
+        entities = read_entities_json(root / "_hq" / "data" / "entities.json")
+        index = dict(email_person_index(entities))
+        records = [p for p in entities_collection(entities, "people") if isinstance(p, dict)]
+        for person in records:
+            if str(person.get("id") or "").startswith("person_"):
+                for stored in mail_rules.record_texts(person):
+                    for key in sorted(mail_rules.text_keys(stored)):
+                        index.setdefault(key, str(person["id"]))
+        for person in records:
+            if str(person.get("id") or "") in hidden:
+                for key in mail_rules.record_address_keys(person):
+                    index[key] = str(person["id"])
+        out = _AddressIndex(index)
+        out.hidden = frozenset(str(h) for h in hidden)
+        return out
     except Exception:  # noqa: BLE001
         return None
+
+
+def _attendee_people(ev: Dict[str, Any], email_index: Dict[str, str]) -> tuple:
+    """`(person ids, addresses not on file)` for one `meeting` row: its
+    recorded ids, and every address its attendee fields name, each looked up
+    by `mail_rules.text_keys` (cr1#1926: the same keying the index files
+    people under, so the two sides meet whatever way either was written).
+    The fields are read here and not through `event_refs.attendee_emails_of`,
+    which keys only by trimmed lower case and skips a value whose "@" is a
+    fullwidth one. Also a hidden id of any shape that the row names, in any
+    field `event_refs.named_refs` reads (decisions 158ct, 158dr). Pure."""
+    import mail_rules
+    from event_refs import meeting_person_ids, named_refs
+
+    ids = {str(p) for p in meeting_person_ids(ev, email_index) if str(p).strip()}
+    loose: set = set()
+    d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+    # `meeting_person_ids` keeps `person_` ids only; who is hidden is told by ids of any shape,
+    # so a hidden id the row names is on the meeting whatever its prefix (a number too). A
+    # visible id of another shape changes nothing.
+    hidden = getattr(email_index, "hidden", frozenset())
+    for raw in named_refs(ev, any_shape=True):
+        if isinstance(raw, (str, int)) and not isinstance(raw, bool):
+            named = str(raw).strip()
+            if "@" not in named and named in hidden:
+                ids.add(named)
+    for field in ("attendees", "attendee_emails", "invitees"):
+        values = d.get(field)
+        for raw in ([values] if isinstance(values, str) else values or []):
+            if not isinstance(raw, str):
+                continue
+            found = mail_rules.address_keys(raw)
+            for key in mail_rules.text_keys(raw):
+                if key in email_index:
+                    ids.add(str(email_index[key]))
+                elif key in found:
+                    loose.add(key)
+    return ids, loose
 
 
 def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str, str], owner: str) -> Dict[str, Any]:
@@ -679,8 +753,6 @@ def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str,
     or a name not on file counts), `external` the names not on file,
     `calendar` what its `meeting` rows say: "personal" when any says so,
     "business" when one says so and none says personal, "" when none says. Pure."""
-    from event_refs import attendee_emails_of, meeting_person_ids
-
     mine = index.get(_ref_key(ref)) or []
     out: Dict[str, Any] = {"processed": any(e.get("type") == "meeting_processed" for e in mine), "has_row": False,
                            "people": set(), "others": 0, "external": [], "titles": [], "calendar": "", "solo": False,
@@ -704,8 +776,9 @@ def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str,
         cal = str(d.get("calendar") or "").strip().lower()
         if cal == "personal" or (cal == "business" and out["calendar"] != "personal"):
             out["calendar"] = cal
-        out["people"] |= {str(p) for p in meeting_person_ids(e, email_index) if str(p).strip()}
-        loose |= {m for m in attendee_emails_of(e) if m not in email_index}
+        ids, unknown = _attendee_people(e, email_index)
+        out["people"] |= ids
+        loose |= unknown
         out["external"] += [str(n) for n in d.get("attendees_external") or [] if str(n).strip()]
         if d.get("working_session") is True or d.get("solo") is True:
             out["solo"] = True
@@ -963,7 +1036,7 @@ def writeup_ctx(workspace_root, ref: Any) -> Optional[Dict[str, Any]]:
         import hub_meeting
 
         evs = _events(root)
-        mails = _email_index(root)
+        mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if mails is None:
             return None
         facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root))
@@ -1245,7 +1318,7 @@ def record_draft(workspace_root, *, meeting_id: str, ref: str, to_person_ids: Li
     if hidden is None:
         return no(HELD_LINE)
     hw = hidden_words(root)
-    mails = _email_index(root)
+    mails = _email_index(root, hidden)
     if hw is None or mails is None:
         return no(HELD_LINE)
     owner = _owner(root)
@@ -1433,7 +1506,7 @@ def record_held(workspace_root, *, ref: Any, meeting_id: Any = "", meeting_key: 
         import hub_meeting
 
         evs = _events(root)
-        mails = _email_index(root)
+        mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if mails is None:
             return {"ok": False, "outcome": "refused", "line": HELD_LINE, "seq": None}
         facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root))
@@ -1527,7 +1600,7 @@ def feed_followups(workspace_root, *, now_iso: Optional[str] = None) -> Dict[str
         if hidden is None:
             return out
         hw = hidden_words(root)
-        mails = _email_index(root)
+        mails = _email_index(root, hidden)
         rules = skip_rules(root)
         if hw is None or mails is None or rules is None:
             return out
@@ -1834,7 +1907,7 @@ def drafts_wanted(workspace_root, *, ref: Any, meeting_id: Any = "", meeting_key
         import hub_meeting
 
         hidden = _hidden(root)
-        mails = _email_index(root)
+        mails = _email_index(root, hidden)
         if hidden is None or mails is None:
             return out
         owner = _owner(root)
@@ -1918,7 +1991,7 @@ def redrafts_due(workspace_root, *, now_iso: Optional[str] = None) -> Dict[str, 
         import hub_meetplan
 
         store, unread = hub_meetplan.load_store(root)
-        mails = _email_index(root)
+        mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if not unread and mails is not None:
             stands = hold_stands(store, index, mails, _owner(root), _ws_tz(root))
             for k, h in held_rows(evs).items():
@@ -2274,7 +2347,7 @@ def record_page_drafts(workspace_root, presses: List[Any], *, now_iso: Optional[
         evs = _events(root)
         hidden = _hidden(root)
         hw = hidden_words(root)
-        mails = _email_index(root)
+        mails = _email_index(root, hidden)
     except Exception:  # noqa: BLE001 - the book unread: nothing is kept
         evs, hidden, hw, mails = None, None, None, None
     owner = _owner(root)

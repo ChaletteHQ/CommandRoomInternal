@@ -9,6 +9,9 @@ on screen. By the 2026-11-09 vocabulary a piece of work is a "thread" and a
 parent thread is a "work stream" (ruling A3). A client may use their own words
 instead ("matter" and "practice area", say), and ruling A6 says delivery
 customizes through this list beside the advisor's sheet (`advisor_sheet.py`).
+Since S3 5.4 (cr1#1893 PB3) the list also keeps the word for a priority, a goal
+the owner works toward ("goal", say); `relabel` never rewrites it, since
+"priority" also names a to-do's own level.
 
 One list per seat (ruling B3: one folder per seat), at `_hq/config/words.json`.
 A seat with no file reads the ruled defaults, so nothing changes for it.
@@ -33,6 +36,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import sys
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -54,6 +58,11 @@ DEFAULTS: Dict[str, Dict[str, str]] = {
     "work_stream": {"one": "work stream", "many": "work streams",
                     "means": "a parent thread that groups others (ruling A3)",
                     "plain": "a group of pieces of work"},
+    # S3 5.4 (cr1#1893 PB3, owner ruling 164): the owner's goals. Not in _REPLACES: "priority" also names a
+    # to-do's own level ("High"), so display text is never relabelled for it; labels ask for it by key.
+    "priority": {"one": "priority", "many": "priorities",
+                 "means": "a goal the owner works toward (a confirmed objective)",
+                 "plain": "a goal you are working toward"},
 }
 
 #: What `relabel` replaces in display text, per key: (singular, plural).
@@ -83,8 +92,21 @@ def means_no_word(text) -> bool:
 
 def _squash(word: str) -> str:
     """How two spellings are compared: case, spaces and hyphens ignored,
-    exactly as `relabel` matches them (work stream, work-stream, workstream)."""
-    return re.sub(r"[\s\-]+", "", word.lower())
+    exactly as `relabel` matches them (work stream, work-stream, workstream),
+    and every format character too, so a zero-width one cannot make two words
+    that read the same pass as different (158fa S4)."""
+    return re.sub(r"[\s\-]+", "", "".join(c for c in word if unicodedata.category(c) != "Cf").lower())
+
+
+#: The zero-width non-joiner and joiner: Persian spelling and emoji need them, so
+#: a word keeps them, as the Hub's row frame does (158fa S4).
+_JOINERS = (chr(0x200C), chr(0x200D))
+
+
+def _visible(word: str) -> str:
+    """The word without control or format characters (a zero-width space, a
+    direction override): what the screen shows of it, the joiners kept."""
+    return "".join(c for c in word if unicodedata.category(c) not in ("Cc", "Cf") or c in _JOINERS)
 
 
 def words_path(workspace_root) -> Path:
@@ -122,7 +144,7 @@ def load_words(workspace_root) -> Dict[str, Any]:
             one, many = val.get("one"), val.get("many")
             if _clean(one) is None or _clean(many) is None:
                 continue
-            words[key] = {"one": one.strip(), "many": many.strip()}
+            words[key] = {"one": _clean(one), "many": _clean(many)}
             seat_set.append(key)
     return {"words": words, "source": "seat" if seat_set else "default",
             "set": sorted(seat_set), "rel": WORDS_REL}
@@ -190,7 +212,7 @@ def _clean(word) -> Optional[str]:
     MAX_WORD_LEN characters."""
     if not isinstance(word, str):
         return None
-    w = " ".join(word.split())
+    w = " ".join(_visible(" ".join(word.split())).split())
     if not w or len(w) > MAX_WORD_LEN or not re.search(r"[A-Za-z]", w):
         return None
     if re.search(r"[<>{}\[\]`|\\/.!?,;:@#]", w) or len(w.split()) > MAX_WORD_WORDS:
@@ -231,7 +253,8 @@ def plan_words(workspace_root, changes: Dict[str, Any]) -> Dict[str, Any]:
     if unknown:
         return {"ok": False, "reason": "unknown_key", "keys": unknown,
                 "line": "That is not a word the list keeps; it keeps the word for one "
-                        "piece of work and the word for a group of them. Nothing changed."}
+                        "piece of work, the word for a group of them and the word for a goal "
+                        "you are working toward. Nothing changed."}
     current = load_words(workspace_root)
     stored = {k: dict(current["words"][k]) for k in current["set"]}
     for key, value in changes.items():
@@ -251,9 +274,16 @@ def plan_words(workspace_root, changes: Dict[str, Any]) -> Dict[str, Any]:
     # thread word of "workstream" cannot pass for the work-stream phrase.
     seen: Dict[str, str] = {_squash(src): key for key, pair in _REPLACES.items()
                             for src in pair}
+    # 158fa S1: a clash is refused only when a key this call changes is one of its
+    # two; one that predates the call (a thread or work-stream word of "priority"
+    # stored before the list kept a priority word) stays as stored, so the owner
+    # can still change the other words.
+    changed = set(changes)
     for key, entry in final.items():
         for form in (entry["one"], entry["many"]):
             sq = _squash(form)
+            if sq in seen and seen[sq] != key and not ({key, seen[sq]} & changed):
+                continue
             if sq in seen and seen[sq] != key:
                 return {"ok": False, "reason": "same_word", "keys": sorted({key, seen[sq]}),
                         "line": f'"{form}" would name both {DEFAULTS[seen[sq]]["plain"]} and '

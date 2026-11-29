@@ -42,32 +42,54 @@ def threads_of(ev: dict) -> set[str]:
     return {t for t in out if isinstance(t, str) and t}
 
 
-def persons_of(ev: dict) -> set[str]:
-    """Every person id this event references, across both schema layers and
-    every observed person-bearing field (owner/requester/attendee/etc.).
-    Filtered to ids that look like `person_*` so a stray org/thread id in a
-    shared slot can't leak in."""
-    out: set[str] = set()
+#: The fields of an event that can name a person by id (cr1#1926, decision 158dr): ONE list,
+#: read by `named_refs`, so `persons_of` and the follow-up wall's any-shape id read cannot drift.
+#: `attendees`, `attendee_emails` and `invitees` canonically carry emails, but pre-spec
+#: improvised writers sometimes put person ids in them (BUG-8244).
+PERSON_REF_SINGLE_FIELDS = ("person_id", "owner_person_id", "requester_person_id", "inferred_person_id")
+PERSON_REF_LIST_FIELDS = ("attendee_person_ids", "counterparty_person_ids", "people",
+                          "attendees", "attendee_emails", "invitees")
+PERSON_REF_ID_FIELDS = ("owner_id", "requester_id", "target_id")
+
+
+def _listed(v) -> list:
+    """A list field's entries. A field written as one bare text (the payload
+    check only warns) is ONE entry, never its characters (decision 158fj)."""
+    return [v] if isinstance(v, str) else v or []
+
+
+def named_refs(ev: dict, *, any_shape: bool = False) -> set:
+    """Everything the person-bearing fields of this event hold, unfiltered:
+    top-level `person_ids`, `data.person_ids`, and the three field lists
+    above. `PERSON_REF_ID_FIELDS` are shared slots (an org or thread id can
+    sit there), so they count only when the value is a `person_` id, unless
+    `any_shape` (the follow-up wall, which matches each value against who is
+    hidden and so cannot take a stray id for a person)."""
+    out: set = set()
     d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
-    for r in (ev.get("person_ids") or []):
+    for r in _listed(ev.get("person_ids")):
         out.add(r)
-    for r in (d.get("person_ids") or []):
+    for r in _listed(d.get("person_ids")):
         out.add(r)
-    for k in ("person_id", "owner_person_id", "requester_person_id", "inferred_person_id"):
+    for k in PERSON_REF_SINGLE_FIELDS:
         if d.get(k):
             out.add(d[k])
-    for k in ("attendee_person_ids", "counterparty_person_ids", "people",
-              # BUG-8244: canonically these carry emails, but pre-spec
-              # improvised writers sometimes put person ids in them — the
-              # person_ prefix filter below keeps emails out.
-              "attendees", "attendee_emails", "invitees"):
-        for r in (d.get(k) or []):
+    for k in PERSON_REF_LIST_FIELDS:
+        for r in _listed(d.get(k)):
             out.add(r)
-    for k in ("owner_id", "requester_id", "target_id"):
+    for k in PERSON_REF_ID_FIELDS:
         v = d.get(k)
-        if isinstance(v, str) and v.startswith("person_"):
+        if isinstance(v, str) and (any_shape or v.startswith("person_")):
             out.add(v)
-    return {p for p in out if isinstance(p, str) and p.startswith("person_")}
+    return out
+
+
+def persons_of(ev: dict) -> set[str]:
+    """Every person id this event references, across both schema layers and
+    every observed person-bearing field (owner/requester/attendee/etc.:
+    `named_refs`). Filtered to ids that look like `person_*` so a stray
+    org/thread id in a shared slot can't leak in."""
+    return {p for p in named_refs(ev) if isinstance(p, str) and p.startswith("person_")}
 
 
 def attendee_emails_of(ev: dict) -> set[str]:

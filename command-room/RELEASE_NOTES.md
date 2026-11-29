@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.10 (2026-11-28)
+
+A reply you press Send on now goes out only with an update in the next 15 minutes; otherwise its text comes back to you, unsent. The line at the top of the Hub now says when an update stopped partway. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.9 (2026-11-28)
 
 The Hub has a new look: Black Olive replaces Evening, and a bolt replaces the star for Focus. Today keeps each part's space while it loads. A note that names someone off limits or personal is not added, and the Hub's search for a missed item holds back a match that names them. After updating, press Finish update on the Hub and reload the Hub tab.

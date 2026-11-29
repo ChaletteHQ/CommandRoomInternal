@@ -4230,17 +4230,20 @@ SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
             "part": {"writes": False, "arg": "count"},
             "finish": {"writes": True, "arg": ("sent", "notsent", "none")},
             "fail": {"writes": True, "arg": "code"},
-            "stop": {"writes": True, "arg": "code"},
+            "stop": {"writes": True, "arg": "code", "nonce": True},
         },
     },
 }
 
-#: The options every script verb may take, in the order they are rendered:
+#: The options a script verb may take, in the order they are rendered:
 #: (key in `--json`, flag on the line, value kind). Nothing else crosses: no
 #: typed JSON (S1 5.3: Q1 (b)'s `--json` is not built), and no identity,
-#: which rides in the environment only.
+#: which rides in the environment only. `nonce` (158gi) is the boot's nonce
+#: for a stop before any claim, when there is no run id yet: only a verb
+#: whose form says `nonce` takes it (`stop`), and never beside `--run-id`.
 SCRIPT_OPTIONS = (("in", "--in", "path"), ("sha", "--sha", "hex"),
-                  ("out", "--out", "path"), ("run_id", "--run-id", "id"))
+                  ("out", "--out", "path"), ("run_id", "--run-id", "id"),
+                  ("nonce", "--nonce", "nonce"))
 
 #: S1 5.3 / D10: where the run is started from. Forwarded on a script line
 #: only (every other rendered form keeps its bytes), and only when the
@@ -4257,6 +4260,8 @@ R_NOT_ALLOWED_SCRIPT = "not_allowed_script"
 #: a prefix (Q1 (a)'s checksum safeguard; review S4).
 _SCRIPT_HEX_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _SCRIPT_ID_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,62}[A-Za-z0-9_-])?")
+#: 158gi: the boot's nonce, exactly 16 lowercase hex.
+_SCRIPT_NONCE_RE = re.compile(r"[0-9a-f]{16}")
 _SCRIPT_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 _SCRIPT_ABS_RE = re.compile(r"^(/|[A-Za-z]:/)")
 #: A Git Bash (`/c/`, `/c:/`, `/cygdrive/c/`, `/proc/cygdrive/c/`) or WSL
@@ -4505,7 +4510,7 @@ def _script_value(key: str, kind: str, value: Any,
                   fence: Optional[Dict[str, Any]] = None) -> str:
     if kind == "path":
         return _script_path(key, value, fence)
-    pattern = _SCRIPT_HEX_RE if kind == "hex" else _SCRIPT_ID_RE
+    pattern = {"hex": _SCRIPT_HEX_RE, "nonce": _SCRIPT_NONCE_RE}.get(kind, _SCRIPT_ID_RE)
     if not _script_token(pattern, value):
         raise ScriptRefused(R_BAD_ARGS, f"{key}: not a {kind}", key)
     return value
@@ -4611,7 +4616,8 @@ def plan_script(name: str, verb: str, args_json: str = "{}",
         raise ScriptRefused(R_BAD_ARGS, f"--json: {type(exc).__name__}")
     if not isinstance(args, dict):
         raise ScriptRefused(R_BAD_ARGS, "--json must be an object")
-    allowed = {key for key, _f, _k in SCRIPT_OPTIONS}
+    allowed = {key for key, _f, _k in SCRIPT_OPTIONS
+               if key != "nonce" or spec.get("nonce")}
     if spec.get("arg") is not None:
         allowed.add("arg")
     if spec.get("flag"):
@@ -4629,6 +4635,11 @@ def plan_script(name: str, verb: str, args_json: str = "{}",
         # Q1 (a) (review S4): the hand-off file never travels without the
         # digest the script checks it against.
         raise ScriptRefused(R_BAD_ARGS, "in: needs its sha", "sha")
+    if "nonce" in args and "run_id" in args:
+        # 158gi: the nonce stands in for the run id before a claim, so a
+        # line that has a run id never carries one.
+        raise ScriptRefused(R_BAD_ARGS, "nonce: only before a claim, never "
+                                        "beside a run id", "nonce")
     workspaces = _script_workspaces(ctx, env)
     if not workspaces:
         # Fix checks S-1: no verb takes a path the fence cannot check (every

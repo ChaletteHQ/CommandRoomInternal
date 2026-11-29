@@ -32,14 +32,16 @@ python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"c
 Then read the choices again (step 1's `query`, for the versions the claim left), `get` the used-token record `config/sent_tokens` (keep its version; a document that does not exist reads as no tokens), and hand them to the planner with the newest inbox fire stamp (the `fire_stamp` on `feed/inbox`, read with `get`) and this run's id:
 
 ```bash
-python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"choices": [<the documents as read>], "inbox_fire_stamp": "<feed/inbox fire_stamp, or null>", "run_id": "<this session id>", "used_tokens": [<the tokens list of config/sent_tokens, or []>], "workspace_root": "<WS>"}, "name": "cockpit_helpers:plan_apply"}'
+python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"before_send": true, "choices": [<the documents as read>], "inbox_fire_stamp": "<feed/inbox fire_stamp, or null>", "run_id": "<this session id>", "used_tokens": [<the tokens list of config/sent_tokens, or []>], "workspace_root": "<WS>"}, "name": "cockpit_helpers:plan_apply"}'
 ```
+
+`"before_send": true` is this call's alone (S1-P14): it is the call right before the token, so a `feed/inbox` with no `fire_stamp` (null) refuses every inbox press that names a row, and a send whose 15 minutes passed since the save lapses here. Never set it anywhere else.
 
 Eight lists come back, plus `skipped`: the choices another run holds or no run claimed. Write nothing on a skipped choice.
 
 Every result below is written on its choice as `result`, with `applied: true` and `applied_at`, as an `update` pinned by the version rule in `cockpit-shared.md`.
 
-**`refused`**: the result is `{"outcome": "refused", "line": <its line>}`.
+**`refused`**: the result is `{"outcome": <its outcome, or "refused" when it has none>, "line": <its line>}`, with `"reason": "lapsed"` beside a lapse. A lapsed send or snooze (`outcome: "lapsed"`, S1-P14) is written exactly so and nothing else: never a draft, never a mark, no token; its text stays on the press for the page.
 
 **`commitment`**: one writer call. `resolved_by` may be left empty: the writer acts as the workspace's owner (cr1#678: no step gave this run the owner's id, so an empty actor wrote nothing and the light still said done).
 
@@ -71,7 +73,7 @@ Before a `send`, read its thread once through the mail connector (the entry's `t
 python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"message_ts": "<the entry's message_ts>", "messages": [<each message of the thread as read, {"ts": ...}>], "workspace_root": "<WS>"}, "name": "cockpit_helpers:newer_message_arrived"}'
 ```
 
-`newer: true` refuses the choice with the answer's `line` as its result and sends nothing. Otherwise, for a `send`, record its token BEFORE anything goes out (cr1#684): one helper call composes the record, and its answer is `set` on `config/sent_tokens` pinned by the version rule in `cockpit-shared.md` (no pin when the document did not exist):
+`newer: true` refuses the choice with the answer's `line` as its result and sends nothing. Otherwise, for a `send`, first `get` its choice once more (S1-P14 review C-3): a `result` whose `outcome` is `lapsed`, whatever its `reason` (the page's own lapse, `page_lapse`, included), means the page already gave the text back, so record no token, send nothing and write nothing on it. Then record its token BEFORE anything goes out (cr1#684): one helper call composes the record, and its answer is `set` on `config/sent_tokens` pinned by the version rule in `cockpit-shared.md` (no pin when the document did not exist):
 
 ```bash
 python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"doc": <config/sent_tokens as read, or null>, "token": "<the entry's token>", "workspace_root": "<WS>"}, "name": "cockpit_helpers:sent_tokens_update"}'

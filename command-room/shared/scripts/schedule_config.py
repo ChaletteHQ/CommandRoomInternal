@@ -4520,7 +4520,11 @@ def set_morning_time(workspace_root, time: str, *,
     brief is already registered on this seat (a row in the trigger map), it
     writes nothing and answers `registered`: moving a live schedule is
     `change-schedule`'s job, which re-anchors the live task too. Answers
-    `{ok, cron, label, line}` or `{ok: False, reason, line}`."""
+    `{ok, cron, label, line}` or `{ok: False, reason, line}`.
+
+    A record that is missing or cannot be read is refused with
+    `reason: no_workspace_to_write_into` and the plain line
+    (`connector_config.NO_WORKSPACE_LINE`); nothing is created (cr1#1932)."""
     from atomic_write import atomic_write_json_locked
 
     hm = _parse_time_of_day(time)
@@ -4538,14 +4542,17 @@ def set_morning_time(workspace_root, time: str, *,
         return {"ok": False, "reason": "registered",
                 "line": ("Your morning brief is already scheduled. Say \"move my morning "
                          "brief to " + _format_time(*hm) + "\" and I'll move it. Nothing changed.")}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    except (OSError, ValueError):
-        return {"ok": False, "reason": "unreadable",
-                "line": "Your settings could not be read, so the time is unchanged."}
-    if not isinstance(data, dict):
-        return {"ok": False, "reason": "unreadable",
-                "line": "Your settings could not be read, so the time is unchanged."}
+    # cr1#1932: a record that is missing, cannot be read (a byte-order mark
+    # included), is not a dict or is empty is refused, and nothing is written.
+    # Before this a missing record was read as an empty one and a fresh record
+    # holding only this setting was written in its place. The same reader and
+    # the same plain line as the other settings writers (cr1#1898, cr1#1925,
+    # cr1#1903); a parsed book with no workspace block still takes the write.
+    cc = _connector_config()
+    data = cc._readable_book(ws)
+    if data is None:
+        return {"ok": False, "reason": cc.NoWorkspaceToWriteInto.cr_refusal_reason,
+                "line": cc.NO_WORKSPACE_LINE}
     current = load_schedule_config(path).get(MORNING_TASK_ID, {}).get(
         "cron", DEFAULT_SCHEDULES[MORNING_TASK_ID]["cron"])
     fields = str(current).split()
@@ -4569,7 +4576,6 @@ def set_morning_time(workspace_root, time: str, *,
     except (TypeError, ValueError):
         data["version"] = 1
     data["last_writer"] = source_skill
-    path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_json_locked(path, data, holder=source_skill)
     log_schedule_config_change(ws, [{"task_id": MORNING_TASK_ID, "cron": cron,
                                      "enabled": None}], source_skill=source_skill)
