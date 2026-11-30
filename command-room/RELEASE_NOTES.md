@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.13 (2026-11-29)
+
+The Work page lists your items in views, with the opened row, Close it as done, Bring back and a date cell. The Inbox and Today screen every line for hidden names first, so a hidden person's mail is never shown, read or answered. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.12 (2026-11-29)
 
 The Week page draws this week and next, Monday to Friday, and shows where your tasks fit in your free time. The Inbox reads no mail when your people record can't be read, and Today keeps its space so nothing moves under your pointer. After updating, press Finish update on the Hub and reload the Hub tab.

@@ -7,8 +7,9 @@ WHAT THE COCKPIT IS
 
 One private artifact page the owner opens each morning. Six tabs in one row
 since cr1#1537: Today, Inbox, Week, People, Work, Record (`HUB_TABS`). Work
-holds five views since cr1#1540: Triage (opened first), Commitments, Priorities,
-Work streams and Updates (`HUB_WORK_VIEWS`);
+holds four views since S6-A1: Items (opened first; To act on, You owe, Owed
+to you and All), Priorities, Work streams and Updates (`HUB_WORK_VIEWS`); the
+old Triage and Commitments stay one release behind "Old view" (`HUB_WORK_OLD_VIEWS`);
 Record is the Done tab that came before it; the morning brief as written
 (cr1#1310) opens from the Brief button and Settings from the gear; Overdue and
 Review are the Late and To confirm filters inside Commitments since cr1#946
@@ -5111,10 +5112,12 @@ PROJECTS_CAP = 200
 #: row for a button and the gear.
 HUB_TABS = (("today", "Today"), ("inbox", "Inbox"), ("week", "Week"), ("people", "People"),
             ("work", "Work"), ("record", "Record"))
-#: Since cr1#1540 (owner ruling 2026-11-21) Work opens on Triage and ends on
-#: Updates; the three views between them are the old tabs, unchanged.
-HUB_WORK_VIEWS = (("triage", "Triage"), ("plate", "Commitments"), ("priorities", "Priorities"),
-                  ("projects", "Work streams"), ("updates", "Updates"))
+#: Since S6-A1 (owner ruling 176, decision 158kk) Work opens on Items, the handover's
+#: one list in four views (keys `act`, `owe`, `owed`, `all`), and ends on
+#: Updates. Triage and Commitments, the views it replaces, stay reachable from
+#: "Old view" for one release (`HUB_WORK_OLD_VIEWS`), then go.
+HUB_WORK_VIEWS = (("list", "Items"), ("priorities", "Priorities"), ("projects", "Work streams"), ("updates", "Updates"))
+HUB_WORK_OLD_VIEWS = (("triage", "Triage"), ("plate", "Commitments"))
 #: What every feed carries as `words.tabs`, unchanged by cr1#1537: the nine
 #: wire keys and labels a page published before it reads its tab labels from.
 #: No feed changes shape, so an older page keeps its labels against a newer
@@ -9442,6 +9445,18 @@ def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any
         # a row due today from the backlog without the browser clock
         "today": now.astimezone(_workspace_tz(workspace_root)).date().isoformat(),
     }
+    # PA4a (S6's Work row reads it as `hp`): whether a parked row's standing park is the Hub's own, so
+    # Bring back (Apply's un-park, which reaches only the Hub's own parks) is offered; false for a park
+    # made elsewhere or none on file; null when the log cannot be read, so the page holds the press.
+    # One pass for every row (`_hub_parks_from`), never `_hub_parked` per row.
+    try:
+        from events_io import load_events_owner_scoped
+        _parks: Optional[Dict[str, Dict[str, Any]]] = _hub_parks_from(load_events_owner_scoped(str(workspace_root))[0])
+    except Exception:  # noqa: BLE001 - an unread log says nothing: null, never a guessed park
+        _parks = None
+    for r in list(feed["rows"]) + list(feed.get("late_rows") or []):
+        if isinstance(r, dict) and r.get("lane") == "parked":
+            r["hub_parked"] = None if _parks is None else bool((_parks.get(str(r.get("id"))) or {}).get("hub"))
     try:
         feed["done"] = _done_for_you(workspace_root, now)
     except Exception:  # noqa: BLE001 - an unread log leaves the strip off, never a guessed count
@@ -15503,21 +15518,31 @@ def _owner_unparks(workspace_root) -> Dict[str, _dt.datetime]:
     return out
 
 
+def _hub_parks_from(events) -> Dict[str, Dict[str, Any]]:
+    """cr1#1540, in one pass over the owner-scoped log: `{cid: {hub, seq}}`
+    for every item whose standing park is on file (`hub`: a Hub pile wrote
+    it, `PARK_REASON`). An item whose latest park or un-park record is an
+    un-park is left out. The one fold `_hub_parked` (Apply, one item) and
+    `feed_plate`'s `hub_parked` (every row at once) both read, so the two
+    never disagree."""
+    last: Dict[str, Dict[str, Any]] = {}
+    for ev in events:
+        d = ev.get("data") if isinstance(ev, dict) and isinstance(ev.get("data"), dict) else {}
+        if ev.get("type") == "commitment_updated" and ("status_hint" in d or d.get("unparked")):
+            cid = str(d.get("commitment_id") or "")
+            if cid:
+                last[cid] = dict(d, _seq=ev.get("seq"))
+    return {cid: {"hub": str(rec.get("park_reason") or "") == PARK_REASON, "seq": rec.get("_seq")}
+            for cid, rec in last.items() if rec.get("status_hint") == "parked"}
+
+
 def _hub_parked(workspace_root, cid: str) -> Optional[Dict[str, Any]]:
     """cr1#1540: the item's standing park, `{hub, seq}` (`hub`: a Hub pile
     wrote it, `PARK_REASON`), or None when it is not parked at all. Un-park
     from the Hub reaches only its own parks."""
     from events_io import load_events_owner_scoped
 
-    last: Optional[Dict[str, Any]] = None
-    for ev in load_events_owner_scoped(str(workspace_root))[0]:
-        d = ev.get("data") if isinstance(ev, dict) and isinstance(ev.get("data"), dict) else {}
-        if ev.get("type") == "commitment_updated" and str(d.get("commitment_id") or "") == cid \
-                and ("status_hint" in d or d.get("unparked")):
-            last = dict(d, _seq=ev.get("seq"))
-    if last is None or last.get("status_hint") != "parked":
-        return None
-    return {"hub": str(last.get("park_reason") or "") == PARK_REASON, "seq": last.get("_seq")}
+    return _hub_parks_from(load_events_owner_scoped(str(workspace_root))[0]).get(str(cid))
 
 
 def _wait_typed(workspace_root, cid, c, actor, now, label) -> Optional[Dict[str, Any]]:
@@ -20675,7 +20700,7 @@ __all__ = [
     "ORIGIN_LINE_CAP",
     "feed_review", "apply_review_choices", "REVIEW_EMPTY_LINE",
     "land_registration", "LANDING_ID",
-    "PROJECT_LIVE_ORDER", "PROJECTS_CAP", "HUB_TABS", "HUB_WORK_VIEWS", "HUB_WORD_TABS", "FILTERED_GROUPS", "feed_filtered", "PRIORITIES_CAP",
+    "PROJECT_LIVE_ORDER", "PROJECTS_CAP", "HUB_TABS", "HUB_WORK_VIEWS", "HUB_WORK_OLD_VIEWS", "HUB_WORD_TABS", "FILTERED_GROUPS", "feed_filtered", "PRIORITIES_CAP",
     "NO_HOME_CAP",
     "feed_board", "WEEK_AWAY_TIMED_HOURS", "WEEK_DAYS", "WEEK_DAY_MEETINGS", "WEEK_DAY_CARDS", "WEEK_LANES", "WEEK_AWAY_RE",
     "WEEK_AWAY_LEAD_WORDS", "WEEK_AWAY_PERSONAL_DAYS", "WEEK_AWAY_COLLEAGUE_RE",
