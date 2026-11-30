@@ -512,6 +512,17 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "meeting_capture:meeting_binding_audit",  # Step 9a3's binding check (reads the book)
     "task_watchdog:health_verdict",  # the Maintenance health step's verdict (reads receipts)
     "integrity_check:run_checks",  # the Maintenance integrity step, detect only (reads)
+    # DOORHELP8 (cr1#1005, part 5): the reads a merged seat was still refused
+    # or worked round after part 4. Each reads and writes nothing (pinned on a
+    # local and a merged seat); the rows they build land through the append door.
+    "meeting_capture:build_person_proposal_event",  # meeting-notes Step 5f, one unknown name's proposal (builds it; reads the orgs)
+    "meeting_capture:build_unidentified_attendee_event",  # Step 5f, an unnamed attendee's annotation (pure)
+    "schedule_config:scheduler_availability",  # the schedule guard every schedule surface asks first (reads no file)
+    # cr1#2067 (folded into part 5): the prompt refresh #970 moved into the two
+    # setup skills' schedule-changes step. Its decision and the receipt's
+    # fingerprint read the plugin and compute; neither writes.
+    "schedule_refresh:plan_prompt_refresh",  # one registered prompt: rewrite, current, refuse or unknown (reads the plugin)
+    "schedule_refresh:prompt_fingerprint",  # a prompt's short stand-in for the receipt (pure)
     # cr1#1297 part 2 (batch 1): read-only helpers skills already import
     # in-shell, on the read door so a merged seat runs them instead of
     # refusing them. Each reads a file or computes on its arguments and
@@ -850,6 +861,10 @@ RUN_WRITER_ALLOWLIST = frozenset({
     "followup_draft:apply_skip",  # cr1#1745 - the "don't draft for meetings like this" rule and its Undo
     "followup_draft:record_held",  # cr1#1787 part C - a written-up meeting's drafting held, recorded so the page says so
     "still_yours:review_apply",  # cr1#1706 - the Still yours? review's presses and their Undos; see the writer table row
+    # DOORHELP8 (cr1#1005, part 5): two writers workspace-manager names that a
+    # merged seat refused or worked round; see their writer table rows
+    "exit_doors:close_from_own_word",  # the chat's own-word closes: one `own_` batch, one undo
+    "thread_archive:archive_thread",  # "archive [project]": the record, its status_change and the view
     # KEEP THIS NAME LAST, directly above the closing brace - the same anchor
     # discipline as `RUN_HELPER_ALLOWLIST`: removal proofs and later lanes
     # (ORCH2 adds entries) anchor on the two-line string
@@ -4218,7 +4233,7 @@ def plan(verb: str, args_json: str, ctx: Optional[Dict[str, Any]] = None,
 #: with no writer in front of it, as `plan run_writer` is refused), `flag`
 #: (the one switch it takes, rendered `--<flag>` when the arguments carry it
 #: as `true`) and `arg` (its one positional: a fixed choice, a `code` or a
-#: `count`). The container verbs (`c1`, `c2`, `cbeat`, `c3`, `light-guard`)
+#: `count`). The container verbs (`c1`, `c2`, `cbeat`, `cland`, `c3`, `light-guard`)
 #: run where the plugin is and are not device lines, so they are not here.
 SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
     "hub_update": {
@@ -4227,6 +4242,9 @@ SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
             "boot": {"writes": False},
             "claim": {"writes": True, "flag": "again"},
             "run": {"writes": True, "flag": "continue"},
+            # S1-P21 (158hd S1, 158it): checks in3 before step 3 writes any result,
+            # and keeps the results it passes in the run's state (it names its writer)
+            "vet": {"writes": True},
             "build": {"writes": True},
             "part": {"writes": False, "arg": "count"},
             "finish": {"writes": True, "arg": ("sent", "notsent", "none")},

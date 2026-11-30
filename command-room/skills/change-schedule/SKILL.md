@@ -57,6 +57,8 @@ from schedule_config import scheduler_availability, unavailable_schedule_lines
 avail = scheduler_availability(<this session's tool names>, workspace_root=WORKSPACE)
 ```
 
+On a merged seat, ask both through the read door instead of a shell (cr1#1005 part 5): `plan run_helper` naming `schedule_config:scheduler_availability` with `{"tools": [<this session's tool names>], "workspace_root": "<WS>"}` (its answer's `result` is `avail`), then `plan run_helper` naming `schedule_config:unavailable_schedule_lines` with `{"task_ids": [<the registered ids>]}`.
+
 On `available: False`, render every registered chat through `unavailable_schedule_lines(<registered ids>)` — one line per chat, each saying it is **not running in this version of the Claude app** — then say `avail["line"]` once, and stop. **No time of day on any row, and no cadence suggestion.** Not "7 AM weekdays" with a parenthetical beside it: that is the exact reply a client read on 2026-09-19 as a live schedule, out of a config store no scheduler has read since the app merged. A time the customer cannot rely on is worse than no time, and `change my schedule` cannot be offered as the remedy when the change itself is refused below.
 
 On `available: False` because THIS chat cannot name the account it would register for (`reason: no_account` — the merged app's scheduler is there, but this chat has no account of its own), the same rule holds: the refusal line stands alone, and no row carries a time.

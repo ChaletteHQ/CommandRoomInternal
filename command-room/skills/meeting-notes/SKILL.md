@@ -777,6 +777,17 @@ Annotations are FULLY SILENT (§0-4 ruling): no chat line, no queue row. The Sun
 
 **This step never writes person records** — `person_proposal` / `person_update_proposal` events only; people-crm executes the create/update on adjudication via `people_writer` (apply-choices Step 3a).
 
+**On a merged seat, this step runs through the doors (cr1#1005 part 5).** Nothing is imported into a shell here, and the proposals are never skipped for want of a door. The dedup is the read door's `people_writer:door_find_person`. Each proposal or annotation is built by the read door, then landed by the append door, which runs the same event gate:
+
+```bash
+cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"aliases": ["<each alias heard>"], "email": "<the address the source carries, or null>", "name": "<full name as heard>", "workspace_root": "<WS>"}, "name": "people_writer:door_find_person"}'
+cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"confidence": <0.0-1.0>, "evidence": "<the transcript line that surfaced them>", "inferred_org": "<org if stated, else null>", "inferred_role": "<role if stated, else null>", "name": "<full name as heard>", "primary_thread_id": "<same as parent meeting event>", "review_reason": "<one line: why this needs the user call>", "source_kind": "meetings", "source_ref": "granola:<meeting_id>", "source_skill": "meeting-notes", "workspace_root": "<WS>"}, "name": "meeting_capture:build_person_proposal_event"}'
+cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"attendee_email": "<only when the metadata carries it, else null>", "attendee_hint": "<the source own label, e.g. speaker 2>", "meeting_source_ref": "granola:<meeting_id>", "primary_thread_id": "<same as parent meeting event>", "source_skill": "meeting-notes"}, "name": "meeting_capture:build_unidentified_attendee_event"}'
+cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan append_jsonl --json '{"holder": "meeting-notes.person_proposals", "rel": "_hq/data/events.jsonl", "rows": [<each result above that is an event, in order>]}'
+```
+
+`door_find_person` answers `{ok: true, match}`: a `match` means a `person_update_proposal` for that id, never a new proposal; `match: null` means build the proposal. `{ok: false, reason: "ambiguous"}` lists the `candidates`: say so in the chat and write no proposal for that name. Run the builder only for the names that need it, and land every row this step built in ONE append.
+
 ---
 
 ## Step 5g: Entity signals — moves and facts about people/orgs ALREADY on file (SPEC HIST1 Part 2 — MANDATORY in both modes)

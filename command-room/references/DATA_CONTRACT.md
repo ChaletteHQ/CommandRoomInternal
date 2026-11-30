@@ -96,21 +96,21 @@ Note: the key is `threads` in v2.2, but thread IDs retain the `project_` prefix 
   "aliases": ["Sammy", "SS", "@ssample"],
   "role": "COO at Acme Restaurant",
   "primary_org_id": "org_acme_restaurant",
-  "org_ids": ["org_acme_restaurant", "org_acme_co"],
+  "affiliation_ids": ["org_acme_restaurant", "org_acme_co"],
   "email": "bo@example.com",
-  "thread_ids": ["project_008", "project_014"],
+  "emails": ["bo@example.com"],
+  "project_ids": ["project_008", "project_014"],
   "first_seen": "2026-02-14",
   "last_interaction": "2026-04-18",
   "communication_style": "Direct, prefers bullets, skimmed reader",
   "reports_to_id": null,
   "status": "active",
-  "notes": "Primary contact for sourcing bot rollout",
-  "inferred_from": ["email_domain", "calendar_attendee"]
+  "notes": "Primary contact for sourcing bot rollout"
 }
 ```
 
 **Required:** `id`, `canonical_name`, `first_seen`.
-**IDs are stable and never reused.** Format: `person_` + zero-padded integer (minimum 3 digits). Monotonic; the writer helper reserves the next id before creating a record. `primary_org_id` points to the most specific operating org; `org_ids[]` includes every org the person is associated with (useful for advisors, board members, people who span holding + operating).
+**IDs are stable and never reused.** Format: `person_` + zero-padded integer (minimum 3 digits). Monotonic; the writer helper reserves the next id before creating a record, above the book's `id_high_water.person` mark (S0-P1), so an id merged away is never handed out again. `primary_org_id` points to the most specific operating org; `affiliation_ids[]` includes every org the person is associated with (useful for advisors, board members, people who span holding + operating).
 
 ### Thread record (project_NNN)
 

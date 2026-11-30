@@ -17212,11 +17212,23 @@ def plan_task_registration(workspace_root, *, task_id: str = "cockpit-morning",
     if pair is None:
         out.update(line=sc.no_account_line(), backend=backend.id)
         return out
+    # S1 P09 (5.4): the Update tasks' stubs carry the Hub page's address, so
+    # their fire composes the Update script's turn list; the address is the
+    # page this folder's own Hub config names, never a typed one
+    page = ""
+    if tid in sr.SCRIPT_TASKS and workspace_root is not None:
+        try:
+            cfg = load_config(workspace_root)
+            if cfg.get("found") and sr.PAGE_ADDRESS_RE.fullmatch(str(cfg.get("url") or "")):
+                page = str(cfg["url"])
+        except Exception:  # noqa: BLE001 - no address: the stub falls back to the whole bootloader
+            page = ""
     body = sr.compose_stub_body(
         tid, workspace_basename=basename, plugin_version=plugin_version,
         plugin_root=plugin_root, orchestrator_filename_override=spec["orchestrator"],
         abs_path=path, display_name=sc.task_display_name(tid),
-        discover_block=discover_block, writer_id=pair[0], writer_derivation=pair[1])
+        discover_block=discover_block, writer_id=pair[0], writer_derivation=pair[1],
+        page_address=page or None)
     name = sb.trigger_name(tid, basename)
     out.update(ok=True, line="", backend=backend.id, trigger_name=name, body=body)
     rec = None
@@ -19207,10 +19219,22 @@ def _update_light_words_core(man: Dict[str, Any], state: str, line: str) -> Tupl
     return "done", words or UPDATE_NOTHING_LINE
 
 
+#: S1 P08 (5.9): `sends: "hold"`, as a timer request carries it until the
+#: hold ships, keeps the run's claim off every confirmed send.
+UPDATE_SENDS_HOLD = "hold"
+
+
+def _confirmed_send(raw: Any) -> bool:
+    """A handed send the page confirmed: an Inbox Send with `confirmed: true`."""
+    c = _flat_choice(raw)
+    return bool(c) and c.get("kind") == "inbox" and c.get("action") == "send" and c.get("confirmed") is True
+
+
 def update_claim(workspace_root, waiting: Optional[List[Any]] = None,
                  page: Optional[List[Any]] = None, *, run_id: str = "",
                  fired_via: str = "scheduled", scope: str = "all", full_at: str = "",
-                 inbox_senders: Any = None, start_check: str = "", now_iso=None) -> Dict[str, Any]:
+                 inbox_senders: Any = None, start_check: str = "", now_iso=None,
+                 sends: str = "") -> Dict[str, Any]:
     """A WRITER (it keeps the run's state in the Update's scratch folder; the
     book is not written here). The Update's first call (cr1#1722): Apply's
     `apply_start` with no light and no receipt of its own.
@@ -19226,9 +19250,19 @@ def update_claim(workspace_root, waiting: Optional[List[Any]] = None,
     otherwise the run is `all` with no record and no map, so it rebuilds
     everything and the save checks mail as it did before. Answers `apply_start`'s own `{ok, stop: false,
     run_id, writes, n_more, line}`; with nothing to claim, `nothing: true` and
-    no writes: the run skips `update_save` and goes on to `update_build`."""
+    no writes: the run skips `update_save` and goes on to `update_build`.
+
+    S1 P08 (5.9): with `sends: "hold"` every confirmed send is left out of
+    the claim, unclaimed and untouched, for the hourly update, Update now or
+    Go; the answer counts them in `held_sends`. Anything else is today's claim."""
+    held_sends = 0
+    if sends == UPDATE_SENDS_HOLD and waiting:
+        kept_w = [w for w in waiting if not _confirmed_send(w)]
+        held_sends, waiting = len(waiting) - len(kept_w), kept_w
     ans = apply_start(workspace_root, waiting, page, None, run_id=run_id, fired_via=fired_via,
                       now_iso=now_iso, task="update")
+    if held_sends:
+        ans["held_sends"] = held_sends
     copied = isinstance(start_check, str) and re.fullmatch(r"[0-9a-f]{64}", start_check) is not None \
         and start_check == update_start_check(run_id, scope, full_at, inbox_senders)
     state = {"run_id": str(ans.get("run_id") or ""),

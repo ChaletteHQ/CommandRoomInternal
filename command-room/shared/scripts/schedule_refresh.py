@@ -658,6 +658,17 @@ _STUB_HEADER_RE = re.compile(
     r"cr-workspace:\s*(?P<basename>[^·\n]+?)\s*·\s*"
     r"plugin-version:[ \t]*(?P<version>[^\s·]*)")
 _STUB_ORCH_RE = re.compile(r"^orchestrator:[ \t]*(\S+)[ \t]*$", re.M)
+#: S1 P09 (5.4): the Hub page's address on a stub, so the fire's page reads
+#: run beside `boot`. Only a claude.ai artifact address is ever written or read.
+_STUB_PAGE_RE = re.compile(r"^cr-page:[ \t]*(\S+)[ \t]*$", re.M)
+PAGE_ADDRESS_RE = re.compile(r"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]{8,80}")
+#: S1 P09 (5.4): the tasks whose fire answers the Update script's turn list,
+#: not the whole bootloader, when their stub carries `cr-page`
+SCRIPT_TASKS = ("cockpit-update", "cockpit-weekend")
+#: the turn list's file, beside the orchestrators
+TURN_FILE = "orchestrator-cockpit-update-script.md"
+#: old applied presses are pruned past this many days (S1 5.6, reads 7 and 8)
+OLD_APPLIED_DAYS = 7
 _STUB_DISPLAY_RE = re.compile(r"^display-name:[ \t]*(.+?)[ \t]*$", re.M)
 _PLUGIN_NOT_FOUND_RE = re.compile(
     r"For `ABORT_PLUGIN_NOT_FOUND`:\s*\n\s*\n(> [^\n]+)")
@@ -680,7 +691,8 @@ def compose_stub_body(task_id: str, *, workspace_basename: str,
                       display_name: Optional[str] = None,
                       discover_block: Optional[str] = None,
                       writer_id: Optional[str] = None,
-                      writer_derivation: Optional[str] = None) -> str:
+                      writer_derivation: Optional[str] = None,
+                      page_address: Optional[str] = None) -> str:
     """The short prompt a chat is REGISTERED with (cr1#638). Same inputs as
     `compose_bootloader_body`'s merged composition, and it runs that
     composition first as its check, so whatever the body refuses (an unknown
@@ -689,8 +701,16 @@ def compose_stub_body(task_id: str, *, workspace_basename: str,
 
     `discover_block` is checked and then not stored: the fire composes with
     the installed plugin's `workspace_access.DISCOVER_BLOCK`, which is the
-    block registration pastes in."""
+    block registration pastes in.
+
+    S1 P09 (5.4): `page_address`, the Hub page's address, is written as a
+    `cr-page:` fact on the two Update tasks only (`SCRIPT_TASKS`), so their
+    fire composes the Update script's turn list; an address that is not a
+    claude.ai artifact address is refused."""
     path = str(abs_path or "").strip()
+    page = str(page_address or "").strip()
+    if page and not PAGE_ADDRESS_RE.fullmatch(page):
+        raise ValueError(f"{task_id}: the Hub page's address is not one this stub can carry")
     if not path:
         raise ValueError(
             f"{task_id}: a stub needs the workspace's absolute path on the "
@@ -726,6 +746,8 @@ def compose_stub_body(task_id: str, *, workspace_basename: str,
     if writer_id is not None:
         facts += [f"CR_WRITER_ID={writer_id.strip()}",
                   f"CR_WRITER_DERIVATION={str(writer_derivation).strip()}"]
+    if page and task_id in SCRIPT_TASKS:
+        facts.append(f"cr-page: {page}")
     rel = f"skills/enable-command-room-schedules/references/{fname}"
     lines = [
         f"# Scheduled chat — {task_id}",
@@ -886,6 +908,7 @@ def stub_facts(registered_prompt: str) -> dict:
     head = _STUB_HEADER_RE.search(text)
     orch = _STUB_ORCH_RE.search(text)
     disp = _STUB_DISPLAY_RE.search(text)
+    page = _STUB_PAGE_RE.search(text)
     pair = baked_pair(text)
     return {
         "task_id": head.group("task_id") if head else None,
@@ -896,17 +919,69 @@ def stub_facts(registered_prompt: str) -> dict:
         "abs_path": baked_abs_path(text),
         "writer_id": pair[0] if pair else None,
         "writer_derivation": pair[1] if pair else None,
+        "page": (page.group(1) if page and PAGE_ADDRESS_RE.fullmatch(page.group(1)) else None),
     }
 
 
-def compose_from_stub(registered_prompt: str, *, plugin_root=None) -> str:
+def turn_list_cutoff(now: Optional[_dt.datetime] = None) -> str:
+    """The old-applied cut-off a turn list names (S1 5.6, reads 7 and 8):
+    this fire's clock less `OLD_APPLIED_DAYS`, in UTC to the second."""
+    t = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(_dt.timezone.utc).replace(microsecond=0)
+    return (t - _dt.timedelta(days=OLD_APPLIED_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def compose_turn_list(facts: dict, *, plugin_root=None, now: Optional[_dt.datetime] = None) -> str:
+    """S1 P09 (5.4): the Update script's turn list for a stub's facts: the
+    turn file with the stub's facts, the plugin version and the old-applied
+    cut-off put in. Its first line is the line the stub checks for
+    (`FULL_BODY_TITLE` and the task id), so the stub reads it as the body.
+    Raises ValueError when a fact it needs is missing."""
+    need = [k for k in ("task_id", "basename", "abs_path", "page") if not facts.get(k)]
+    if need:
+        raise ValueError(f"turn list is missing {need}")
+    if facts["task_id"] not in SCRIPT_TASKS:
+        raise ValueError(f"{facts['task_id']}: not a task the Update script runs")
+    root = Path(plugin_root) if plugin_root else _PLUGIN_ROOT
+    src = _schedule_source(root, "skills/enable-command-room-schedules/references/" + TURN_FILE)
+    body = src.read_text(encoding="utf-8")
+    import schedule_config as _sc  # noqa: WPS433 - lazy
+
+    values = {
+        "<TASK_ID>": facts["task_id"],
+        "<WORKSPACE_BASENAME>": facts["basename"],
+        "<WORKSPACE_ABSOLUTE_PATH>": facts["abs_path"],
+        "<CR_PAGE>": facts["page"],
+        "<PLUGIN_VERSION>": str(facts.get("plugin_version") or ""),
+        "<OLD_APPLIED_CUTOFF>": turn_list_cutoff(now),
+        "<CHAT_DISPLAY_NAME>": str(facts.get("display_name") or _sc.task_display_name(facts["task_id"])),
+        "<CR_WRITER_ID>": str(facts.get("writer_id") or ""),
+        "<CR_WRITER_DERIVATION>": str(facts.get("writer_derivation") or ""),
+    }
+    for k, v in values.items():
+        body = body.replace(k, v)
+    left = sorted(set(re.findall(r"<[A-Z][A-Z_]{2,}>", body)))
+    if left:
+        raise ValueError(f"turn list left placeholders {left}")
+    first = FULL_BODY_TITLE + facts["task_id"]
+    return first + "\n" + body.split("\n", 1)[1] if body.startswith(FULL_BODY_TITLE) else first + "\n\n" + body
+
+
+def compose_from_stub(registered_prompt: str, *, plugin_root=None, full: bool = False,
+                      now: Optional[_dt.datetime] = None) -> str:
     """THE fire-time composition (cr1#638): the full body for the facts a
     stub carries, through `compose_bootloader_body`, from the plugin this
-    process runs in. Raises ValueError when a fact it needs is missing."""
+    process runs in. Raises ValueError when a fact it needs is missing.
+
+    S1 P09 (5.4): for the two Update tasks a stub that carries `cr-page`
+    answers the Update script's turn list (`compose_turn_list`); `full`
+    (`fire-body --full`, the turn list's fallback) and a stub with no
+    `cr-page` answer the whole bootloader, as before."""
     f = stub_facts(registered_prompt)
     missing = [k for k in ("task_id", "basename", "abs_path") if not f[k]]
     if missing:
         raise ValueError(f"stub is missing {missing}")
+    if not full and f["task_id"] in SCRIPT_TASKS and f.get("page"):
+        return compose_turn_list(f, plugin_root=plugin_root, now=now)
     if not f["orchestrator"] and _is_silent(f["task_id"]):
         # cr1#972: a silent task's stub composes the registry's text, the one
         # registration stored before the stub.
@@ -1533,14 +1608,16 @@ def _main(argv=None) -> int:
     1 when it cannot compose, so the stub's `|| echo ABORT_PLUGIN_NOT_FOUND`
     takes over."""
     args = list(sys.argv[1:] if argv is None else argv)
-    if args[:1] != ["fire-body"]:
-        sys.stderr.write("usage: schedule_refresh.py fire-body < facts\n")
+    if args[:1] != ["fire-body"] or any(a != "--full" for a in args[1:]):
+        sys.stderr.write("usage: schedule_refresh.py fire-body [--full] < facts\n")
         return 2
+    # S1 P09: `--full` is the turn list's fallback, the whole bootloader
+    full = "--full" in args[1:]
     try:
         src = getattr(sys.stdin, "buffer", None)
         facts = (src.read().decode("utf-8") if src is not None
                  else sys.stdin.read())
-        body = compose_from_stub(facts)
+        body = compose_from_stub(facts, full=full)
     except Exception as exc:  # noqa: BLE001 - one exit code for any refusal
         sys.stderr.write(f"fire-body: {exc}\n")
         return 1

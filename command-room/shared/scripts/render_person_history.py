@@ -293,8 +293,9 @@ def merged_into(events: list) -> dict[str, list]:
     reader follows the merge at read time instead, so a merge needs no
     second write and each row keeps its own source. A merge is permanent
     (there is no un-merge), so nothing here is undone. Only rows logged
-    before the merge follow it: a person id is handed out again once its
-    record is gone, and the new person's rows stay their own."""
+    before the merge follow it. Since S0-P1 a merged-away id is never handed
+    out again (`people_writer`'s `id_high_water` mark); on an older book that
+    did reissue one, the new person's rows stay their own."""
     step: dict[str, list] = {}
     for ev in events:
         if not isinstance(ev, dict) or ev.get("type") != MERGE_TYPE:

@@ -388,13 +388,82 @@ def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
     )
 
 
-def _next_person_id(people: list[dict]) -> str:
+def _highest_on_file(people: list[dict]) -> int:
     max_n = 0
     for p in people:
-        m = PERSON_ID_RE.match(p.get("id", ""))
+        m = PERSON_ID_RE.match(str(p.get("id", "")) if isinstance(p, dict) else "")
         if m:
             max_n = max(max_n, int(m.group(1)))
-    return f"person_{max_n + 1:03d}"
+    return max_n
+
+
+def _next_person_id(people: list[dict], mark: int = 0) -> str:
+    """S0-P1 (D12.1): the next id is above both the highest id on file and the
+    book's high-water mark, so an id merged away is never handed out again."""
+    return f"person_{max(int(mark or 0), _highest_on_file(people)) + 1:03d}"
+
+
+# ---------- S0-P1: the high-water mark (D12.1, decision 158z) ----------
+#
+# `entities.json` carries `"id_high_water": {"person": <int>}` at its top level,
+# written in the same atomic write as the record change, by `create_person` and
+# `merge_person_into` only. The stored mark never goes down. With the key absent
+# (every book before S0-P1) it is seeded from the highest `person_NNN` on file
+# and in ANY log row, read through the owner-scoped reader (every computer's log
+# and shard, no account mask, no personal drop). A log that cannot be read
+# refuses the write: a seed from the file alone could hand out a merged-away id.
+
+#: The top-level key of the mark.
+ID_HIGH_WATER_KEY = "id_high_water"
+_ANY_PERSON_ID = re.compile(r"person_(\d{3,9})(?!\d)")
+
+
+class PersonIdMarkUnreadable(RuntimeError):
+    """S0-P1: the book has no id mark yet and its log could not be read, so the
+    next id cannot be known to be new. Nothing was written."""
+
+    def __init__(self, cause: str):
+        self.cause = cause
+        super().__init__(
+            "the next person id could not be worked out because the activity log "
+            f"could not be read ({cause}); nothing was written")
+
+
+def _logged_high(workspace_root: Path) -> int:
+    """The highest `person_NNN` anywhere in the raw text of any log line (every
+    computer's log and shard, malformed lines read whole; decision 158ad),
+    raising PersonIdMarkUnreadable when a log file cannot be opened.
+    Over-counting only raises the mark, which is safe."""
+    try:
+        from events_io import highest_number_in_logs
+        return highest_number_in_logs(workspace_root, _ANY_PERSON_ID)
+    except Exception as exc:  # an unreadable file, never a quiet seed from the book alone
+        raise PersonIdMarkUnreadable(type(exc).__name__) from exc
+
+
+def _stored_mark(data: dict):
+    """The stored person mark, or None when absent or malformed."""
+    block = data.get(ID_HIGH_WATER_KEY) if isinstance(data, dict) else None
+    n = block.get("person") if isinstance(block, dict) else None
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+        return None
+    return n
+
+
+def _person_mark(workspace_root: Path, data: dict) -> int:
+    """The mark to mint against: the stored one, else a seed (absent or
+    malformed) from the book and every log row."""
+    n = _stored_mark(data)
+    if n is not None:
+        return n
+    people = entities_collection(data, "people")
+    return max(_highest_on_file(people), _logged_high(workspace_root))
+
+
+def _store_mark(data: dict, n: int) -> None:
+    """Store the mark in `data` (written by the caller's one save); never lower."""
+    cur = _stored_mark(data) or 0
+    data[ID_HIGH_WATER_KEY] = {"person": max(cur, int(n))}
 
 
 def _validate_person(record: dict) -> None:
@@ -1134,9 +1203,11 @@ def create_person(
 
     data = _load_entities(workspace_root)
     people = entities_collection(data, "people")
+    # S0-P1: mint above the mark, and store the new id as the mark in the same write.
+    mark = _person_mark(workspace_root, data)
 
     record: dict[str, Any] = {
-        "id": _next_person_id(people),
+        "id": _next_person_id(people, mark),
         "canonical_name": canonical_name.strip(),
         "first_seen": first_seen or _today_iso(),
     }
@@ -1154,6 +1225,7 @@ def create_person(
     _validate_person(record)
 
     people.append(record)
+    _store_mark(data, int(PERSON_ID_RE.match(record["id"]).group(1)))
     _save_entities(workspace_root, data, source_skill)
     _log_event(workspace_root, "person_created", record, source_skill,
                extra={"brain_batch_id": brain_batch_id,
@@ -2028,6 +2100,67 @@ def _put_alias_rows_back(apath: Path, removed: list, source_skill: str) -> None:
     atomic_write_json_locked(apath, doc, holder=source_skill)
 
 
+def repoint_alias_rows(workspace_root: str | Path, from_id: str, to_id: str, *,
+                       source_skill: str = "people_writer") -> dict:
+    """S0-P1 (decision 158x item 7): move `aliases.json`'s person rows off a
+    merged-away id onto the record it was merged into.
+
+    The rows are the people tier of the schema's tiered map, or the legacy flat
+    list (`alias_index`'s shapes: the spelling under `raw` or `alias`, the id
+    under `canonical_id`, `entity_id` or `target_id`, re-pointed under the same
+    key). A row naming `from_id` becomes `to_id`'s; when `to_id` already has a
+    row for that spelling, `from_id`'s is dropped instead. A third person's row
+    is never touched. A map with no people tier has nothing to move
+    (decision 158ap S3). Idempotent: nothing naming `from_id` writes nothing.
+    An unreadable map raises, and is never replaced with a fresh one.
+    Answers `{"moved": n, "dropped": n}`."""
+    if not from_id or not to_id or from_id == to_id:
+        return {"moved": 0, "dropped": 0}
+    apath = _aliases_path(Path(workspace_root))
+    if not apath.exists():
+        return {"moved": 0, "dropped": 0}
+    try:
+        doc = json.loads(apath.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        raise ValueError(
+            f"aliases.json at {apath} is unreadable; refusing to overwrite it") from exc
+    mappings = doc.get("mappings") if isinstance(doc, dict) else None
+    if isinstance(mappings, list):
+        tier = mappings
+    elif isinstance(mappings, dict) and isinstance(mappings.get("people"), list):
+        tier = mappings["people"]
+    else:
+        return {"moved": 0, "dropped": 0}
+
+    def _id_key(m):
+        return next((k for k in ("canonical_id", "entity_id", "target_id") if k in m), None)
+
+    def _spelling(m):
+        v = next((m[k] for k in ("raw", "alias") if isinstance(m.get(k), str)), None)
+        return _normalize_name(v) if v is not None else None
+
+    held = {_spelling(m) for m in tier if isinstance(m, dict) and _id_key(m)
+            and m.get(_id_key(m)) == to_id and _spelling(m) is not None}
+    moved = dropped = 0
+    out = []
+    for m in tier:
+        k = _id_key(m) if isinstance(m, dict) else None
+        if k and m.get(k) == from_id:
+            norm = _spelling(m)
+            if norm is not None and norm in held:
+                dropped += 1
+                continue
+            m = dict(m, **{k: to_id})
+            if norm is not None:
+                held.add(norm)
+            moved += 1
+        out.append(m)
+    if moved or dropped:
+        tier[:] = out
+        atomic_write_json_locked(apath, doc, holder=source_skill)
+    return {"moved": moved, "dropped": dropped}
+
+
 def remove_person_alias(
     workspace_root: str | Path,
     person_id: str,
@@ -2148,43 +2281,87 @@ def remove_person_alias(
     }
 
 
-def merge_person_into(
-    workspace_root: str | Path,
-    *,
-    keep_id: str,
-    duplicate_id: str,
-    source_skill: str = "people_writer",
-) -> dict:
-    """Merge fields from `duplicate_id` into `keep_id`, then delete duplicate.
+class PersonMergeRefused(ValueError):
+    """S0-P1: a merge that cannot be made safely, refused before anything is
+    written (a self-merge, an id not on file, a merged record that would not
+    validate). `reason` is a short code; the message never names a person."""
 
-    Field union rules:
-      - canonical_name / id: keep wins absolutely
-      - first_seen: keep wins if set; otherwise take duplicate's. Many legacy
-        records pre-date the schema's first_seen requirement and lack the
-        field — taking duplicate's earliest signal is the only way to satisfy
-        the validator on merge without inventing a date.
-      - email / role / primary_org_id / notes / communication_style /
-        reports_to_id: keep wins; only fill if missing
-      - last_interaction: max of both
-      - aliases / affiliation_ids / project_ids / source_identifiers: union,
-        dedup, order preserved
-      - duplicate's canonical_name appended to keep's aliases if distinct
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
 
-    Logs `person_merged` event with both before-records and the merged result.
-    """
-    workspace_root = Path(workspace_root)
-    data = _load_entities(workspace_root)
-    people = entities_collection(data, "people")
 
+def _addr_key(value) -> str:
+    """S0-P1 (seat 1's ask, decision 158x item 14): an address's dedupe key, the
+    one the off-limits reader and P5's index use. A value `address_of` rejects
+    keys on itself, stripped and lower-cased, so it is kept; two such values
+    that differ only in case are kept once (the off-limits reader ignores them)."""
+    v = str(value or "")
+    try:
+        from mail_rules import address_of
+        k = address_of(v)
+    except Exception:  # the import failing keeps more spellings: the safe side
+        k = ""
+    return k or v.strip().lower()
+
+
+def _merged_addresses(keep: dict, dup: dict) -> list:
+    out, seen = [], set()
+    for rec in (keep, dup):
+        vals = []
+        if isinstance(rec.get("email"), str):
+            vals.append(rec["email"])
+        listed = rec.get("emails")
+        if isinstance(listed, str):          # a lone string is one address, never its characters
+            vals.append(listed)
+        elif isinstance(listed, list):
+            vals += [e for e in listed if isinstance(e, str)]
+        for v in vals:
+            if not v.strip():
+                continue
+            k = _addr_key(v)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append(v)
+    return out
+
+
+def _owner_before(data: dict):
+    """(the owner's id, the rung that answered) from the pointer and flag rungs
+    only, read through the seam (`primary_user.owner_rung`, the resolver's
+    merged workspace block and people list; decision 158ap M2)."""
+    from primary_user import owner_rung
+    return owner_rung(data)
+
+
+def merged_people(data: dict, *, keep_id: str, duplicate_id: str,
+                  owner_before=None) -> tuple[list, dict, dict, dict]:
+    """S0-P1: the merge, built in memory with nothing written. Answers
+    `(people_after, kept_record, before_keep, before_dup)`. Raises
+    PersonMergeRefused for a self-merge or an id not on file, and the schema's
+    ValueError when the merged record would not validate. `merge_person_into`
+    and `person_merge`'s checks both build through here.
+
+    `owner_before` is the owner's id before the merge (default: read from
+    `data`); `is_user` is carried only when the duplicate was the owner."""
+    import copy
+
+    if not keep_id or not duplicate_id or keep_id == duplicate_id:
+        raise PersonMergeRefused(
+            "self_merge", "a record cannot be merged into itself; nothing was written")
+    people = copy.deepcopy(entities_collection(data, "people"))
     keep = next((p for p in people if p.get("id") == keep_id), None)
     dup = next((p for p in people if p.get("id") == duplicate_id), None)
     if keep is None:
         raise KeyError(f"keep_id not found: {keep_id!r}")
     if dup is None:
         raise KeyError(f"duplicate_id not found: {duplicate_id!r}")
+    if owner_before is None:
+        owner_before = _owner_before(data)[0]
 
-    before_keep = dict(keep)
-    before_dup = dict(dup)
+    before_keep = copy.deepcopy(keep)
+    before_dup = copy.deepcopy(dup)
 
     # Normalize legacy-shaped duplicate (e.g., person_064-style records with
     # display_name / current_org_id / last_seen) to canonical keys BEFORE
@@ -2198,6 +2375,10 @@ def merge_person_into(
     for f in fill_if_missing:
         if not keep.get(f) and dup_normalized.get(f):
             keep[f] = dup_normalized[f]
+    # S0-P1: nobody reports to themselves (the fill copied a duplicate's
+    # `reports_to_id = keep` onto the kept).
+    if keep.get("reports_to_id") in (keep_id, duplicate_id):
+        del keep["reports_to_id"]
 
     keep_li = keep.get("last_interaction")
     dup_li = dup_normalized.get("last_interaction")
@@ -2214,6 +2395,27 @@ def merge_person_into(
     _union("aliases")
     _union("affiliation_ids")
     _union("project_ids")
+    _union("nicknames")
+    # S0-P1: every address of both records into `emails`, the kept's first, one
+    # per address (the off-limits reader takes `email` and `emails`, so a hidden
+    # duplicate's address keeps the kept hidden); the kept's `email` stays.
+    addrs = _merged_addresses(keep, dup_normalized)
+    if addrs and (addrs != _merged_addresses(keep, {}) or "emails" in keep):
+        keep["emails"] = addrs
+    # S0-P1: a personal tie wins; the owner flag only when the duplicate was the owner.
+    if keep.get("tie") == "personal" or dup_normalized.get("tie") == "personal":
+        keep["tie"] = "personal"
+    elif not keep.get("tie") and dup_normalized.get("tie"):
+        keep["tie"] = dup_normalized["tie"]
+    from primary_user import carries_user_flag, set_user_flag
+    if carries_user_flag(dup_normalized) and owner_before == duplicate_id:
+        set_user_flag(keep)
+    for f in ("cadence_override_days", "cadence_days"):
+        if keep.get(f) is None and dup_normalized.get(f) is not None:
+            keep[f] = dup_normalized[f]
+    lt = [v for v in (keep.get("last_touched_at"), dup_normalized.get("last_touched_at")) if v]
+    if lt:
+        keep["last_touched_at"] = max(lt)
     # cr1#110 part 4: a merge carries every number over, once each.
     phones = list(keep.get("phones") or [])
     keys = {_phone_key(x) or x for x in phones if isinstance(x, str)}
@@ -2231,16 +2433,47 @@ def merge_person_into(
                     carried.get("person_id") in (keep_id, duplicate_id):
                 continue  # nobody is their own introducer
             keep[field] = carried
-    # An introduction that named the duplicate names the kept record now.
-    for other in entities_collection(data, "people"):
+
+    # S0-P1: the kept's connections, both records' edges, none to either record.
+    conns, seen_c = [], set()
+    for c in list(keep.get("connections") or []) + list(dup_normalized.get("connections") or []):
+        if not isinstance(c, dict) or c.get("person_id") in (keep_id, duplicate_id):
+            continue
+        k = json.dumps(c, sort_keys=True, default=str)
+        if k not in seen_c:
+            seen_c.add(k)
+            conns.append(c)
+    if conns:
+        keep["connections"] = conns
+    else:
+        keep.pop("connections", None)
+
+    # Everyone else's pointers at the duplicate name the kept record now.
+    for other in people:
+        oid = other.get("id")
+        if oid in (keep_id, duplicate_id):
+            continue
         intro = other.get("introduced_by")
-        if isinstance(intro, dict) and intro.get("person_id") == duplicate_id \
-                and other.get("id") != duplicate_id:
-            if other.get("id") == keep_id:
-                del other["introduced_by"]
-            else:
-                intro["person_id"] = keep_id
-                intro["name"] = keep.get("canonical_name") or intro.get("name")
+        if isinstance(intro, dict) and intro.get("person_id") == duplicate_id:
+            intro["person_id"] = keep_id
+            intro["name"] = keep.get("canonical_name") or intro.get("name")
+        if other.get("reports_to_id") == duplicate_id:
+            other["reports_to_id"] = keep_id
+        if isinstance(other.get("connections"), list):
+            out, seen_o = [], set()
+            for c in other["connections"]:
+                if isinstance(c, dict) and c.get("person_id") == duplicate_id:
+                    c = dict(c, person_id=keep_id)
+                k = json.dumps(c, sort_keys=True, default=str)
+                if k in seen_o:
+                    continue
+                seen_o.add(k)
+                out.append(c)
+            other["connections"] = out
+    intro = keep.get("introduced_by")
+    if isinstance(intro, dict) and intro.get("person_id") in (keep_id, duplicate_id):
+        del keep["introduced_by"]
+
     identifiers = list(keep.get("source_identifiers") or [])
     identifiers += [i for i in dup_normalized.get("source_identifiers") or []
                     if i not in identifiers]
@@ -2258,7 +2491,57 @@ def merge_person_into(
 
     _validate_person(keep)
 
-    people[:] = [p for p in people if p.get("id") != duplicate_id]
+    people_after = [p for p in people if p.get("id") != duplicate_id]
+    return people_after, keep, before_keep, before_dup
+
+
+def merge_person_into(
+    workspace_root: str | Path,
+    *,
+    keep_id: str,
+    duplicate_id: str,
+    source_skill: str = "people_writer",
+    owner_before=None,
+) -> dict:
+    """Merge fields from `duplicate_id` into `keep_id`, then delete duplicate.
+
+    The record write only. Product code merges through
+    `person_merge.merge_people`, which also moves the owner pointer, the alias
+    rows, the stars and the threads (S0-P1); a guard pins that nothing else
+    calls this.
+
+    Field union rules (built by `merged_people`, the same helper the checks use):
+      - canonical_name / id: keep wins absolutely
+      - first_seen: keep wins if set; otherwise take duplicate's. Many legacy
+        records pre-date the schema's first_seen requirement and lack the
+        field — taking duplicate's earliest signal is the only way to satisfy
+        the validator on merge without inventing a date.
+      - email / role / primary_org_id / notes / communication_style /
+        reports_to_id: keep wins; only fill if missing (never a self-report)
+      - last_interaction, last_touched_at: max of both
+      - aliases / nicknames / affiliation_ids / project_ids /
+        source_identifiers: union, dedup, order preserved
+      - emails: both records' addresses (`email` and `emails`), one per address
+      - tie: personal if either; is_user: only when the duplicate was the owner
+      - cadence_override_days / cadence_days: keep's, else the duplicate's
+      - connections: union, none to either record
+      - others' introduced_by / reports_to_id / connections re-pointed
+      - duplicate's canonical_name appended to keep's aliases if distinct
+
+    The id mark (S0-P1) is stored in the same write, so the merged-away id is
+    never handed out again. Logs `person_merged` event with both
+    before-records and the merged result.
+    """
+    workspace_root = Path(workspace_root)
+    data = _load_entities(workspace_root)
+    mark = _person_mark(workspace_root, data)
+    people_after, keep, before_keep, before_dup = merged_people(
+        data, keep_id=keep_id, duplicate_id=duplicate_id, owner_before=owner_before)
+
+    people = entities_collection(data, "people")
+    high = max(mark, _highest_on_file(people))
+    people[:] = people_after
+    _store_mark(data, high)
 
     _save_entities(workspace_root, data, source_skill)
     _log_event(
@@ -2405,6 +2688,7 @@ def confirm_person_rename(workspace_root, proposal_id: str, *,
                        f"{on_file or new_name}, so I left this person's name "
                        f"as it was."}
     merged = None
+    merge_lines: list = []
     if shell_id:
         shell = next((p for p in people if p.get("id") == shell_id), None)
         if shell is None or shell.get("status") == "archived" \
@@ -2415,8 +2699,17 @@ def confirm_person_rename(workspace_root, proposal_id: str, *,
                     "ack": f"The empty record for {new_name} has changed "
                            f"since I asked, so I left both records as they "
                            f"were."}
-        merge_person_into(ws, keep_id=pid, duplicate_id=shell_id,
-                             source_skill=source_skill)
+        # S0-P1: through the one merge entry, so the fold also moves the
+        # owner pointer, aliases, stars and threads (local import: no cycle).
+        from person_merge import MERGED_LINE, MergeRefused, merge_people
+        try:
+            fold = merge_people(ws, pid, shell_id, source_skill=source_skill)
+        except MergeRefused as exc:
+            # decision 158ap S4: answered, never raised (the click path reads
+            # ok false with its ack); nothing of this pair was written.
+            return {"ok": False, "status": exc.reason, "ack": exc.line}
+        merge_lines = [ln for ln in (fold.get("lines") or [])
+                       if ln and ln != MERGED_LINE]
         merged = shell_id
     try:
         res = rename_person(
@@ -2433,6 +2726,9 @@ def confirm_person_rename(workspace_root, proposal_id: str, *,
     if merged:
         ack += (" The empty record was folded in, and that merge cannot be "
                 "undone.")
+        # decision 158ap S4: merge_people's own lines, which name nobody.
+        if merge_lines:
+            ack += " " + " ".join(merge_lines)
     return {"ok": True, "status": res.get("status"), "person_id": pid,
             "canonical_name": new_name,
             "previous_name": res.get("previous_name"),
@@ -2637,6 +2933,13 @@ def repair_person(
     target = next((p for p in people if p.get("id") == person_id), None)
     if target is None:
         raise KeyError(f"no person with id {person_id!r}")
+
+    # S0-P1 (decision 158x item 11): a repair can't renumber a person either, or
+    # a merged-away id could be handed out again. Refused before anything moves.
+    renames = field_renames or {}
+    if "id" in (set_fields or {}) or "id" in renames or "id" in renames.values() \
+            or "id" in (drop_fields or []):
+        raise ImmutablePersonIdError(person_id, (set_fields or {}).get("id", "(renamed)"))
 
     before = dict(target)
 
@@ -3935,11 +4238,10 @@ def main() -> int:
         return 0
 
     if args.cmd == "merge":
-        record = merge_person_into(ws,
-                                   keep_id=args.keep_id,
-                                   duplicate_id=args.duplicate_id,
-                                   source_skill=args.source_skill)
-        print(json.dumps(record, indent=2))
+        from person_merge import merge_people  # S0-P1: the one merge entry
+        res = merge_people(ws, args.keep_id, args.duplicate_id,
+                           source_skill=args.source_skill)
+        print(json.dumps(res, indent=2))
         return 0
 
     if args.cmd == "repair":

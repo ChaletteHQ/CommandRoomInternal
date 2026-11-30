@@ -20,6 +20,14 @@
       "type": "string",
       "description": "Name of the skill that performed the last write."
     },
+    "id_high_water": {
+      "type": "object",
+      "description": "S0-P1 (D12.1): the highest id ever handed out, so an id merged away is never reissued. Written in the same atomic write as the record change, by people_writer.create_person and merge_person_into only; never goes down. Absent on books before S0-P1 (seeded at the next create or merge).",
+      "properties": {
+        "person": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    },
     "entities": {
       "type": "object",
       "required": ["people", "projects", "orgs"],

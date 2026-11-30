@@ -227,6 +227,27 @@ def log_files(root: str | Path, since_ts=None) -> list[Path]:
             for p in files]
 
 
+def highest_number_in_logs(root: str | Path, pattern) -> int:
+    """S0-P1 (decision 158ad): the largest integer group 1 of `pattern` matches
+    anywhere in the raw text of every log line, on every computer's log and
+    every shard, malformed lines included and read whole. 0 when nothing
+    matches. Raises OSError when a log file cannot be opened, so the caller
+    can refuse rather than undercount. Answers a number only, never content,
+    so no account mask applies (the owner-scoped contract)."""
+    import re as _re
+    rx = _re.compile(pattern) if isinstance(pattern, str) else pattern
+    high = 0
+    for fp in log_files(root):
+        with open(fp, "r", encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                for m in rx.finditer(raw):
+                    try:
+                        high = max(high, int(m.group(1)))
+                    except (IndexError, ValueError):
+                        continue
+    return high
+
+
 def fingerprint(ev: dict) -> str:
     """The content fingerprint of one entry: sha256 over its canonical JSON,
     without the fingerprint field itself. Two entries are exact duplicates

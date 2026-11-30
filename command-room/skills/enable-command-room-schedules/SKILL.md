@@ -341,6 +341,8 @@ avail = scheduler_availability(<this session's tool names>, workspace_root=WORKS
                                abs_path=DEVICE)
 ```
 
+On a merged seat, ask it through the read door instead of a shell (cr1#1005 part 5): `plan run_helper` naming `schedule_config:scheduler_availability` with `{"abs_path": "<DEVICE>", "tools": [<this session's tool names>], "workspace_root": "<WS>"}`. The answer's `result` is `avail`, and the door hands the guard the account the rendered line forwarded.
+
 `DEVICE` is the entry in `get_device_info`'s `connectedFolders` whose last path segment is the workspace's folder name (the same value the preamble exports as `CR_DEVICE_WORKSPACE`); on an older sandbox seat or a Code session on the customer's own computer it is the workspace's own path. On the merged app's scheduler the guard also asks whether THIS chat can name the account it would register the chats for (`schedule_config.registration_pair`, derived from this process's own account, never read from the synced identity file). A chat that cannot is refused with `reason: no_account` and its own sentence — it says where scheduled chats are set up and what still works by name, and never invites the phrase back.
 
 `available: True` → carry on with Step 0.A below; the rest of this skill is unchanged and the guard has cost one function call.

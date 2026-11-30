@@ -196,6 +196,55 @@ def resolve_primary_user_from_entities(ent: dict) -> str | None:
     return None
 
 
+# ---------- S0-P1: what a person merge asks the seam (decisions 158ap, G34) ----------
+#
+# A merge has to know which rung named the owner, which pointer spellings name
+# a given id, and whether a record carries the person flag. These read the same
+# merged workspace block and people list the resolver reads (`_workspace_settings`,
+# `_people`), so the merge's owner rule cannot disagree with the resolver on a
+# nested book, and no merge module spells a pointer or a flag by hand.
+
+def owner_rung(ent: dict) -> tuple:
+    """(the owner's id, the key that answered) from the pointer and flag rungs
+    only, in the resolver's order; (None, None) when neither answers. The flag
+    rung answers "is_primary_user" when that is the record's only flag."""
+    ws = _workspace_settings(ent)
+    for key in POINTER_KEYS:
+        if ws.get(key):
+            return str(ws[key]), key
+    for p in _people(ent):
+        if p.get("is_primary_user") or p.get("is_user"):
+            only_primary = bool(p.get("is_primary_user")) and not p.get("is_user")
+            return str(p.get("id") or ""), ("is_primary_user" if only_primary else "is_user")
+    return None, None
+
+
+def pointer_keys_naming(ent: dict, person_id) -> list:
+    """The pointer spellings whose value is `person_id`, in the resolver's order."""
+    ws = _workspace_settings(ent)
+    pid = str(person_id or "")
+    return [k for k in POINTER_KEYS if pid and ws.get(k) == pid]
+
+
+def pointer_values(ent: dict, keys) -> dict:
+    """{key: the value the resolver reads for it}, from the merged workspace
+    block: what a failed merge puts back (decision 158br MUST 1)."""
+    ws = _workspace_settings(ent)
+    return {k: ws.get(k) for k in keys}
+
+
+def carries_user_flag(record) -> bool:
+    """Whether a person record carries the legacy `is_user` flag."""
+    return bool(isinstance(record, dict) and record.get("is_user"))
+
+
+def set_user_flag(record: dict) -> dict:
+    """Set the legacy `is_user` flag on a record being merged (S0-P1 carries it
+    only when the duplicate was the owner). Returns the record."""
+    record["is_user"] = True
+    return record
+
+
 def flagged_people(ent: dict) -> list:
     """The people carrying a legacy user flag (`is_primary_user` or
     `is_user`, truthy, as leg 4 above reads them), in file order.
@@ -210,6 +259,11 @@ def flagged_people(ent: dict) -> list:
 __all__ = [
     "resolve_primary_user",
     "resolve_primary_user_from_entities",
+    "owner_rung",
+    "pointer_keys_naming",
+    "pointer_values",
+    "carries_user_flag",
+    "set_user_flag",
     "flagged_people",
     "CANONICAL_POINTER_KEY",
     "LEGACY_POINTER_KEY",

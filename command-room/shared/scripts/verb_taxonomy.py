@@ -663,7 +663,7 @@ VERB_TAXONOMY = (
          "merge has no undo.",
          ("cr-brain",), family="review",
          notes="PID1 D4b — the reconciler's duplicate-suspect rows (kind "
-               "person_merge). Dispatch: people_writer.merge_person_into("
+               "person_merge). Dispatch: person_merge.merge_people("
                "workspace_root, keep_id=<row data.keep_id verbatim>, "
                "duplicate_id=<row data.duplicate_id verbatim>) then "
                "brain_proposals.resolve_proposal(..., 'applied'). CONFIRM-"
