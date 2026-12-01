@@ -891,6 +891,26 @@ def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int,
     return out
 
 
+def unclaimed_today(evs: List[dict], meetings: List[Dict[str, Any]], today: _dt.date, tz) -> int:
+    """READ. cr1#2081: how many of today's write-ups no listed meeting claims:
+    the pointers whose first `meeting_processed` receipt was written today, on
+    the workspace's calendar (`tz`), that `claim_receipts` over `meetings`
+    gives to none. One per pointer, so a write-up run again counts once; a
+    pointer first written on an earlier day is not today's. Counts only, never
+    a title or a name (an unclaimed write-up may be a held one). Pure."""
+    claimed = {_ref_key(v) for v in claim_receipts(evs, meetings).values()}
+    first: Dict[str, _dt.datetime] = {}
+    for e in evs:
+        if not isinstance(e, dict) or e.get("type") != "meeting_processed":
+            continue
+        d = e.get("data") if isinstance(e.get("data"), dict) else {}
+        key = _ref_key(d.get("source_ref") or e.get("source_ref"))
+        at = _moment(e.get("ts"))
+        if key and at is not None and (key not in first or at < first[key]):
+            first[key] = at
+    return sum(1 for k, at in first.items() if k not in claimed and at.astimezone(tz).date() == today)
+
+
 def open_projection(workspace_root, evs: Optional[List[dict]] = None) -> Optional[Dict[str, dict]]:
     """READ. The open list as projected, `{commitment id: its projected
     event}` (review of #1669, items 1 and 10: read once per feed, and every

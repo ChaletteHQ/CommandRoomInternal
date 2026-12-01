@@ -110,7 +110,7 @@ From T10 or TX, never through TS (`cbeat --slow` takes only `continue` or `build
 
 ## TP to TU: the rebuild's parts
 
-Send any `RESULTS` not yet sent as ONE `batch`. For each part the device's answer names (`parts`), paste `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update part --json '{"arg": <N>}'`'s line into `device_bash`; the tool saves each part's long answer to a file. Then `list` on `status` and `list` on `feed` into a fresh `<reads>`, and `PREFIX python3 shared/scripts/hub_update.py c3 --run-id <run id> --reads "<reads>" --token <the token the device named> --parts <N>` with the part files after it.
+Send any `RESULTS` not yet sent as ONE `batch`. For each part the device's answer names (`parts`), paste `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update part --json '{"arg": <N>, "run_id": "<run id>"}'`'s line into `device_bash` (the part reads the run's rebuild token from the run's state, so it needs the run id); the tool saves each part's long answer to a file. Then `list` on `status` and `list` on `feed` into a fresh `<reads>`, and `PREFIX python3 shared/scripts/hub_update.py c3 --run-id <run id> --reads "<reads>" --token <the token the device named> --parts <N>` with the part files after it.
 
 ## TB: the batches
 

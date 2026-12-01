@@ -186,6 +186,9 @@ class Run:
         self.lines: List[str] = []
         self.secs: Dict[str, float] = {}
         self.unemptied: List[str] = []
+        # cr1#2184 review M1: a refused delete in boot's sweep stops the deleting for the whole
+        # boot (one refusal, one line per boot, DEL1 140h), not for one run folder only
+        self.sweep_refused = False
         import workspace_access as wa
 
         self.wa = wa
@@ -332,26 +335,39 @@ class Run:
         # A mount that refuses the delete moves the file aside, so each file,
         # an aside from an earlier run included, is first written empty; clean
         # means no copy that holds presses is left.
-        refused = False
+        refused = (not blank) and self.sweep_refused  # review M1: boot carries its first refusal
         for name in self.landing_files(run_id):
             rel = self.land_rel(run_id, name)
-            if not blank and ".stale." in name:
-                continue  # an aside a refused delete left: renaming it again only grows its name (DEL1)
             if not blank:
                 try:
-                    if (self.ws / rel).stat().st_size == 0:
-                        continue  # empty already: nothing to keep out of the folder, and no aside of an aside
+                    empty = (self.ws / rel).stat().st_size == 0
                 except OSError:
+                    continue
+                if ".stale." in name or empty:
+                    # cr1#2184 (C): an aside a refused delete left, or a copy already emptied (A),
+                    # holds nothing to keep out of the folder. Where the mount allows a delete
+                    # it goes; never a rename (an aside of an aside only grows its name, DEL1),
+                    # and after one refusal this call stops trying
+                    if not refused and not _plain_unlink(self.ws / rel, "hub update landing sweep"):
+                        refused = True
                     continue
             blanked = False
             if blank:
                 w = self.wa.write(rel, "", holder="hub_update", ctx=self.ctx)
-                blanked = isinstance(w, dict) and bool(w.get("ok"))
+                blanked = isinstance(w, dict) and bool(w.get("ok")) and _is_empty(self.ws / rel)
             if refused:
                 # DEL1 (140h) with P05 review M2 (158d): after one refused delete only the
                 # removing stops; every later copy is still written empty, or counted as left
                 if not blanked:
                     left = True
+                continue
+            if blanked:
+                # cr1#2184 (A): the copy is written empty and read back empty, so nothing it held
+                # is left. A plain delete; where the mount refuses it (a merged seat's sandbox
+                # refuses every delete), the empty copy stays where it is, with no rename, so no
+                # `.stale` name is left to pile up. The weekly cleanup clears it under its grant.
+                if not _plain_unlink(self.ws / rel, "hub update landing"):
+                    refused = True
                 continue
             got = self.wa.remove(rel, holder="hub_update", ctx=self.ctx)
             gone = isinstance(got, dict) and bool(got.get("removed")) and not got.get("moved_to")
@@ -361,7 +377,10 @@ class Run:
                 # the door said the mount refuses deletes (its own remove says the one line):
                 # one refusal, then no more removes this call
                 refused = True
-        _rmdir_empty(self.ws / LAND_REL / run_id, "hub update landing folder")  # an empty folder only (N7)
+        if not blank and refused:
+            self.sweep_refused = True
+        else:
+            _rmdir_empty(self.ws / LAND_REL / run_id, "hub update landing folder")  # an empty folder only (N7)
         return not left
 
     def landing_files(self, run_id: str) -> List[str]:
@@ -399,10 +418,13 @@ class Run:
                 except OSError:
                     old = False
                 if old:
-                    if self.empty_landing(folder.name, blank=False):
-                        n += 1
-                    else:
+                    # review M1: after the boot's first refused delete, empty_landing tries no
+                    # delete and no rmdir; it still says whether a copy holding presses is left.
+                    # A folder counts as swept only when it is gone.
+                    if not self.empty_landing(folder.name, blank=False):
                         self.unemptied.append(folder.name)
+                    elif not folder.exists():
+                        n += 1
         return n
 
     # -- the batches on disk (R5.12) --
@@ -555,6 +577,28 @@ def _left_in_place(op: str, path: Any, exc: BaseException) -> None:
         left_in_place(op, path, exc)
     except Exception:  # noqa: BLE001 - a line about a delete never fails the run
         pass
+
+
+def _is_empty(path: Path) -> bool:
+    """True only when the file reads back as empty (cr1#2184: the condition for
+    leaving a copy in place rather than renaming it aside)."""
+    try:
+        return path.is_file() and path.stat().st_size == 0
+    except OSError:
+        return False
+
+
+def _plain_unlink(path: Path, op: str) -> bool:
+    """A delete and nothing else, never a rename (cr1#2184). True when the file
+    is gone (or was never there); a refusal says one line and answers False."""
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError as exc:
+        _left_in_place(op, path, exc)
+        return False
 
 
 def _rmdir_empty(folder: Path, op: str) -> None:
@@ -1171,6 +1215,11 @@ def _take_landed(run: Run, rid: str, state: Dict[str, Any], inp: Dict[str, Any])
 
 def v_part(run: Run) -> Tuple[Dict[str, Any], str]:
     rid = str(run.opts.get("run_id") or "")
+    if not rid:
+        # cr1#2183: a part line rendered without --run-id cannot find the run's token; say so,
+        # rather than the empty name's bad_run_id
+        raise Done({"ok": False, "reason": "part_needs_run_id",
+                    "line": "Render each part with the run id: --json '{\"arg\": <N>, \"run_id\": \"<run id>\"}'."}, 2)
     state = run.load(rid)
     try:
         n = int(run.opts.get("args", [""])[0])

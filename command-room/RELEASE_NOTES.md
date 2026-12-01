@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.18 (2026-12-01)
+
+Today's To do becomes Focus with Done in one click and Prep works on every meeting today and tomorrow, the Inbox has Done on every message, holds new mail until you show it and can draft a reply in your voice, Work opens on one list with Undo that keeps working, Chase and a Clean up view, and Week plans next week too. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.17 (2026-12-01)
 
 Today on a phone puts your calendar first and opens what you tap at the top of the screen, Week moves, cancels and answers meetings next week too, the Inbox keeps working calmly when the off-limits list cannot be read, and Undo still works after the Update has started on a press. People and Record are hidden for now. After updating, press Finish update on the Hub and reload the Hub tab.

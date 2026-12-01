@@ -86,6 +86,7 @@ CLEANUP_DOOR_PASSES = (
     "thread_kind_repair",        # 3.5a-ter (THREADBIND1)
     "thread_subject_detection",  # 3.5a-quater (THREADANN1)
     "tmp_write_sweep",           # TMPSWEEP1 (cr1#137)
+    "hub_landing_sweep",         # cr1#2184: the Hub update's old landing copies
 )
 
 #: The folder tidy inside the weekly cleanup door job (T10, cr1#1019). The
@@ -432,6 +433,16 @@ def cleanup_and_receipt(workspace_root, *, maintenance_window=None,
         detail["tmp_write_sweep"] = {"n_moved": len(swept)}
         if swept:
             actions.append(f"moved aside {len(swept)} leftover temporary files")
+    # cr1#2184: the Hub update's old landing copies, removed where deletes are
+    # allowed; what the mount keeps is counted for the Monday note
+    hub_in = timed("hub_landing_sweep", lambda: ca.sweep_hub_landing(ws))
+    if isinstance(hub_in, dict):
+        detail["hub_landing_sweep"] = {k: hub_in.get(k) for k in ("n_removed", "n_left", "folders")}
+        if hub_in.get("n_removed"):
+            actions.append(f"removed {hub_in['n_removed']} old Hub update working files")
+        if hub_in.get("n_left"):
+            flagged.append(f"{hub_in['n_left']} old Hub update working files are still in the system folder; "
+                           "they hold nothing and clear once deletes are allowed")
 
     # T10 (cr1#1019): the folder tidy, archive first into one dated folder
     # with a manifest; the live data files are never moved. A short time

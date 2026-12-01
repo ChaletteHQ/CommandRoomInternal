@@ -2351,6 +2351,147 @@ def select_priority(workspace_root: str, items: List[Dict[str, Any]], *,
             "hidden": hidden, "pinned": len(pinned), "noise_items": noise_items}
 
 
+#: Ruling 246(7): the inbox run's counts, logged on every run's own receipt
+#: under this key so the stats page has history when it comes back. Counts
+#: only: never a name, an address, a subject, a thread id or a rule id (a
+#: rule id is a short hash of its sender, and an off-limits rule is one).
+INBOX_COUNTS_KEY = "inbox_counts"
+INBOX_COUNTS_VERSION = 1
+#: Ruling 246(1)'s five needs, as the Inbox handoff's section 5.1 names the
+#: run's `need` values (the page reads the same five, NEED_KINDS); the only
+#: tags the log takes from the run;
+#: any other word the run writes counts as "other", so no free text (a name
+#: that slipped into the tag) reaches the log (review of #2231, S1).
+NEED_TAGS = ("reply", "meeting", "waiting", "fyi", "closed")
+
+
+def inbox_counts(items: Optional[List[Dict[str, Any]]], selection: Dict[str, Any], *,
+                 fetch_blocked: Optional[str] = None) -> Dict[str, Any]:
+    """READ. Ruling 246(7): one inbox run's counts, the block its receipt
+    carries (`INBOX_COUNTS_KEY`). Computed from the same fetched `items`
+    and the same cut (`select_priority`) the page is built from:
+
+      fetched   threads the run read; `judged` those it gave a kind;
+      listed    rows on the landed page;
+      filtered  set aside, by reason: the owner's reply on a sibling
+                thread, a learned suppression (by its class), a mail rule
+                or a thread the owner dropped, noise (by class), and the
+                owner's own mail;
+      need      listed rows by need tag. Until the run names a `need`
+                (246(1)) each row counts under the page's own group
+                (`_item_group`) and `need_from` says "fallback";
+      drafted   listed replies with a draft; `invites` listed invites.
+
+    A run whose fetch was blocked read nothing, and says only that."""
+    if fetch_blocked:
+        return {"v": INBOX_COUNTS_VERSION, "fetch_blocked": True}
+    sel = selection if isinstance(selection, dict) else {}
+    got = [i for i in items or [] if isinstance(i, dict)]
+    top = [r for r in sel.get("top") or [] if isinstance(r, dict)]
+    dropped: Dict[str, int] = {}
+    for r in sel.get("dropped") or []:
+        k = "newsletter" if isinstance(r, dict) and r.get("preference") == "newsletter" else "sender"
+        dropped[k] = dropped.get(k, 0) + 1
+    hidden = {"rule": 0, "dropped_thread": 0}
+    for r in sel.get("hidden") or []:
+        hidden["dropped_thread" if isinstance(r, dict) and r.get("mail_rule") == "dropped" else "rule"] += 1
+    noise = {key: 0 for key, _label in NOISE_CLASSES}
+    noise["other"] = 0   # a class outside NOISE_CLASSES (review of #2231, N1)
+    for r in sel.get("noise_items") or []:
+        cls = str((r or {}).get("noise_class") or "")
+        noise[cls if cls in noise else "other"] += 1
+    run_tags = any(isinstance(r.get("need"), str) and r.get("need").strip() for r in top)
+    need: Dict[str, int] = {}
+    for r in top:
+        if run_tags:
+            tag = str(r.get("need") or "").strip().lower()
+            tag = tag if tag in NEED_TAGS else "other"
+        else:
+            tag = _item_group(r)
+        need[tag] = need.get(tag, 0) + 1
+    invites = sum(1 for r in top if _item_kind(r) == "calendar_invite")
+    drafted = sum(1 for r in top if _item_kind(r) != "calendar_invite" and draft_lines(r))
+    return {
+        "v": INBOX_COUNTS_VERSION,
+        "fetched": len(got),
+        "judged": sum(1 for i in got if str(i.get("kind") or i.get("type") or "").strip()),
+        "listed": len(top),
+        "filtered": {
+            "sibling_reply": len(sel.get("suppressed") or []),
+            "dropped_by_preference": dropped,
+            "hidden": hidden,
+            "noise": noise,
+            "own_mail": sum(1 for i in got if i.get("from_me")),
+        },
+        "need": need,
+        "need_from": "run" if run_tags else "fallback",
+        "drafted": drafted,
+        "invites": invites,
+    }
+
+
+def _counts_add(total: Dict[str, Any], block: Dict[str, Any]) -> None:
+    for k, v in block.items():
+        if isinstance(v, bool) or k in ("v", "need_from"):
+            continue
+        if isinstance(v, int):
+            total[k] = int(total.get(k) or 0) + v
+        elif isinstance(v, dict):
+            sub = total.setdefault(k, {})
+            if isinstance(sub, dict):
+                _counts_add(sub, v)
+
+
+def inbox_counts_history(workspace_root, *, since: Any = None,
+                         until: Any = None) -> Dict[str, Any]:
+    """READ. Ruling 246(7): the inbox runs' logged counts between `since`
+    and `until` (ISO times, both optional), for the stats page when it
+    comes back. Nothing calls it in version 1.
+
+    `runs` is one row per inbox run, oldest first, with its time and its
+    block; `totals` adds the numbers up. Each read sees much of the same
+    mail again, so a total counts runs, not distinct emails: a page showing
+    the mail itself reads the newest run, as "Done for you" does."""
+    from events_io import load_events_org_scoped
+    from receipts import receipt_task_id
+
+    lo, hi = _parse_ts(since), _parse_ts(until)
+    try:
+        events = load_events_org_scoped(str(workspace_root))[0]
+    except Exception:  # noqa: BLE001 - no ledger reads as no runs
+        events = []
+    runs: List[Dict[str, Any]] = []
+    for ev in events:
+        if not isinstance(ev, dict) or ev.get("type") != "pack_run" or receipt_task_id(ev) != "inbox":
+            continue
+        block = (ev.get("data") or {}).get(INBOX_COUNTS_KEY)
+        at = _parse_ts(ev.get("ts"))
+        if not isinstance(block, dict) or at is None:
+            continue
+        if (lo is not None and at < lo) or (hi is not None and at > hi):
+            continue
+        runs.append({"ts": str(ev.get("ts")), "counts": block})
+    runs.sort(key=lambda r: _parse_ts(r["ts"]))
+    totals: Dict[str, Any] = {}
+    for r in runs:
+        _counts_add(totals, r["counts"])   # a blocked run's block holds no numbers
+    return {"runs": runs, "n_runs": len(runs), "totals": totals}
+
+
+def _parse_ts(value: Any):
+    """An ISO time as an aware datetime (UTC when it names no zone), else None."""
+    import datetime as _dtm
+
+    if isinstance(value, _dtm.datetime):
+        d = value
+    else:
+        try:
+            d = _dtm.datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return d if d.tzinfo else d.replace(tzinfo=_dtm.timezone.utc)
+
+
 def filter_counters(selection: Dict[str, Any]) -> Dict[str, int]:
     """What one inbox read kept out of the way, as the receipt records it:
     siblings suppressed, threads the owner dropped, threads hidden by a mail
@@ -3031,6 +3172,7 @@ def run_inbox_surface(workspace_root: str, *,
     }
     extra.update(filter_counters(selection))
     extra.update(draft_counters(selection))
+    extra[INBOX_COUNTS_KEY] = inbox_counts(items, selection, fetch_blocked=fetch_blocked)   # ruling 246(7)
     extra.update(receipt_counters(capture.get("counters")))
     extra.update(delivery.get("receipt_flags") or {})
     if rerun_of:

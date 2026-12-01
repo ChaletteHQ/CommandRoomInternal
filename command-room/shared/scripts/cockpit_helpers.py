@@ -4042,6 +4042,8 @@ def _week_days(workspace_root, meetings, now: _dt.datetime, wall: Any = False, *
                    "personal": personal, "clash": False, "solo": _no_one_else(m)}
             row.update(_join_keys(m, ckind))   # cr1#1758
             row.update(extras)
+            if m.get("title_off") is True:   # Q1 (#2194): a kept event whose walled title was blanked
+                row["title_off"] = True
             if away_kind:
                 row["away"] = away_kind
             if place:
@@ -4402,7 +4404,8 @@ def _brief_rel(workspace_root, art: Any) -> Optional[str]:
 
 def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
                *, now_iso=None, device_workspace: Optional[str] = None,
-               week_until: Optional[str] = None, week_ahead_rel: Optional[str] = None) -> Dict[str, Any]:
+               week_until: Optional[str] = None, week_ahead_rel: Optional[str] = None,
+               calendar_unread: bool = False) -> Dict[str, Any]:
     """The Today feed: the next 24 hours of meetings as the run read them
     from the calendars (`{meeting_id, title, start, end, calendar, others}`
     each, `calendar` one of business or personal, `others` how many people
@@ -4496,7 +4499,7 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
                     # limits, or the off-limits list could not be read. The page then
                     # shows the time and a tag only, offers nothing on it, and lists it
                     # nowhere as a follow-up. `held` keeps its own meaning.
-                    if _title_names_off(gone["title"], wall):
+                    if _title_names_off(gone["title"], wall) or m.get("title_off") is True:
                         gone["title_off"] = True
                     # decision 141n (add-only): the event was time away, which the page
                     # cannot tell from a meeting on a past row without this
@@ -4532,7 +4535,7 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
         if not all_day:
             rows[-1].update(_meeting_extras(m, wall))
         # cr1#1833 (decision 141n, add-only): as on the past list
-        if _title_names_off(rows[-1]["title"], wall):
+        if _title_names_off(rows[-1]["title"], wall) or m.get("title_off") is True:
             rows[-1]["title_off"] = True
         # cr1#1707: time away, the owner's or someone else's, is no meeting:
         # Today's big card, its Next list and the day's count leave it out
@@ -4642,6 +4645,27 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
                                                  personal=_pers, index=_idx, extras=_extras)
     except Exception:  # noqa: BLE001 - an unread log leaves the page as unsaved
         pass
+    # cr1#2081: today's write-ups that no meeting on the page claims, counted (never named), so the page can say so
+    # instead of showing nothing. Claimed over every ended meeting with an id (a personal or solo one too: a write-up
+    # tied to one of those is tied to a meeting). Left out when the book cannot be read: the page then says nothing.
+    unclaimed = None
+    try:
+        # cr1#2108 (#2094 S1): with no calendar read (`meetings` None, or the run's read failed, `calendar_unread`)
+        # no meeting can claim a write-up, so the count would call every one of today's "not tied to a meeting":
+        # the page says nothing then, as for an unread book
+        if meetings is None or calendar_unread:   # cr1#2108
+            raise LookupError("no calendar read")
+        if not _evs:
+            from events_io import load_events_owner_scoped
+
+            _evs = load_events_owner_scoped(str(workspace_root))[0]
+        _utz = hub_meeting._ws_tz(Path(str(workspace_root)))
+        unclaimed = hub_meeting.unclaimed_today(
+            _evs, sorted([r for r in past + rows if r.get("meeting_id") and r.get("start")
+                          and r.get("end") and (_parse(r["end"]) or now) <= now], key=lambda r: r["start"]),
+            now.astimezone(_utz).date(), _utz)
+    except Exception:  # noqa: BLE001 - an unread book: no count, and the page says nothing
+        unclaimed = None
     try:
         # The week keeps the read it always had: a meeting that ended more
         # than the hold ago is in `past`, and is no row and no clash here.
@@ -4692,6 +4716,9 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
             **({"people_line": OFF_LIMITS_UNREAD_TODAY_LINE}
                if wall is None and not _off_limits_readable(workspace_root) else {}),
             "past": past[-PAST_MEETINGS_CAP:], "past_days": PAST_DAYS,
+            # cr1#2081: how many of today's write-ups no meeting claims, only when there are any (the page draws nothing
+            # for 0 and for an unread book alike, so the feed carries neither and stays as it was in the usual case)
+            **({"unclaimed_today": unclaimed} if isinstance(unclaimed, int) and unclaimed > 0 else {}),
             # review of #1669, note 12: how many older ones the cap left out
             "past_more": max(0, len(past) - PAST_MEETINGS_CAP),
             # review of #1669 round 7: the wrap-up meetings the cap leaves off the
@@ -18302,7 +18329,25 @@ REFRESH_BATCH_MAX = 50
 #: light in place of the Refresh task's.
 UPDATE_DOCS: Tuple[str, ...] = tuple(d for d in REFRESH_DOCS if d != "status/refresh") + ("status/update",)
 #: cr1#1837: every Update also carries the off-limits list, in its own first part.
-UPDATE_PULL_DOCS: Tuple[str, ...] = UPDATE_DOCS + (WALL_CARRY_DOC,)
+#: Today's meetings fix: and Today (`feed/today`), rebuilt from the calendar read the
+#: last Prep kept (`TODAY_READ_REL`), when that read is still usable. Prep still
+#: builds it too; neither the refresh nor the narrow table names it.
+UPDATE_TODAY_DOC = "feed/today"
+UPDATE_PULL_DOCS: Tuple[str, ...] = UPDATE_DOCS + (WALL_CARRY_DOC, UPDATE_TODAY_DOC)
+#: The calendar read Prep built Today from, as Today shows it (`_today_keep_view`:
+#: redacted, only the fields Today reads), with where it ended, the days past it
+#: and the device path, so an Update builds the same feed with its own clock and a
+#: meeting processed since gets its wrap-up and brief. In the workspace's system
+#: folder, because on a cloud seat Prep runs in the container and the Update's
+#: build on the computer: the folder is the one place both read. Overwritten by
+#: each Prep, never sent to the page. The one exception (#2194, the coordinator's
+#: decision) to "the calendar never rests in the folder": nothing in it names
+#: anyone Today would not.
+TODAY_READ_REL = "_hq/.system/hub-today/today_read.json"
+#: An Update uses that read only within this many hours and while it still reaches past
+#: now; otherwise Today stays as Prep left it. Past this age the Update empties it
+#: (Second look S3); `kept_at` is always written in UTC with its zone (Second look Q).
+TODAY_READ_MAX_AGE_H = 24
 ONE_CALL_DOCS: Dict[str, Tuple[str, ...]] = {
     "refresh": REFRESH_DOCS, "update": UPDATE_PULL_DOCS, "prep": ("feed/today",), "inbox": ("feed/inbox",)}
 #: Every document a pulled part may carry, whichever task built it.
@@ -18323,6 +18368,181 @@ ONE_CALL_GONE_LINES: Dict[str, str] = {
     "inbox": ("That inbox run's answers were replaced by a newer run: do not run the inbox chain again; "
               "the newer run's light says how it went."),
 }
+
+
+#: Q1 (#2194, the coordinator's decision): the fields of a calendar event the
+#: kept read holds, exactly those `feed_today` and its helpers read; anything
+#: else the read carried (a body, notes, raw attendee lists of a personal
+#: event) is never kept.
+TODAY_KEEP_KEYS: Tuple[str, ...] = (
+    "meeting_id", "title", "start", "end", "calendar", "personal", "place", "location", "others",
+    "attendees", "event_id", "series_id", "calendar_id", "link", "organiser", "recurring", "answer",
+    "tz", "out_of_office", "invite_description")
+TODAY_KEEP_PERSON_KEYS: Tuple[str, ...] = ("name", "email", "self")
+
+
+def _today_keep_view(workspace_root, events: List[Any]) -> List[Dict[str, Any]]:
+    """Q1 (#2194): the calendar read as the kept file may hold it. Each event
+    keeps only `TODAY_KEEP_KEYS`, redacted the way Today redacts, so an
+    Update draws the same rows and the file names nobody Today would not:
+    - a personal event keeps no attendees;
+    - an off-limits attendee becomes an empty entry marked `redacted` (Today
+      still counts them as left out, so the row stays `held`), and with the
+      wall unread every attendee but the owner does;
+    - a title naming someone off limits (or any title, with the wall
+      unread) is blanked and the event marked `title_off`, which `feed_today`
+      honours;
+    - the invite text is kept only as `_invite_text` screens it (an
+      unscreened description never lands), and not at all when the
+      screen cannot be read."""
+    wall = _meeting_wall(workspace_root)
+    screen_box: List[Any] = []
+
+    def _screen():
+        # read once, and only when an invite text needs it: the hidden words read the
+        # log through another reader, so a read with no invite text loads it once
+        if not screen_box:
+            try:
+                import followup_draft as fd
+
+                screen_box.append(_invite_screen(wall, fd.hidden_words(Path(str(workspace_root)))))
+            except Exception:  # noqa: BLE001 - fail closed: no invite text is kept
+                screen_box.append(None)
+        return screen_box[0]
+
+    out: List[Dict[str, Any]] = []
+    for m in events:
+        if not isinstance(m, dict):
+            continue
+        v = {k: m[k] for k in TODAY_KEEP_KEYS if k in m}
+        personal = str(m.get("calendar") or "").lower() == "personal" or m.get("personal") is True
+        att = m.get("attendees")
+        if personal:
+            v.pop("attendees", None)
+        elif isinstance(att, list):
+            kept_att: List[Any] = []
+            for a in att:
+                if not isinstance(a, dict):
+                    kept_att.append({"redacted": True})
+                    continue
+                if a.get("self") is True:
+                    kept_att.append({k: a[k] for k in TODAY_KEEP_PERSON_KEYS if k in a})
+                    continue
+                email = _low(a.get("email"))
+                name = " ".join(str(a.get("name") or "").split())
+                off = wall is None or bool(
+                    (email and (email in wall["addrs"] or wall_text.fold(email) in wall["addrs"]))
+                    or (name and (_low(name) in wall["names"] or wall_text.fold(name) in wall["names"])))
+                kept_att.append({"name": "", "email": "", "redacted": True} if off
+                                else {k: a[k] for k in TODAY_KEEP_PERSON_KEYS if k in a})
+            v["attendees"] = kept_att
+        if _title_names_off(m.get("title"), wall):
+            v["title"] = ""
+            v["title_off"] = True
+        desc = m.get("invite_description")
+        v.pop("invite_description", None)
+        screen = _screen() if isinstance(desc, str) and desc.strip() and not personal and not v.get("title_off") else None
+        if screen is not None:
+            text = _invite_text(desc, screen)
+            if text:
+                v["invite_description"] = text
+        out.append(v)
+    return out
+
+
+def _today_read_file(workspace_root) -> Optional[Path]:
+    """The kept read's file, or None when it is not a plain path inside the
+    workspace (a link out of it is never read, written or emptied)."""
+    root = Path(str(workspace_root)).resolve()
+    f = (root / TODAY_READ_REL).resolve()
+    if f != root.joinpath(*TODAY_READ_REL.split("/")).resolve() or f == root or not f.is_relative_to(root):
+        return None
+    return f
+
+
+def _empty_today_read(workspace_root) -> None:
+    """Second look S2 and S3 (#2194): empty the kept read in place, as a fire's
+    stage is emptied, so no calendar line rests in the folder past its use.
+    An empty file is no read (`_today_read` answers None). Never raises."""
+    try:
+        f = _today_read_file(workspace_root)
+        if f is not None and f.is_file():
+            with open(f, "w", encoding="utf-8"):
+                pass
+    except OSError:
+        pass
+
+
+def _keep_today_read(workspace_root, week: Any, *, now_s: str, week_until: Optional[str],
+                     week_ahead_rel: Optional[str], device_workspace: Optional[str]) -> bool:
+    """Today's meetings fix: keep the calendar read Prep built Today from, as
+    Today shows it (`_today_keep_view`), at `TODAY_READ_REL`, written whole or
+    not at all. False when it could not be kept; never raises.
+
+    Review M1 (#2194): Prep's turn list clears the staged days past the read
+    (`week_ahead_rel`) right after Prep, so an Update could not read them
+    again. They are read once here: when they read, they are kept with the
+    read (each not already in it) and the rel is dropped, so the Update builds
+    next week's days as Prep did; when they do not, the rel is kept, so the
+    Update says they were not read, as Prep did."""
+    if not isinstance(week, list):
+        return False
+    try:
+        if _meeting_wall(workspace_root) is None:
+            # Second look S2 (#2194): with the off-limits list unread, nothing is kept
+            # this run, and an older read is emptied: the Update leaves Today as Prep left it
+            _empty_today_read(workspace_root)
+            return False
+        meetings = list(week)
+        if week_ahead_rel is not None:
+            staged = _week_ahead_events(workspace_root, week_ahead_rel)
+            if staged is not None:
+                inline = {(m.get("meeting_id"), m.get("start")) for m in week if isinstance(m, dict)}
+                meetings += [m for m in staged if (m.get("meeting_id"), m.get("start")) not in inline]
+                week_ahead_rel = None
+        from atomic_write import atomic_write_text
+
+        meetings = _today_keep_view(workspace_root, meetings)   # Q1: only what Today shows, redacted
+        body = json.dumps({"kept_at": now_s, "meetings": meetings, "week_until": week_until,
+                           "week_ahead_rel": week_ahead_rel, "device_workspace": device_workspace},
+                          separators=(",", ":"), default=str)
+        atomic_write_text(Path(str(workspace_root)) / TODAY_READ_REL, body)
+        return True
+    except Exception:  # noqa: BLE001 - a read not kept leaves Today to the next Prep, never fails Prep
+        return False
+
+
+def _today_read(workspace_root, now: _dt.datetime) -> Optional[Dict[str, Any]]:
+    """Today's meetings fix: the read the last Prep kept, when an Update may
+    build Today from it: whole, kept within `TODAY_READ_MAX_AGE_H` hours, not
+    from the future, and (when it says where it ended) reaching past now.
+    None otherwise, and Today stays as Prep left it."""
+    try:
+        f = _today_read_file(workspace_root)
+        if f is None:
+            return None   # a link out of the workspace is not the kept read
+        val = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(val, dict) or not isinstance(val.get("meetings"), list):
+        return None
+    kept_raw = val.get("kept_at")
+    kept = _parse(kept_raw)
+    if kept is None or _dt.datetime.fromisoformat(str(kept_raw).strip().replace("Z", "+00:00")).tzinfo is None:
+        return None   # Second look Q (#2194): a kept_at with no zone is never read as UTC
+    if now - kept > _dt.timedelta(hours=TODAY_READ_MAX_AGE_H):
+        _empty_today_read(workspace_root)   # Second look S3: a read over a day old is emptied
+        return None
+    if kept > now + _dt.timedelta(minutes=5):
+        return None
+    if val.get("week_until") is not None:
+        until = _parse(val.get("week_until"))
+        if until is None or until <= now:
+            return None
+    for key in ("week_until", "week_ahead_rel", "device_workspace"):
+        if val.get(key) is not None and not isinstance(val.get(key), str):
+            return None
+    return val
 
 
 def _one_log_read():
@@ -18713,13 +18933,26 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
         docs = dict(REFRESH_STAGES)[name]
         if narrow is not None:
             docs = tuple(d for d in docs if d in narrow)
+        today_read = None
+        if name == "record" and tsk == "update":
+            # Today's meetings fix: every Update, a narrow one too, rebuilds Today from
+            # the last Prep's calendar read (no new read), so a meeting processed since
+            # shows with its wrap-up and brief; with no usable read, Today is left alone
+            today_read = _today_read(workspace_root, now)
+            if today_read is not None:
+                docs = tuple(docs) + (UPDATE_TODAY_DOC,)
 
-        def _build(built=built, report=report, docs=docs) -> None:
+        def _build(built=built, report=report, docs=docs, today_read=today_read) -> None:
             with _one_log_read():
                 # cr1#1638: the plate is built inside the one log read too. Its own
                 # writes (display numbers) change the file, and the read is keyed on
                 # the file's size and time, so what it reads after a write is new.
                 makers = _refresh_builders(workspace_root, now_s, since_s, built)
+                if today_read is not None:
+                    makers[UPDATE_TODAY_DOC] = lambda: feed_today(
+                        workspace_root, today_read["meetings"], now_iso=now_s,
+                        device_workspace=today_read.get("device_workspace"),
+                        week_until=today_read.get("week_until"), week_ahead_rel=today_read.get("week_ahead_rel"))
                 for doc in docs:
                     _one_call_build(built, report, doc, makers[doc])
 
@@ -20552,7 +20785,14 @@ def prep_all(workspace_root, *, meetings: Optional[List[Dict[str, Any]]] = None,
         _one_call_build(built, report, "feed/today",
                         lambda: feed_today(workspace_root, week, now_iso=now_s,
                                            device_workspace=device_workspace, week_until=week_until,
+                                           # cr1#2108: a failed calendar read counts no write-up as unclaimed
+                                           calendar_unread=bool(discover_error),
                                            week_ahead_rel=week_ahead_rel))
+        if "feed/today" in built:
+            # Today's meetings fix: the read this feed came from, for the Updates until the
+            # next Prep. Inside the one log read: its redaction reads the wall again.
+            _keep_today_read(workspace_root, week, now_s=now_s, week_until=week_until,
+                             week_ahead_rel=week_ahead_rel, device_workspace=device_workspace)
     if not isinstance(leg, dict) or leg.get("error"):
         state, line = "error", PREP_ALL_FAILED_LINE
     elif leg.get("status") == pl.STATUS_DEGRADED and leg.get("banner"):

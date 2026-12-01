@@ -444,6 +444,71 @@ def sweep_tmp_write_files(root: str | Path, max_age_s: int = TMP_WRITE_MAX_AGE_S
     return archived
 
 
+#: cr1#2184: the Hub update's landing folder (`hub_update.LAND_REL`), one
+#: folder per run, and how old a run's folder or an aside in it must be before
+#: the weekly cleanup takes it (a run lasts minutes; a day leaves any run alone).
+HUB_LANDING_REL = "_hq/.cache/hub-in"
+HUB_LANDING_MAX_AGE_S = 86400
+
+
+def sweep_hub_landing(workspace_root, *, max_age_s: int = HUB_LANDING_MAX_AGE_S,
+                      now: float | None = None) -> dict:
+    """The weekly cleanup's sweep of the Hub update's landing folder (cr1#2184).
+
+    A merged seat's sandbox refuses every delete, so a run's `finish` leaves its
+    landing copies in place, written empty (and older runs left `.stale` asides
+    beside them). This pass removes, by a plain delete and never a rename, every
+    file in a run folder older than `max_age_s` and every `.stale` aside older
+    than that, then the run folders left empty. It deletes only what the mount
+    allows: in a session the customer granted deletes it clears them; without
+    the grant the first refusal stops it, nothing is renamed, and what is still
+    there is counted for the Monday note (`n_left`). Never raises. Returns
+    `{removed, n_removed, n_left, folders}` with workspace-relative paths."""
+    root = Path(workspace_root)
+    base = root / HUB_LANDING_REL
+    cut = (time.time() if now is None else now) - max_age_s
+    out = {"removed": [], "n_removed": 0, "n_left": 0, "folders": 0}
+    try:
+        folders = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    except OSError:
+        return out
+    refused = False
+    for folder in folders:
+        try:
+            old_folder = folder.stat().st_mtime < cut
+            files = sorted(p for p in folder.iterdir() if p.is_file())
+        except OSError:
+            continue
+        for f in files:
+            try:
+                old = old_folder or (".stale." in f.name and f.stat().st_mtime < cut)
+            except OSError:
+                continue
+            if not old:
+                continue
+            if refused:
+                out["n_left"] += 1
+                continue
+            try:
+                f.unlink()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                refused = True  # one refusal, then only counting (DEL1: never one line per file)
+                out["n_left"] += 1
+                continue
+            out["removed"].append(f"{HUB_LANDING_REL}/{folder.name}/{f.name}")
+        if old_folder and not refused:
+            try:
+                if not any(folder.iterdir()):
+                    folder.rmdir()
+                    out["folders"] += 1
+            except OSError:
+                pass
+    out["n_removed"] = len(out["removed"])
+    return out
+
+
 def sweep_lock_litter(workspace_root, *, max_age_s: int = 3600,
                       now: float | None = None) -> dict:
     """The maintenance fire's DAILY lock-litter sweep on the merged shape

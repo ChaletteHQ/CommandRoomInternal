@@ -56,6 +56,8 @@ python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"f
 
 A one call that is refused keeps the stage: the leg's own Today feed reads it.
 
+The one exception to the calendar never resting in the folder is Today's kept read, `_hq/.system/hub-today/today_read.json`, which the one call writes itself (nothing to do here). The Update builds Today on the computer, which cannot see this chat's scratch space, so it rebuilds Today's meetings from this file until the next Prep. It holds only what Today shows, with off-limits titles already hidden, and each Prep overwrites it.
+
 **4. Pull each part, one call per part,** numbered from 0 to one less than the length of `parts`:
 
 ```bash
