@@ -16,7 +16,13 @@ it). A file that exists and cannot be read as a JSON object raises
 bad read from corrupting the file; this keeps a bad read from erasing it.
 
 Readers that only look (no write follows) keep their own lenient `{}`
-fallback: a missing field on a read is safe, an erased file is not.
+fallback: a missing field on a read is safe, an erased file is not. They read
+through `read_config`, the same rule, so a byte-order mark is read past by
+every reader and not only by the writers (cr1#1512).
+
+The byte-order-mark rule is this file's: the people record
+(`_hq/data/entities.json`) counts a mark as unreadable (cr1#1939's strict
+reader, `personal_leak.read_people_book`).
 """
 from __future__ import annotations
 
@@ -68,6 +74,16 @@ def read_for_update(path) -> dict:
     return data
 
 
+def read_config(path) -> dict:
+    """cr1#1512: the config for a reader that only looks. The same rule as
+    `read_for_update` (a byte-order mark read past, a missing file `{}`, and
+    anything else that will not read as a JSON object `ConfigUnreadable`), so
+    a reader and a writer never disagree on whether the file reads. The
+    caller keeps its own fallback: it catches `ConfigUnreadable` and answers
+    as it always has."""
+    return read_for_update(path)
+
+
 def refused() -> dict:
     """What a writer adds to its answer when it wrote nothing because the
     file could not be read: `{reason, line}`, so every caller says the same
@@ -106,4 +122,4 @@ def install_state(workspace_root) -> dict:
 
 __all__ = ["CONFIG_RELPARTS", "CONFIG_UNREADABLE_LINE", "ConfigUnreadable",
            "UNREADABLE_REASON", "config_path", "ids_unreadable", "install_state",
-           "read_for_update", "refused"]
+           "read_config", "read_for_update", "refused"]

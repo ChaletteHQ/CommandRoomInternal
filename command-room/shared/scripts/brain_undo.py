@@ -4493,6 +4493,46 @@ def _timedelta(**kw):
     return timedelta(**kw)
 
 
+#: cr1#1463 PR 1 (first review S1, Coord M30's call): what a Take back of a
+#: commitment note says when the handle it was given is not one.
+NOT_A_NOTE_LINE = "That isn't a note on a commitment, so nothing was taken back."
+#: The one change class `undo_note_batch` takes back.
+NOTE_BATCH_CLASS = "commitment_note"
+
+
+def undo_note_batch(workspace_root, batch_ref: dict, *, undone_by: str,
+                    source_skill: str, user_confirmed: bool = False) -> dict:
+    """The Take back of ONE commitment note, and nothing else (cr1#1463 PR 1).
+
+    commitment-triage's Add context advertises the note's `batch_ref`; this is
+    the write door's name for taking it back. It runs `undo_batch` only when
+    the handle is a `brain_batch` whose every change is a `commitment_note`
+    (one note, as `commitment_state.add_commitment_note` mints it). Any other
+    handle - another class, a mixed batch, an unknown or empty batch, another
+    kind - is refused with `status: "refused"`, `why: "not_a_note_batch"` and
+    `NOT_A_NOTE_LINE`, writing nothing. The general `undo_batch` is not on the
+    write door through this name: a wider door is its own ticket and review.
+
+    Returns `undo_batch`'s answer unchanged when it runs, so
+    `undo_receipt_lines` composes the same sentences."""
+    def _refused() -> dict:
+        return {"status": "refused", "why": "not_a_note_batch", "n_undone": 0,
+                "n_errors": 0, "n_already": 0, "results": [], "line": NOT_A_NOTE_LINE}
+
+    if not (isinstance(batch_ref, dict) and batch_ref.get("kind") == "brain_batch"
+            and batch_ref.get("batch_id")):
+        return _refused()
+    try:
+        changes = resolve_batch(workspace_root, batch_ref)
+    except BrainUndoError:
+        return _refused()
+    if not changes or any(str(c.get("change_class") or "") != NOTE_BATCH_CLASS
+                          for c in changes):
+        return _refused()
+    return undo_batch(workspace_root, batch_ref, undone_by=undone_by,
+                      source_skill=source_skill, user_confirmed=user_confirmed)
+
+
 def undo_batch(
     workspace_root,
     batch_ref: dict,

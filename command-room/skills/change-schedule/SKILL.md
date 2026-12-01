@@ -228,7 +228,7 @@ from schedule_config import load_schedule_view, task_display_name
 # taskIds instead; they're the live truth. Missing/empty -> empty set, and
 # everything honestly renders as not-added.
 try:
-    cfg = json.load(open(f'$WORKSPACE/_hq/workspace_config.json', encoding='utf-8'))
+    cfg = json.load(open(f'$WORKSPACE/_hq/workspace_config.json', encoding='utf-8-sig'))
     registered = set(cfg.get('registered_taskIds') or [])
 except Exception:
     registered = set()
@@ -634,7 +634,7 @@ plan = backend.plan_update(task_id, trigger_id=(triggers.get(task_id) or {}).get
                            tz_name=<workspace timezone>)
 ```
 
-`read_trigger_map` is the ONE place the live trigger's id is looked up — it is stored per chat at registration and it is what the merged app's update call is addressed to (on the merged app read it where the folder is: `plan run_helper schedule_backend:read_trigger_map`). A chat with no row there has never been registered on this backend, and the config write alone is correct (see below). On a cron change the plan's `after` list carries `schedule_backend.record_trigger_map` with `merge=True`; run it with the rest of the `after` list — through the write door, as `workspace_access.py plan run_writer --json '<schedule_backend.trigger_row_payload(that entry)>'`, pasted as printed — or the stored row keeps the old offset and the nightly daylight-saving check re-projects the same chat every night.
+`read_trigger_map` is the ONE place the live trigger's id is looked up — it is stored per chat at registration and it is what the merged app's update call is addressed to (on the merged app read it where the folder is: `plan run_helper schedule_backend:read_trigger_map`). A chat with no row there has never been registered on this backend, and the config write alone is correct (see below). On a cron change the plan's `after` list carries `schedule_backend.record_trigger_map` with `merge=True`; run it with the rest of the `after` list — through the write door, as `workspace_access.py plan run_writer --json '<schedule_backend.trigger_row_payload(that entry)>'`, pasted as printed — or the stored row keeps the old offset and the nightly daylight-saving check re-projects the same chat every night. An answer with `reason: config_unreadable` wrote nothing over the folder's schedule record (cr1#1513): the time still moved, so say that answer's `line` once, verbatim, beside the change.
 
 **Never pass `prompt`** (the registered bootloader is registration's property; touching it here risks stomping a newer bootloader with nothing).
 

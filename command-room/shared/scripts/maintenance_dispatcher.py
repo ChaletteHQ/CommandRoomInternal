@@ -4554,7 +4554,10 @@ def _realign_steps(pair: str) -> str:
                 '{"args": {<the receipt args>, "workspace_root": "<WS>"}, '
                 '"name": "schedule_backend:record_trigger_map"}') +
         "      A call that failed writes nothing (the drift is seen again "
-        "tomorrow).\n"
+        "tomorrow). A record_trigger_map answer with reason "
+        "config_unreadable wrote nothing (the folder's schedule record "
+        "could not be read): leave this job due and put that answer's line "
+        "in the run's report, verbatim.\n"
     )
 
 

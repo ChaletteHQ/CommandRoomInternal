@@ -386,6 +386,7 @@
   .topbar { position: sticky; top: 0; z-index: 15; background: var(--bg); box-shadow: -10px 0 0 var(--bg), 10px 0 0 var(--bg); }
   html { scroll-padding-top: var(--barh, 0px); }
   .page .pane { top: calc(var(--barh, 0px) + 14px); }
+  .page .panecol { top: calc(var(--barh, 0px) + 14px); }   /* cr1#1647 P2 */
   header.top { display: flex; align-items: center; gap: 8px 10px; padding: 18px 0 14px; flex-wrap: wrap; }
   .brand { display: flex; align-items: center; margin-right: 6px; }
   .wordmark { height: 22px; width: auto; display: block; color: var(--ink); }
@@ -396,6 +397,7 @@
   nav.tabs button[data-tab] { background: none; border: 0; border-radius: var(--pill); padding: 6px 13px; font: 500 14.5px var(--font-sans); color: var(--ink-soft); white-space: nowrap; }
   nav.tabs button[data-tab]:hover { color: var(--ink); }
   nav.tabs button[data-tab][aria-selected="true"] { background: var(--raise); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  nav.tabs button[data-tab][hidden] { display: none; }   /* HUB_HIDDEN_TABS */
   nav.tabs .count { margin-left: 5px; font-size: 13px; font-weight: 400; color: inherit; }
   nav.tabs .count.info { display: none; }
   .workseg .count.info { display: none; }
@@ -735,6 +737,7 @@
   .daytipmore { display: block; white-space: pre-line; }
   /* cr1#1591 section 4: the next meetings as a list, one line each, at most one action */
   .nextlist { margin-top: 4px; }
+  .nxtog { display: none; }   /* ruling 231: the Calendar's two toggles are a phone's only */
   .nx { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .nx + .nx { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
   .nx button.pm { flex: 1; min-width: 0; margin-left: -6px; align-items: baseline; }
@@ -760,6 +763,8 @@
      prep box a block, so the hidden ones are taken out here, by id */
   #meetings > [hidden] { display: none; }
   button.backlink { background: none; border: 0; padding: 0; font: 500 13px var(--font-sans); color: var(--ink-soft); }
+  /* cr1#1647 P2: a control only a phone needs (the Inbox's Back to the list) */
+  .phoneonly { display: none; }
   button.backlink:hover { color: var(--ink); }
   .meethead { margin: 12px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
   .meethead .mt1 { font: 600 24px/1.15 var(--font-display); letter-spacing: -.015em; }
@@ -1007,6 +1012,7 @@
   .wkunread { padding: 8px 6px; font-size: 12.5px; }
   .wknow { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--go); pointer-events: none; }
   .wkviews { display: flex; gap: 6px; margin: 0 0 8px; }
+
   .wkwkend { margin-top: 6px; }
   button.wev { position: absolute; left: 3px; right: 3px; border: 0; border-radius: var(--radius); background: var(--raise); box-shadow: 0 0 0 1px var(--line); padding: 1px 6px; text-align: left; overflow: hidden; font: inherit; color: var(--ink); }
   button.wev .tt { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
@@ -1085,6 +1091,9 @@
   .ir .iwhen { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
   .ir .iread { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ir .iread.need, .pane .pread.need { color: var(--red); }
+  /* cr1#1647 P2: the Inbox reader's grid column (Back to the list over the pane) is what sticks, so the pane inside it stays put while a long list scrolls */
+  .panecol { position: sticky; top: 14px; }
+  .panecol > .pane { position: static; }
   .pane { position: sticky; top: 14px; background: var(--surface); border-radius: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 60%, transparent); padding: 18px 20px; }
   .pane h3 { font: 600 19px/1.3 var(--font-display); margin: 4px 0 2px; overflow-wrap: anywhere; }
   .pane .pmeta, .pane .pfrom, .pane .sub { font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
@@ -1097,6 +1106,7 @@
     .wk2 { grid-template-columns: minmax(0, 1fr); gap: 22px; }
     .split { grid-template-columns: minmax(0, 1fr); gap: 18px; }
     .pane { position: static; }
+    .panecol { position: static; }   /* cr1#1647 P2 */
     .irs { max-height: 44vh; }
   }
 
@@ -1145,6 +1155,15 @@
     .nextcard .cnt { text-align: left; min-width: 0; }
     button.ir { grid-template-columns: 8px minmax(0, 96px) minmax(0, 1fr) auto; padding: 8px 6px; }
     .pane { padding: 14px 14px; }
+    .phoneonly:not([hidden]) { display: inline-block; margin: 0 0 8px; }   /* cr1#1647 P2 */
+    /* cr1#1647 P3: on a phone, one whole day at a time: each day the screen's width, swiped with a snap, the hours and
+       the week switch held at the left */
+    .wkwrap { scroll-snap-type: x mandatory; scroll-padding-left: 28px; }
+    .wk, .wkall { grid-template-columns: 28px repeat(5, calc(100vw - 2 * var(--gutter) - 28px)); }
+    .wkc, .wkac { scroll-snap-align: start; }
+    .wkh, .wkalh { position: sticky; left: 0; z-index: 2; background: var(--bg); }
+    #weekgrid { width: max-content; min-width: 100%; }   /* so the held parts have the week's width to stay in */
+    .wkviews, .wkstale { position: sticky; left: 0; width: calc(100vw - 2 * var(--gutter)); }
   }
   /* cr1#1783 for cr1#1784-A (ruling 128n): the one stacked phone column: header,
      Urgent, Calendar, To do, Reminders, People, Priorities. The header (#hubhead)
@@ -1156,9 +1175,18 @@
   @media (max-width: 740px) {
     .today3:has(#urgent) > .tmid, .today3:has(#urgent) > .tside, .today3:has(#urgent) #hhmid { display: contents; }
     .today3:has(#urgent) { row-gap: 16px; }
+    /* cr1#1647 P1 (128n's order kept): the next meeting once, in Calendar (To do's Next card only while it offers Join),
+       and the head without its greeting line; both "Something is wrong" links stay */
+    #nextmeeting .nextcard:not(.nextjoin) { display: none; }
+    #hubgreet { display: none; }
+    /* ruling 231 (the owner, 2026-11-30; amends 128n for phones only): Calendar first, the next three meetings with
+       "Show N more", the meetings already over folded; then Urgent, then To do, then the rest as 128n has them */
+    .nxtog { display: inline-block; margin: 4px 0; font-size: 13px; }
+    #nextlist:not(.nxmoreopen) .nx.nxmore { display: none; }
+    #nextlist:not(.nxpastopen) .nx.over { display: none; }
     .tmid > * { order: 2; }
     #urgentCard { order: 2; }
-    .tcal { order: 3; }
+    .tcal { order: 1; }
     #todoCard { order: 4; }
     .tside > * { order: 5; }
     #remBlock { order: 5; }
@@ -1387,7 +1415,8 @@
       <div id="inboxrows" class="irs" role="listbox" aria-label="Inbox, newest first"></div>
       <button class="act" id="loadOlder" data-live="older" hidden>Load older</button>
     </div>
-    <div id="inboxpane" class="pane"></div>
+    <div class="panecol"><button class="backlink phoneonly" id="inboxBack" type="button" hidden>&larr; Back to the list</button>
+    <div id="inboxpane" class="pane"></div></div>
   </div>
   <div id="filtered" class="col"></div>
   <div id="mailrules" class="col"></div>
@@ -1623,6 +1652,21 @@
   // An Apply run claims a choice before it acts on it (cr1#675). A claim this
   // fresh means the run is applying it: Undo is gone, the row says so.
   var CLAIM_MS = 20 * 60 * 1000;
+  // S1-P13b (S1 5.8, 5.18): no Undo deletes a press from this long before a scheduled slot
+  var UNDO_SLOT_LEAD_S = 60;
+  // S1-P13a's reversible kinds (hub_takeback.TAKEBACK_REVERSERS); HUBUNDOQUIET1 holds the two equal
+  var TAKEBACK_KINDS = ["commitment:assign", "commitment:confirm", "commitment:done", "commitment:drop", "commitment:newstream", "commitment:notwork", "commitment:park", "commitment:rehome", "commitment:snooze", "focus:add", "focus:order", "focus:remove", "hub:commitment_edit:context", "hub:commitment_edit:rename", "hub:meeting:done", "hub:meeting:save", "hub:meeting:wrap", "hub:meeting_edit:attach", "hub:person_edit:add", "hub:person_edit:context", "hub:person_edit:rename", "hub:person_edit:set", "hub:priority_edit:add", "hub:priority_edit:order", "hub:priority_edit:rename", "hub:priority_edit:set", "hub:priority_edit:star", "hub:reminder:add", "hub:reminder:delete", "hub:reminder:done", "hub:stream_edit:add", "hub:stream_edit:context", "hub:stream_edit:rename", "hub:stream_edit:set", "hub:stream_edit:update", "hub:todo:add", "hub:waiting:add", "meetplan:add", "meetplan:kind", "meetplan:remove", "people:star", "people:unstar", "prepedit:add", "prepedit:agenda", "prepedit:goal", "prepedit:remove", "review:confirm", "stillyours:done", "stillyours:drop", "stillyours:drop_project", "stillyours:keep", "week:tidy:archive", "week:tidy:file away", "week:tidy:link folder", "week:tidy:make project", "week:tidy:merge notes", "week:tidy:tidy clutter"];
+  // S1-P13b: the update's fixed slots (S1 5.18) when the task listing has not loaded
+  var UNDO_UPDATE_CRON = "30 7-15 * * 1-5";
+  // S1-P13b's owner lines (paper section 8, read by the coordinator)
+  var LINE_MAY_BE_SAVED = "That one may already be saved. You can undo it after the next update.";
+  var LINE_UNDO_WAITS = "Undo waits for the update running now.";
+  var LINE_SENDING_NOW = "Sending now; a send cannot be taken back.";
+  var LINE_SEND_MAY_HAVE_GONE = "This send may already have gone out. Undo stops it only if it hasn't.";
+  var LINE_BOOK_UNREAD = "Your book could not be read just now; this saves at the next run.";
+  var LINE_TAKING_BACK = "This will be taken back at the next update.";
+  var LINE_CANNOT_TAKE_BACK = "That one cannot be taken back once it is saved.";
+  var LINE_BEING_SAVED = "That one is being saved now. Use Undo on the result once it lands.";
   var RUNNING_TIMEOUT_MS = 15 * 60 * 1000;
   // The inbox leg reads and drafts a whole inbox: it gets longer (cr1#678).
   // cr1#1722 step 2 (review round 1): the Morning marks its light as each part starts and
@@ -1663,7 +1707,8 @@
   // from here laid over it.
   var CALACT = CFG.calact && typeof CFG.calact === "object" ? CFG.calact : null;
   S.cal = { busy: {}, lines: {}, drag: null, dropAt: 0, stale: false, arm: null, book: null, bookLine: "", moveFor: "", moveLine: "", cancelFor: "",
-    weekOpen: null, noteText: {}, chatFor: {}, changesStale: false, unsaved: [], moveDrop: null, hashing: false, hashOff: false };
+    weekOpen: null, noteText: {}, chatFor: {}, changesStale: false, unsaved: [], moveDrop: null, hashing: false, hashOff: false,
+    noBack: {} };   // cr1#2077: an Undo the live check withdrew for this view
   // The page's own way to ask Claude (the artifact's `sample` capability);
   // null until it answers, and for good where the view has none.
   var askClaude = null;
@@ -1690,8 +1735,8 @@
   var NO_CHAT_LINE = "No chat connector is set up for this seat, so chat messages are not listed.";
   var LIVE_NOT_SET_LINE = "This list shows what the last Inbox run landed. New mail between runs is not listed for this seat's mail service.";
   // cr1#1765: what is missing, said plainly (never a silent nothing)
-  var LIVE_NO_FEED_LINE = "Live mail starts once your off-limits list loads.";
-  var TL_ASOF_LINE = "Live from {server}, as of ", TL_NO_WALL_LINE = "Live calendar starts once your off-limits list loads.";
+  var LIVE_NO_FEED_LINE = "Live mail starts once your mail settings load.";
+  var TL_ASOF_LINE = "Live from {server}, as of ", TL_NO_WALL_LINE = "The live calendar is paused just now.";
   var TL_NOJOIN_LINE = "Today shows your calendar as of its last update: the live read from {server} did not match any of its meetings.";
   var TL_ACCOUNT_LINE = "Today shows your calendar as of its last update: {server} answered for an account that is not one of yours for business. Confirm the calendar again in Settings, or say \"update my hub\".";
   var TL_ALLOW_LINE = "This page is not allowed to read your calendar from {server} yet. Press Allow calendar and allow it when the page asks. Until then Today shows your calendar as of its last update.";
@@ -1701,6 +1746,9 @@
   var LIVE_SHAPE_LINE = "{server} answered in a form this page cannot read, so {what} not listed here.";
   var LIVE_CHAT_NOSELF_LINE = "This page cannot yet tell which person in your {server} messages is you, so new messages are not listed here.";
   var LIVE_CHAT_PARTIAL_LINE = "Some {server} messages could not be read, so they are not listed here.";
+  // review of dbc73663a (S2): the Inbox's own line while the wall cannot say who is kept out of it
+  var LIVE_SIDE_WAIT_LINE = "Live mail starts at your next Update.";
+  var LIVE_SIDE_HELD_LINE = "Live mail is held: the list of people kept out of the Inbox could not be read. The next Update tries again.";
   var LIVE_NO_HASH_LINE = "This view cannot check who is off limits, so new mail and messages are not listed here.";
   var LIVE_CHAT_NOADDR_LINE = "Chat messages that do not say which address wrote them are not listed while anyone is off limits.";
   var LIVE_THREAD_LINE = "The thread could not be checked against who is off limits, so it is not shown here.";
@@ -2174,14 +2222,140 @@
     var at = new Date(c.claimed_at || 0); return !isNaN(at) && (Date.now() - at.getTime()) < CLAIM_MS;
   }
   function resultTag(res) {
+    // S1-P13b: a taken-back press shows its take-back's answer
+    if (res && res.taken_back) { var tb = takebackOf(res, false); res = tb && tb.result ? tb : null; }
     if (!res || !res.result) return "";
     var o = res.result.outcome;
     return '<span class="tag ' + (o === "applied" ? "ok" : (o === "already" ? "" : (o === "sending" ? "wait" : "err"))) + '">' + esc(res.result.line || res.result.outcome) + "</span>";
   }
-  function waitTag(c, text) { return '<span class="tag wait">' + esc(claimed(c) ? "being saved" : text) + "</span>"; }
+  function waitTag(c, text) {
+    // S1-P13b: a waiting take-back, then the book-unread hold (only on an unclaimed, unapplied press), then the claim
+    var words = takebackOf(c, true) ? LINE_TAKING_BACK : (heldBook(c) ? LINE_BOOK_UNREAD : (claimed(c) ? "being saved" : text));
+    return '<span class="tag wait">' + esc(words) + "</span>";
+  }
   function undoBtn(c, title) {
-    if (!c || claimed(c)) return "";
-    return '<button class="act undo" data-undo="' + esc(c.id) + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">Undo</button>";
+    if (!c) return "";
+    // S1-P13b: the Undo a press gets is undoRoute's; a waiting Undo says so, a press with none says why
+    if (S.undoWait && S.undoWait[c.id]) return '<span class="quiet undowait">' + esc(LINE_UNDO_WAITS) + "</span>";
+    // paper 3.1 rule 1: an applied row (a page action's own Undo) keeps today's button, unchanged
+    // P13b review S1, paper 3.7: a taken-back original shows no Undo, though its claim has lapsed
+    var rt = c.applied ? (c.taken_back || claimed(c) ? { route: "none", line: "" } : { route: "delete" }) : undoRoute(c);
+    if (rt.route === "none") return rt.line && !rt.banner ? '<span class="quiet undonone">' + esc(rt.line) + "</span>" : "";
+    var t = rt.title || title;
+    return '<button class="act undo" data-undo="' + esc(c.id) + '"' + (t ? ' title="' + esc(t) + '"' : "") + ">Undo</button>";
+  }
+  // ---- S1-P13b: Undo only when quiet (S1 5.8; paper_P13b revision 1.3) ----
+  function isTakeback(c) { return !!c && String(c.action || "").trim().toLowerCase() === "takeback"; }
+  // S1-P13a's original_key (hub_takeback.py), mirrored: the key a press's reverser is found by
+  function takebackKey(c) {
+    var raw = String((c && c.kind) || ""), kind = raw.trim().toLowerCase(), verb = String((c && c.action) || "");
+    var low = verb.trim().toLowerCase();
+    if (kind === "person") return "people:" + low;
+    if (kind === "mailrule") return "mail:" + low;
+    if (kind === "tidy") return "week:tidy:" + low;
+    if (kind === "week") return "week:" + (raw || "week") + ":" + verb;
+    if (kind === "review" && String((c && c.review_kind) || "") === "learned_rule") return "review:learned_rule:" + verb;
+    if (["commitment", "inbox", "review", "settings", "stillyours", "meetplan", "prepedit", "focus"].indexOf(kind) >= 0) return kind + ":" + verb;
+    return "hub:" + raw + ":" + verb;
+  }
+  function takesTakeback() { return !!(S.counts && S.counts.takes_takeback === true); }
+  function everClaimed(c) { return !!c && !!(c.claimed_by || c.claimed_at || c.tb || c.claimed_before); }
+  function heldBook(c) { return !!c && !c.applied && !c.claimed_by && c.held === "book"; }
+  // the newest take-back naming the press (waiting only, when asked)
+  function takebackOf(c, waiting) {
+    if (!c || !c.id) return null;
+    var best = null;
+    (S.choices || []).forEach(function (t) {
+      if (!isTakeback(t) || String(t.back_of || "") !== String(c.id) || (waiting && t.applied)) return;
+      if (!best || String(t.created_at || "") > String(best.created_at || "")) best = t;
+    });
+    return best;
+  }
+  // a scheduled Update or Morning slot from UNDO_SLOT_LEAD_S before it to MISSED_SLOT_GRACE_S after it
+  function undoSlotDue(now) {
+    var due = false;
+    [TASKS.update, TASKS.morning].forEach(function (task) {
+      if (due || !task) return;
+      var t = typeof trig === "function" ? trig(task) : null;
+      if (t && !t.onRaw) return;
+      var cr = cronParse(t && t.cron ? t.cron : (task === TASKS.update ? UNDO_UPDATE_CRON : ""));
+      if (!cr) return;
+      var slot = cronLastAtOrBefore(cr, now + UNDO_SLOT_LEAD_S * 1000);
+      if (slot && slot >= now - MISSED_SLOT_GRACE_S * 1000) due = true;
+    });
+    return due;
+  }
+  // quiet: no request newer than the press waits unanswered, no Update or Morning light runs, no slot is due
+  function undoQuiet(c) {
+    var r = S.req;
+    if (r && !reqAnswered(r) && (reqMs(r.at) || 0) > (reqMs(c && c.created_at) || 0)) return false;
+    if (isRunning("update") || isRunning("morning")) return false;
+    return !undoSlotDue(Date.now());
+  }
+  // which Undo a waiting press gets: delete, takeback, wait, or none (with why)
+  function undoRoute(c) {
+    if (!c || c.applied) return { route: "none", line: "" };
+    var v = String(c.action || "").trim().toLowerCase();
+    if (v === "takeback") return { route: "none", line: "" };
+    if (v === "undo" || v === "reopen") {
+      // paper 1 "Not P13b" and Q5: an undo-shaped press keeps its own take-back (today's delete) while
+      // never claimed, with no progress; on a busy page it waits for quiet (F2), and once claimed it has none
+      if (!everClaimed(c) && !c.progress) return undoQuiet(c) ? { route: "delete" } : { route: "wait" };
+      return { route: "none", line: "" };
+    }
+    if (takebackOf(c, true)) return { route: "none", line: LINE_TAKING_BACK };
+    var flag = takesTakeback(), reversible = TAKEBACK_KINDS.indexOf(takebackKey(c)) >= 0, send = isSend(c);
+    if (!everClaimed(c) && !c.progress) {
+      if (undoQuiet(c)) return { route: "delete" };
+      return flag ? { route: "takeback" } : { route: "wait" };
+    }
+    if (claimed(c)) {
+      if (send) return { route: "none", line: LINE_SENDING_NOW };
+      if (!reversible) return { route: "none", line: LINE_CANNOT_TAKE_BACK };
+      if (c.tb === 1 && flag) return { route: "takeback" };
+      return { route: "none", line: LINE_BEING_SAVED, banner: true };
+    }
+    // claimed before (the claim lapsed or was let go), or saved in part: never deleted
+    if (flag) return { route: "takeback", title: send ? LINE_SEND_MAY_HAVE_GONE : "" };
+    return { route: "none", line: LINE_MAY_BE_SAVED };
+  }
+  // the presses one owner Undo takes back are the rows its CALLER names: a row's own Undo gives [c],
+  // a pile's or a plan's group Undo gives its waiting rows (P13b review M2). A row with a take-back
+  // waiting, or one this page is writing now, gets no second one (review S2, paper case 18).
+  function writeTakebacks(rows) {
+    var group = rid(), pend = S.tbPending = S.tbPending || {};
+    var todo = (rows || []).filter(function (x) { return x && !x.applied && !isTakeback(x) && !pend[x.id] && !takebackOf(x, true); });
+    todo.forEach(function (x) { pend[x.id] = true; });
+    return Promise.all(todo.map(function (x) {
+      return saveChoice({ kind: x.kind, action: "takeback", back_of: x.id, undo_group: group, view: typeof TAB_ID === "string" ? TAB_ID : "" })
+        .then(function (ok) { delete pend[x.id]; return ok; }, function (e) { delete pend[x.id]; throw e; });
+    })).then(function () { return false; });
+  }
+  // P13b review M1: a group Undo (a pile's or a plan's waiting rows) asks undoRoute for each row, so a
+  // row ever claimed is never deleted and a busy page deletes nothing. A row whose route is none
+  // refuses the whole group with the caller's line; otherwise each row is deleted, taken back, or
+  // waits for quiet (the page decides again per row, as undoWaitTick does for one press).
+  function undoGroup(rows, refuse) {
+    var plan = (rows || []).filter(function (c) { return !takebackOf(c, true); }).map(function (c) { return { c: c, rt: undoRoute(c) }; });
+    if (plan.some(function (p) { return p.rt.route === "none"; })) { banner(refuse, true); return null; }
+    var pick = function (r) { return plan.filter(function (p) { return p.rt.route === r; }).map(function (p) { return p.c; }); };
+    var wait = pick("wait");
+    if (wait.length) { S.undoWait = S.undoWait || {}; wait.forEach(function (c) { S.undoWait[c.id] = true; }); }
+    return { del: pick("delete"), tb: pick("takeback"), waited: wait.length };
+  }
+  // a waiting Undo is decided again once the page reads quiet, or the press changed
+  function undoWaitTick() {
+    var w = S.undoWait; if (!w || S.undoWaitBusy) return;
+    var ids = Object.keys(w); if (!ids.length) return;
+    S.undoWaitBusy = true;
+    Promise.all(ids.map(function (id) {
+      var c = (S.choices || []).filter(function (x) { return x.id === id; })[0];
+      if (!c || c.applied) { delete w[id]; return null; }
+      var rt = undoRoute(c);
+      if (rt.route === "wait") return null;
+      delete w[id];
+      return rt.route === "delete" || rt.route === "takeback" ? undoChoice(id) : null;
+    })).then(function () { S.undoWaitBusy = false; }, function () { S.undoWaitBusy = false; });
   }
   // cr1#1590: a banner is one note row: its words, and any detail behind the
   // icon beside them (it was the hover text). It stays while its popup is open.
@@ -2743,7 +2917,7 @@
     if (S.oldOwed > 0) return R(5, "These changes are more than a week old");
     // Row 6: the off-limits list is 24 hours or older; live reads have stopped
     var wa = liveWallAge();
-    if (wa >= 0 && !(wa <= LIVE_WALL_MAX_MS)) return R(6, "Live mail is paused: the off-limits list is " + Math.floor(wa / 3600000) + " hours old");
+    if (wa >= 0 && !(wa <= LIVE_WALL_MAX_MS)) return R(6, "Live mail is paused: your mail settings are " + Math.floor(wa / 3600000) + " hours old. The next Update refreshes them");
     // Row 7: computer off, only on a listing taken in the last 10 minutes that says the task is on (158az c5)
     var miss = missedSlot(), gone = listingAbsent();
     if ((miss || un || gone) && !moBad) {
@@ -2951,6 +3125,9 @@
   var HH_ROW_PX = 52, HH_URGENT_HEAD_PX = 33.5, HH_URGENT_ROW_PX = 65, HH_URGENT_SLOTS = 5, HH_HOLD_MS = 4000, HH_KEEP_MAX_PX = 2400;
   // a block's one row as drawn: HH_ROW_PX, but the Calendar list's is its now line and one meeting, measured
   // 104.6 px wide and 110.6 px at 740 px and under (the page's own breakpoint; 158fs)
+  // cr1#1647 P2: on a phone (the page's 740 px breakpoint), what the owner opened is brought to the top of the screen
+  function onPhone() { try { return !!(window.matchMedia && window.matchMedia("(max-width: 740px)").matches); } catch (e) { return false; } }
+  function phoneTop(el) { if (el && el.scrollIntoView && onPhone()) { try { el.scrollIntoView({ block: "start" }); } catch (e) { el.scrollIntoView(true); } } }
   function hhOneRowPx(key) {
     if (key !== "calendar") return HH_ROW_PX;
     var narrow = false; try { narrow = !!(window.matchMedia && window.matchMedia("(max-width: 740px)").matches); } catch (e) {}
@@ -3443,7 +3620,15 @@
   // ---- end the header
 
   // ---- choices -------------------------------------------------------------
-  function waitingChoices() { return S.choices.filter(function (c) { return !c.applied; }); }
+  function waitingChoices() {
+    // S1-P13b: a pile's or plan's take-backs from one Undo count once
+    var seen = {};
+    return S.choices.filter(function (c) {
+      if (c.applied) return false;
+      if (isTakeback(c) && c.undo_group) { if (seen[c.undo_group]) return false; seen[c.undo_group] = 1; }
+      return true;
+    });
+  }
   function choiceFor(kind, n, action, applied_too) {
     // The waiting choice on a row; an applied one is a result, not a wait
     // (the first build read it as still waiting and kept the row's buttons off).
@@ -3723,7 +3908,15 @@
     // cr1#1632 review: answers whether the press is gone (true once deleted).
     if (!db || !id) return Promise.resolve(false);
     var c0 = S.choices.filter(function (c) { return c.id === id; })[0];
-    if (claimed(c0)) { banner("That one is being saved now. Use Undo on the result once it lands.", true); return Promise.resolve(false); }
+    // S1-P13b: delete only a press never claimed, with no `progress`, on a quiet page; else a take-back, a wait, or why not.
+    // Paper 3.1 rule 1: an applied row (a page action's own Undo) keeps today's route, unchanged.
+    // P13b review S1: a taken-back original is never deleted (its document is the take-back's record)
+    var rt = !c0 || c0.applied ? (c0 && c0.taken_back ? { route: "none", line: "" } : claimed(c0) ? { route: "none", line: LINE_BEING_SAVED } : { route: "delete" }) : undoRoute(c0);
+    // P13b review M3 (Mac review A M30): a take-back is not a delete, so it answers false (only a delete
+    // is "gone"); a caller that frees what the press holds (an attachment's stored file) keeps it
+    if (rt.route === "takeback") return writeTakebacks([c0]).then(function () { return false; });
+    if (rt.route === "wait") { S.undoWait = S.undoWait || {}; S.undoWait[id] = true; renderAll(); return Promise.resolve(false); }
+    if (rt.route !== "delete") { if (!(c0 && c0.applied && c0.taken_back)) banner(rt.line || LINE_BEING_SAVED, true); return Promise.resolve(false); }
     return db.collection("choices").doc(id).delete().then(function () {
       S.choices = S.choices.filter(function (c) { return c.id !== id; }); renderAll();
       if (typeof unnoteHandled === "function") unnoteHandled(c0);
@@ -5959,6 +6152,9 @@
     if (!tid) return false;
     return ((S.mailrules || {}).kept || []).some(function (k) { return k.thread_id === tid; });
   }
+  // cr1#2078: the written-at time of the drop or keep a row's Undo is drawn from, so the run leaves one set since
+  function mrDroppedAt(tid) { var d = ((S.mailrules || {}).dropped || []).filter(function (x) { return x.thread_id === tid; })[0]; return (d && d.dropped_at) || ""; }
+  function mrKeptAt(tid) { var k = ((S.mailrules || {}).kept || []).filter(function (x) { return x.thread_id === tid; })[0]; return (k && k.kept_at) || ""; }
   function neverRule(addr) {
     if (!addr) return null;
     // cr1#1892 (decision 155l): a held row names nobody, so it is matched by its value's hash; a Filtered
@@ -5975,20 +6171,20 @@
       if (wb) return waitTag(wb, "undo waiting") + undoBtn(wb, "Leave it dropped");
       // Brought back since this read: the rules list no longer holds it.
       if (S.mailrules && !(S.mailrules.dropped || []).some(function (d) { return d.thread_id === r.thread_id; })) return '<span class="tag">Back from the next read</span>';
-      return '<button class="act" data-mract="back" data-tid="' + esc(r.thread_id) + '">Undo</button>';
+      return '<button class="act" data-mract="back" data-tid="' + esc(r.thread_id) + '" data-at="' + esc(mrDroppedAt(r.thread_id)) + '">Undo</button>';
     }
     if (a.indexOf("keep") >= 0) {
       var wk = ruleChoice("keep", r.thread_id), wu = ruleChoice("unkeep", r.thread_id);
       if (wk) acts += waitTag(wk, "show waiting") + undoBtn(wk, "Leave it filtered");
       else if (wu) acts += waitTag(wu, "filter again waiting") + undoBtn(wu, "Keep showing it");
-      else if (keptThread(r.thread_id)) acts += '<span class="tag">Shown from the next read</span><button class="act" data-fact="unkeep" data-tid="' + esc(r.thread_id) + '">Filter it again</button>';
+      else if (keptThread(r.thread_id)) acts += '<span class="tag">Shown from the next read</span><button class="act" data-fact="unkeep" data-tid="' + esc(r.thread_id) + '" data-at="' + esc(mrKeptAt(r.thread_id)) + '">Filter it again</button>';
       else acts += '<button class="act" data-fact="keep" data-tid="' + esc(r.thread_id) + '">Show it anyway</button>';
     }
     if (a.indexOf("never") >= 0) {
       var wn = ruleChoice("add", "never:" + r.sender), rule = neverRule(r.sender), wr = rule ? ruleChoice("remove", rule.id) : null;
       if (wn) acts += waitTag(wn, "rule waiting") + undoBtn(wn, "Take this rule back");
       else if (wr) acts += waitTag(wr, "undo waiting") + undoBtn(wr, "Keep never filtering this sender");
-      else if (rule) acts += '<span class="tag">Never filtered</span><button class="act" data-fact="unnever" data-rule="' + esc(rule.id) + '" title="Filter this sender as before">Undo</button>';
+      else if (rule) acts += '<span class="tag">Never filtered</span><button class="act" data-fact="unnever" data-rule="' + esc(rule.id) + '" data-at="' + esc(rule.added_at || "") + '" title="Filter this sender as before">Undo</button>';
       else acts += '<button class="act" data-fact="never" data-sender="' + esc(r.sender) + '">Never filter this sender</button>';
     }
     return acts;
@@ -5997,7 +6193,7 @@
   // section says so in one line rather than look as if a filter ate it.
   var FILTERED_PERSONAL_LINE = "Mail from your personal account is never read, so none of it is listed here.";
   // cr1#1892 (decision 155e): who is hidden could not be read, so the server listed nothing
-  var FILTERED_HELD_LINE = "The off-limits list could not be read, so filtered mail is not listed.";
+  var FILTERED_HELD_LINE = "Filtered mail is not listed just now. The next Update tries again.";
   // cr1#1591: a press still waiting on a set-aside row, so its group's one
   // line can say so while the group is folded.
   function filteredWaiting(r) {
@@ -6057,12 +6253,16 @@
     if (act === "keep" || act === "unkeep") {
       var tid = btn.getAttribute("data-tid"), r = filteredRow(tid);
       var title = r ? [r.name, r.subject].filter(Boolean).join(" · ") : "A filtered thread";
-      saveChoice({ kind: "mailrule", action: act, n: tid, thread_id: tid, title: title, input: { thread_id: tid } });
+      var kin = { thread_id: tid };
+      if (act === "unkeep" && btn.getAttribute("data-at")) kin.back_at = btn.getAttribute("data-at");
+      saveChoice({ kind: "mailrule", action: act, n: tid, thread_id: tid, title: title, input: kin });
       return;
     }
     if (act === "unnever") {
       var rid = btn.getAttribute("data-rule");
-      saveChoice({ kind: "mailrule", action: "remove", n: rid, title: "Filter this sender as before", input: { rule_id: rid, restore: true } });
+      var rin = { rule_id: rid, restore: true };
+      if (btn.getAttribute("data-at")) rin.back_at = btn.getAttribute("data-at");
+      saveChoice({ kind: "mailrule", action: "remove", n: rid, title: "Filter this sender as before", input: rin });
       return;
     }
     if (act === "never") {
@@ -6141,7 +6341,7 @@
     h += rows || '<div class="quiet">No mail rules yet. Teach one from an email above, or add one here.</div>';
     (mr.dropped || []).forEach(function (d) {
       var w = ruleChoice("back", d.thread_id);
-      var acts = w ? undoBtn(w, "Leave it dropped") : '<button class="act" data-mract="back" data-tid="' + esc(d.thread_id) + '">Undo</button>';
+      var acts = w ? undoBtn(w, "Leave it dropped") : '<button class="act" data-mract="back" data-tid="' + esc(d.thread_id) + '" data-at="' + esc(d.dropped_at || "") + '">Undo</button>';
       h += '<div class="row"><div class="main"><div class="title">' + esc(showTitle(d.title, { kind: "mail", empty: "A dropped thread" })) + (w ? waitTag(w, "undo waiting") : "") + '</div><div class="sub">Dropped ' + esc(fmtDate(d.dropped_at)) + '</div></div><div class="acts">' + acts + "</div></div>";
     });
     var f = S.ruleForm, kinds = RULE_KINDS.map(function (x) { return '<option value="' + x + '"' + (f.value === x ? " selected" : "") + ">" + x.replace("_", "-") + "</option>"; }).join("");
@@ -6165,7 +6365,11 @@
     }
     if (act === "back") {
       var tid = btn.getAttribute("data-tid"), d = ((S.mailrules || {}).dropped || []).filter(function (x) { return x.thread_id === tid; })[0];
-      saveChoice({ kind: "mailrule", action: "back", n: tid, thread_id: tid, title: d ? d.title : "A dropped thread", input: { thread_id: tid } });
+      var bin = { thread_id: tid };
+      // cr1#2078: the drop this Undo was drawn from (the button's own, else the list's)
+      var bat = btn.getAttribute("data-at") || (d && d.dropped_at) || "";
+      if (bat) bin.back_at = bat;
+      saveChoice({ kind: "mailrule", action: "back", n: tid, thread_id: tid, title: d ? d.title : "A dropped thread", input: bin });
       return;
     }
     if (act === "add") {
@@ -6178,7 +6382,12 @@
       S.ruleForm = { mode: f.mode, match: f.match, value: "", note: "" };
     }
   }
-  function inboxItem(n) { if (String(n).indexOf("L:") === 0) return (S.live && S.live.items[String(n)]) || null; var ib = S.inbox; if (!ib) return null; for (var i = 0; i < ib.items.length; i++) if (String(ib.items[i].n) === String(n)) return ib.items[i]; return null; }
+  function inboxItem(n) { if (String(n).indexOf("L:") === 0) return (S.live && S.live.items[String(n)]) || null; var ib = S.inbox; if (!ib) return null; for (var i = 0; i < ib.items.length; i++) if (String(ib.items[i].n) === String(n)) return ib.items[i];
+    // cr1#2089: a row the run landed while the off-limits list was unread rides `items_unread` (rulings 207, 216); a press on it
+    // finds it here, and ibPressClear still decides whether it may be answered
+    var un = Array.isArray(ib.items_unread) ? ib.items_unread : [];
+    for (var j = 0; j < un.length; j++) if (un[j] && String(un[j].n) === String(n)) return un[j];
+    return null; }
   // A press belongs to one thread in one inbox read (cr1#677): the row number
   // alone pointed at a different thread once a new read renumbered the list.
   function ikey(it) { return (it.thread_id || ("n" + it.n)) + "|" + (it.fire_stamp || ""); }
@@ -6209,7 +6418,7 @@
     var base = { kind: "inbox", src: "cr-inbox", n: Number(n), title: it.name + (it.subject ? ": " + it.subject : ""), fire_stamp: it.fire_stamp, thread_id: it.thread_id || null, message_ts: it.message_ts || null };
     if (act === "send" || act === "draft") {
       // cr1#2021 (fix check 158mf): a held or unscreened line is never answered, by the page or by the Apply run
-      if (typeof ibPressClear !== "function" || !ibPressClear(it)) { banner(typeof IB_HELD_SEND_LINE === "string" ? IB_HELD_SEND_LINE : "", true); renderInbox(); return; }
+      if (typeof ibPressClear !== "function" || !ibPressClear(it)) { var why = typeof ibPressLine === "function" ? ibPressLine(it) : IB_HELD_SEND_LINE; if (why) banner(why, true); renderInbox(); return; }
       // The email exactly as the owner saw it travels with the press, so the
       // run never sends whatever the row holds by the time it runs.
       base.input = { body: body };
@@ -6634,7 +6843,7 @@
     var k = ikey(it);
     if (S.sending[k]) return;
     // cr1#2021 (fix check 158md): never to a held or unscreened line, checked at the press (fails closed)
-    if (typeof ibPressClear !== "function" || !ibPressClear(it)) { banner(typeof IB_HELD_SEND_LINE === "string" ? IB_HELD_SEND_LINE : "", true); renderInbox(); return; }
+    if (typeof ibPressClear !== "function" || !ibPressClear(it)) { var why = typeof ibPressLine === "function" ? ibPressLine(it) : IB_HELD_SEND_LINE; if (why) banner(why, true); renderInbox(); return; }
     S.sending[k] = true; renderInbox();
     var row = { id: rid(), created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: MAIL.provider };
     for (var f in base) row[f] = base[f];
@@ -6683,7 +6892,9 @@
   // calendar read shows the RSVP). A seat whose admin has not switched
   // writing on sees one plain line naming the admin step, never a failure.
   var CAL = CFG.calendar;
-  function canAnswer(m) { return !!(CAL && mcp && db && m && m.meeting_id && !m.all_day && m.calendar !== "personal" && !m.title_off); }   // cr1#1833
+  // cr1#1539 (d): an answer tool not verified (Google's, today) offers no answers on Today or Week
+  // cr1#1539 P3 (review M1): Week's rows say personal by `personal` alone (only Today's set `calendar`), so both are read
+  function canAnswer(m) { return !!(CAL && CAL.verified === true && mcp && db && m && m.meeting_id && !m.all_day && m.calendar !== "personal" && m.personal !== true && !m.title_off); }   // cr1#1833
   function calKey(m) { return "cal|" + (m.meeting_id || "") + "|" + (m.start || ""); }
   function calResult(m) {
     var best = null;
@@ -6700,7 +6911,9 @@
     if (!canAnswer(m) || ended) return "";
     var res = calResult(m);
     if (S.answering[calKey(m)] || (res && res.result && res.result.outcome === "applied")) return "";
-    return '<button class="act" data-cal="accept" data-mid="' + esc(m.meeting_id) + '">Accept</button><button class="act" data-cal="tentative" data-mid="' + esc(m.meeting_id) + '">Maybe</button><button class="act" data-cal="decline" data-mid="' + esc(m.meeting_id) + '">Decline</button>';
+    var two = typeof CAL_TWO_PRESS_ANSWERS !== "undefined" && CAL_TWO_PRESS_ANSWERS === true && typeof calArmed === "function";   // the owner's card
+    var lab = function (k, w) { return two && calArmed("ans:" + m.meeting_id + ":" + k) ? "Press again: " + w : w; };
+    return '<button class="act" data-cal="accept" data-mid="' + esc(m.meeting_id) + '">' + lab("accept", "Accept") + '</button><button class="act" data-cal="tentative" data-mid="' + esc(m.meeting_id) + '">' + lab("tentative", "Maybe") + '</button><button class="act" data-cal="decline" data-mid="' + esc(m.meeting_id) + '">' + lab("decline", "Decline") + "</button>";
   }
   function calErrLine(e) {
     var code = e && e.code ? String(e.code) : "", msg = e && e.message ? String(e.message) : "", name = CAL.server;
@@ -6712,7 +6925,15 @@
     if (code === "tool_error" && /organizer/i.test(msg)) return "You organise this meeting, so there is no invitation to answer. Nothing was changed.";
     return "Could not reach " + name + "; nothing was changed. Press again.";
   }
-  function meetingById(mid) { var t = S.today; if (t) for (var i = 0; i < (t.meetings || []).length; i++) if (t.meetings[i].meeting_id === mid) return t.meetings[i]; return null; }
+  function onTodayList(m) { var t = S.today; return !!(t && (t.meetings || []).indexOf(m) >= 0); }
+  function meetingById(mid) {
+    var t = S.today, i, j; if (!t || !mid) return null;
+    for (i = 0; i < (t.meetings || []).length; i++) if (t.meetings[i].meeting_id === mid) return t.meetings[i];
+    // cr1#1539 P3: a Week panel answer; the days P1 reads, never a row only the live read holds
+    var ds = typeof calDays === "function" ? calDays() : [];
+    for (i = 0; i < ds.length; i++) for (j = 0; j < (ds[i].meetings || []).length; j++) { var w = ds[i].meetings[j]; if (w.meeting_id === mid && calBuilt(w)) return w; }
+    return null;
+  }
   function respondInput(m, answer) {
     var inp = {}; inp[CAL.event_key] = m.meeting_id; inp[CAL.answer_key] = (CAL.answers || {})[answer] || answer;
     var extra = CAL.extra || {}; for (var k in extra) inp[k] = extra[k];
@@ -6721,7 +6942,7 @@
   function answerDirect(m, answer) {
     var k = calKey(m);
     if (S.answering[k] || !canAnswer(m)) return;
-    S.answering[k] = answer; renderToday();
+    S.answering[k] = answer; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid();
     var row = { id: rid(), kind: "calendar", src: "hub", n: m.meeting_id, action: answer, title: m.title, start: m.start || null, created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: CAL.provider };
     var ref = db.collection("choices").doc(row.id);
     function land(outcome, line, err) {
@@ -6731,9 +6952,9 @@
         // keeps these writers runnable on their own, as their suites run them).
         if (outcome === "applied" && typeof noteHandled === "function") noteHandled(row);
         if (!S.choices.some(function (c) { return c.id === row.id; })) S.choices.push(row);
-        delete S.answering[k]; renderToday();
+        delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid();
         if (outcome === "error") banner(line, true, err ? errText(err) : "");
-      }, function (e) { delete S.answering[k]; renderToday(); banner(outcome === "applied" ? "Answered, but the page could not note it." : line, true, errText(e)); });
+      }, function (e) { delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); banner(outcome === "applied" ? "Answered, but the page could not note it." : line, true, errText(e)); });
     }
     (typeof cnCall === "function" ? cnCall("calendar", CAL.server, CAL.respond, respondInput(m, answer)) : mcp.callTool(CAL.server, CAL.respond, respondInput(m, answer))).then(function () {   // cr1#1877: the identity check first
       return land("applied", answer === "accept" ? "Accepted." : (answer === "decline" ? "Declined." : "Marked tentative."));
@@ -6769,7 +6990,7 @@
     var k = ikey(it);
     if (S.sending[k]) return;
     // cr1#2021 (fix check 158md): never to a held or unscreened line, checked at the press (fails closed)
-    if (typeof ibPressClear !== "function" || !ibPressClear(it)) { banner(typeof IB_HELD_SEND_LINE === "string" ? IB_HELD_SEND_LINE : "", true); renderInbox(); return; }
+    if (typeof ibPressClear !== "function" || !ibPressClear(it)) { var why = typeof ibPressLine === "function" ? ibPressLine(it) : IB_HELD_SEND_LINE; if (why) banner(why, true); renderInbox(); return; }
     S.sending[k] = "draft"; renderInbox();
     var row = { id: rid(), created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: MAIL.provider };
     for (var f in base) row[f] = base[f];
@@ -7545,7 +7766,7 @@
   // Chase, no draft and no Edit (`piHeld`). When who is hidden could not be read, every item's words are
   // held, and the feed says so (`titles_held: "unread"`), so the page says why.
   var PI_WORDS = "An item", PI_TAG = "details held";
-  var PI_UNREAD_LINE = "Titles are held while your off-limits list cannot be read.";
+  var PI_UNREAD_LINE = "Titles are held just now.";
   var PI_FEEDS = ["plate", "focus", "allopen", "people", "projects", "board", "week", "review", "mine", "stillyours"];
   function piHeldTag(r) { return r && r.title_held === true ? '<span class="tag">' + PI_TAG + "</span>" : ""; }
   function piHeld(id) { return !!(S.piHeld && id != null && S.piHeld[String(id)]); }
@@ -7702,7 +7923,7 @@
   var SX_TOP = 3, SX_PRIO_TOP = 4;
   var SX_EMPTY = { key: "No one starred yet.", follow: "No one to follow up with.", prio: "No priorities set." };
   var SX_GONE_LINE = "That meeting is no longer on Today's list. Ask in a chat to see its follow-up.";
-  var SX_UNREAD_LINE = "Your follow-ups could not be listed just now: who is off limits could not be read. The next refresh tries again.";
+  var SX_UNREAD_LINE = "Your follow-ups could not be listed just now. The next refresh tries again.";
   var SX_UNREAD_BAR = "Could not be listed just now";
   var sxOpen = { more: false, prio: false };
   // the frame's drawKeep (128q), behind its guard: a suite that copies this block alone still draws
@@ -8165,7 +8386,7 @@
   // foot: names only, nothing open and no draft, and how to change it. With
   // the fence unread, it says the list could not be checked.
   var NOT_SHOWN_CHANGE = "To change who is off limits or personal, ask in a chat.";
-  var NOT_SHOWN_UNREAD = "Who is off limits or personal could not be checked just now, so nobody is listed here. The next refresh tries again.";
+  var NOT_SHOWN_UNREAD = "Nobody is listed here just now. The next refresh tries again.";
   function notShownHtml(pp) {
     var ns = pp && pp.not_shown;
     if (!ns) return "";
@@ -9129,7 +9350,9 @@
     el.setAttribute("data-published", m[1]);
     el.textContent = t.slice(0, m.index) + "published " + d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   })();
-  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); if (!TD_OLD_OFF()) renderDone(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate(); }
+  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); if (!TD_OLD_OFF()) renderDone(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate();
+    // S1-P13b: a waiting Undo is decided again after every render, on its own turn
+    if (S.undoWait && Object.keys(S.undoWait).length) setTimeout(undoWaitTick, 0); }
 
   // ---- the Week view on Today (cr1#1017, option D) --------------------------
   // Today reads as a list or as a week: a two-button group, W switches, the
@@ -9410,7 +9633,7 @@
   document.querySelector("nav.tabs").addEventListener("keydown", function (ev) {
     // Arrow keys move between the tabs, as a tab list should.
     if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
-    var tabs = Array.prototype.slice.call(document.querySelectorAll("nav.tabs button[data-tab]"));
+    var tabs = Array.prototype.slice.call(document.querySelectorAll("nav.tabs button[data-tab]")).filter(function (t) { return !t.hidden; });
     var i = tabs.indexOf(document.activeElement); if (i < 0) return;
     var next = tabs[(i + (ev.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
     ev.preventDefault(); next.click(); next.focus();
@@ -9461,10 +9684,14 @@
     var bp = ev.target.closest("#board button[data-bmore], #board button[data-bmove], #board button[data-bact]"); if (bp) { onBoardPress(bp); return; }
     var ch = ev.target.closest("button[data-chase]"); if (ch) { var cr = plateRowOf(ch.getAttribute("data-chase")); if (cr) chaseDirect(cr); return; }
     var th = ev.target.closest("button[data-thread]"); if (th) { toggleThread(th.getAttribute("data-thread")); return; }
-    var cb = ev.target.closest("button[data-cal]"); if (cb) { var cm = meetingById(cb.getAttribute("data-mid")); if (cm) answerDirect(cm, cb.getAttribute("data-cal")); return; }
+    var cb = ev.target.closest("button[data-cal]"); if (cb) { var cm = meetingById(cb.getAttribute("data-mid")); if (cm && (onTodayList(cm) || weekCanAnswer(cm))) {
+      // the owner's card: with CAL_TWO_PRESS_ANSWERS on, the first press arms this answer and sends nothing
+      if (CAL_TWO_PRESS_ANSWERS === true && !calArm("ans:" + cm.meeting_id + ":" + cb.getAttribute("data-cal"))) { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); return; }
+      answerDirect(cm, cb.getAttribute("data-cal")); } return; }   // cr1#1539 P3: a Week row keeps the Week panel's own test
     var ib = ev.target.closest("button[data-iact]"); if (ib) { onInboxAct(ib); return; }
     // cr1#1538: the Inbox's list, its filters, Check now and a live arrival's presses.
     var ip = ev.target.closest("button[data-isel]"); if (ip) { onInboxPick(ip); return; }
+    if (ev.target.closest("#inboxBack")) { inboxBackToList(); return; }   // cr1#1647 P2
     var ifb = ev.target.closest("button[data-ifilter]"); if (ifb) { S.ifilter = ifb.getAttribute("data-ifilter") || "all"; S.ishown = INBOX_PAGE; renderInboxList(false); return; }
     var lv = ev.target.closest("button[data-live]"); if (lv) { onLivePress(lv); return; }
     // cr1#1644: an Undo on a line set aside keeps the keyboard on that line (inboxBackFrom)
@@ -9819,16 +10046,20 @@
   function wkPileUndo(k) {
     if (!db || S.wk.busy[k]) return null;
     var rows = wkPileLast(k), waiting = rows.filter(function (c) { return !c.applied; }), landed = rows.filter(wkCanBack);
-    if (waiting.some(claimed)) { banner("This pile is being saved now. Use Undo once it lands.", true); return null; }
     if (!waiting.length && !landed.length) return null;
+    // P13b review M1: each waiting row through undoRoute (never claimed, no progress, quiet: deleted)
+    var g = undoGroup(waiting, "This pile is being saved now. Use Undo once it lands.");
+    if (!g) return null;
+    if (!g.del.length && !g.tb.length && !landed.length) { if (g.waited) renderAll(); return null; }
     S.wk.busy[k] = true; renderWork();
-    var work = waiting.map(function (c) {
+    var work = g.del.map(function (c) {
       return db.collection("choices").doc(c.id).delete().then(function () {
         S.choices = S.choices.filter(function (x) { return x.id !== c.id; });
         if (typeof unnoteHandled === "function") unnoteHandled(c);
         return null;
       }, wkFail);
     });
+    if (g.tb.length) work.push(writeTakebacks(g.tb).then(null, wkFail));
     var moves = landed.filter(function (c) { return !WK_BACK[c.action]; }), moved = 0;
     moves.forEach(function (c) { moved += 1 + (Array.isArray(c.copies) ? c.copies.length : 0); });
     landed.forEach(function (c) { if (WK_BACK[c.action]) work.push(wkPut(wkBackRow(c)).then(null, wkFail)); });
@@ -10220,6 +10451,8 @@
   function wkAsk(r) {
     // "Ask for an update" opens the draft the People tab already offers for
     // the thread's main contact (everything they owe you). It sends nothing.
+    // With People hidden (HUB_HIDDEN_TABS) it has nowhere to open, so it is not drawn.
+    if (tabHidden("people")) return "";
     var p = r.contact_id && typeof personById === "function" ? personById(r.contact_id) : null, o = p && p.lists && p.lists.owed_to_you;
     if (!p || !o || o.note) return '<span class="quiet">' + (r.contact ? "No draft to open for " + esc(r.contact) + " right now." : "No main contact to ask on this " + esc(word("thread")) + ".") + "</span>";
     return '<button class="act" data-wkask="' + esc(p.id) + '" title="Open the draft to ' + esc(o.to) + ' with what they owe you. Nothing is sent.">Ask for an update</button>';
@@ -10951,16 +11184,20 @@
     var def = tdPile(k), st = tdState();
     if (!db || !def || def.read || st.busy[k]) return null;
     var rows = tdLast(def), waiting = rows.filter(function (c) { return !c.applied; }), landed = rows.filter(function (c) { return tdCanBack(c, def); });
-    if (waiting.some(claimed)) { banner("This pile is being saved now. Use Undo once it lands.", true); return null; }
     if (!waiting.length && !landed.length) return null;
+    // P13b review M1: each waiting row through undoRoute, as the Week's pile Undo
+    var g = undoGroup(waiting, "This pile is being saved now. Use Undo once it lands.");
+    if (!g) return null;
+    if (!g.del.length && !g.tb.length && !landed.length) { if (g.waited) renderAll(); return null; }
     st.busy[k] = true; renderTidy();
-    var work = waiting.map(function (c) {
+    var work = g.del.map(function (c) {
       return db.collection("choices").doc(c.id).delete().then(function () {
         S.choices = S.choices.filter(function (x) { return x.id !== c.id; });
         if (typeof unnoteHandled === "function") unnoteHandled(c);
         return null;
       }, wkFail);
     });
+    if (g.tb.length) work.push(writeTakebacks(g.tb).then(null, wkFail));
     landed.forEach(function (c) { work.push(wkPut(tdBackRow(c, def)).then(null, wkFail)); });
     return Promise.all(work).then(function (res) { delete st.busy[k]; wkSaved(res, "taken back"); });
   }
@@ -11140,9 +11377,17 @@
   // Opens a place by its key, new or old: `plate`, `priorities` and
   // `projects` are views of Work now, `brief` and `settings` are side panels.
   // The rows that jump (data-goto, data-donetab) keep their old keys.
+  // The owner's ruling for version 1: People and Record are hidden. Their
+  // tabs are not drawn, nothing jumps to them (a remembered one opens Today),
+  // and the arrow keys pass them. Their code and feeds are untouched: empty
+  // this list and both come back as they were.
+  var HUB_HIDDEN_TABS = ["people", "record"];
+  function tabHidden(key) { return !!HUB_HIDDEN_TABS && HUB_HIDDEN_TABS.indexOf(String(key || "")) >= 0; }
+  HUB_HIDDEN_TABS.forEach(function (k) { var b = document.querySelector('nav.tabs button[data-tab="' + k + '"]'); if (b) b.hidden = true; });
   function hubGo(key) {
     key = String(key || "");
     if (!/^[a-z]+$/.test(key)) return false;
+    if (tabHidden(key)) return false;
     if (key === "brief" || key === "settings") { openDrawer(key, $(key === "brief" ? "briefBtn" : "gearBtn")); return true; }
     var view = HUB_WORK_VIEWS.indexOf(key) >= 0 ? key : "";
     var tb = document.querySelector('nav.tabs button[data-tab="' + (view ? "work" : key) + '"]');
@@ -11382,6 +11627,13 @@
     });
     return out.sort(function (a, b) { return a.at - b.at; });
   }
+  // ruling 231 (cr1#1647 P1): a phone's Calendar shows this many upcoming meetings before "Show N more"
+  var NEXT_PHONE_N = 3;
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("click", function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest("button[data-nxtog]") : null; if (!b) return;
+    if (b.getAttribute("data-nxtog") === "more") S.nxMore = !S.nxMore; else S.nxPast = !S.nxPast;
+    renderRail();
+  });
   function renderRail() {
     var el = $("nextlist"); if (!el) return;
     var t = S.today, now = Date.now(), model = railModel(t, now), h = "";
@@ -11390,14 +11642,25 @@
       var past = cal1PastToday(t, model), todays = model.all.filter(function (it) { return it.today; });
       if (!past.length && !todays.length) h = '<div class="nxnone">Nothing on your calendar today.</div>';
       else {
+        // ruling 231 (cr1#1647 P1): on a phone Calendar shows the next NEXT_PHONE_N meetings, the rest behind "Show N
+        // more", and the meetings already over folded under "Earlier today (N)"; the classes and the two toggles are
+        // drawn at every width, and only a phone hides anything (CSS); the desktop list is unchanged
+        var overN = past.length + todays.filter(function (it) { return it.ended; }).length, upN = 0;
+        if (overN) h += '<button type="button" class="act sm xmore nxtog" data-nxtog="past" aria-expanded="' + (S.nxPast ? "true" : "false") + '">' + esc(S.nxPast ? "Hide earlier today" : "Earlier today (" + overN + ")") + "</button>";
         past.forEach(function (it) { h += nextRow(it, now); });
         h += cal1NowLine(t, now);
-        todays.forEach(function (it) { h += nextRow(it, now); });
+        todays.forEach(function (it) {
+          var row = nextRow(it, now);
+          if (!it.ended && ++upN > NEXT_PHONE_N) row = row.replace('<div class="nx ', '<div class="nx nxmore ');
+          h += row;
+        });
+        if (upN > NEXT_PHONE_N) h += '<button type="button" class="act sm xmore nxtog" data-nxtog="more" aria-expanded="' + (S.nxMore ? "true" : "false") + '">' + esc(S.nxMore ? "Show fewer" : "Show " + (upN - NEXT_PHONE_N) + " more") + "</button>";
       }
     }
     // cr1#1830 (via the coordinator): when the off-limits list could not be read, the feed says nobody is named, once
     if (t && t.people_line) h = '<div class="quiet nxpeople" data-cal1-people>' + esc(String(t.people_line)) + "</div>" + h;
     putHtml(el, h);
+    if (el.classList) { el.classList.toggle("nxmoreopen", !!S.nxMore); el.classList.toggle("nxpastopen", !!S.nxPast); }   // ruling 231
     renderPast(model);
     if (typeof renderComing === "function") renderComing();
   }
@@ -11492,6 +11755,7 @@
     S.meetOpen = key; S.prepOpen[key] = true;
     renderToday();
     var b = $("meetBack"); if (b) b.focus();
+    phoneTop($("meetview"));   // cr1#1647 P2
   }
   function closeMeeting() {
     var key = S.meetOpen; S.meetOpen = null;
@@ -11547,7 +11811,7 @@
   var ATT_TIP = "A link, or a PDF, picture, text file or video of up to 20 MB. It reaches your book in about a minute, shows in the next brief and stays with the meeting.";
   var ATT_TIP_LINK = "A link. It reaches your book in about a minute, shows in the next brief and stays with the meeting.";
   var ATT_FILE_OFF = "Attaching a file is not switched on for this page; paste a link.";
-  var ATT_UNREAD = "The attachments could not be checked against the people you keep off limits, so none are listed.";
+  var ATT_UNREAD = "The attachments are not listed just now.";
   var ATT_TWICE = "That file is already attached to this meeting.";
   var ATT_BAD_LINK = "A link starts with http:// or https://.";
   var ATT_BAD_TYPE = "The Hub keeps a PDF, a picture, a text or CSV file, or a video. Save it as a PDF, or paste a link to it.";
@@ -11669,7 +11933,8 @@
   // (cr1#1632 review: slice 1's meeting page). A container
   // `<div data-meetattach="<meeting id>" data-meetstart="..">` is drawn on
   // every redraw; a meeting the feeds do not carry is drawn from its own
-  // attributes (`data-meetpersonal="true"` holds the personal wall).
+  // attributes (`data-meetpersonal="true"` holds the personal wall; `data-meetbare` says the place has its own
+  // "Attached" heading, so the block goes in bare, cr1#1853).
   function renderMeetAttach() {
     attForget();
     var at = typeof meetIndex === "function" ? meetIndex() : -1, open = at >= 0 && S.today && S.today.meetings ? S.today.meetings[at] : null;
@@ -11696,7 +11961,10 @@
     var els = document.querySelectorAll("[data-meetattach]");
     for (var i = 0; i < els.length; i++) {
       var mid = els[i].getAttribute("data-meetattach") || "";
-      attPut(els[i], mid ? (attMeeting(mid) || { meeting_id: mid, start: els[i].getAttribute("data-meetstart") || "", personal: els[i].getAttribute("data-meetpersonal") === "true" }) : null);
+      // cr1#1853: a place drawn under its own "Attached" heading (data-meetbare, the wrap-up's) gets the block bare,
+      // so the heading shows once
+      attPut(els[i], mid ? (attMeeting(mid) || { meeting_id: mid, start: els[i].getAttribute("data-meetstart") || "", personal: els[i].getAttribute("data-meetpersonal") === "true" }) : null,
+        els[i].hasAttribute && els[i].hasAttribute("data-meetbare"));
     }
   }
   // A file whose press came back refused, or already attached, is held by
@@ -12575,7 +12843,14 @@
     }
     if ((b = t.closest("button[data-fuskip]"))) {
       // its Undo is the same press the other way: the rule is taken away, and a draft kept for the meeting comes back
-      saveChoice({ kind: "meeting", src: "cockpit", n: String(m.meeting_id), action: b.getAttribute("data-fuskip") === "undo" ? "unskipdraft" : "skipdraft", title: m.title || "", input: { recurring: m.recurring === true, title: m.title || "" } });
+      var fin = { recurring: m.recurring === true, title: m.title || "" };
+      if (b.getAttribute("data-fuskip") === "undo") {
+        // cr1#2078: the Undo names the skip it takes back: this page's own press, else the rule's time
+        var sp = fuSkipPress(m);
+        if (sp && sp.action === "skipdraft" && sp.id) fin.back_of = sp.id;
+        else if (m.wrap && m.wrap.nodraft_at) fin.back_at = m.wrap.nodraft_at;
+      }
+      saveChoice({ kind: "meeting", src: "cockpit", n: String(m.meeting_id), action: b.getAttribute("data-fuskip") === "undo" ? "unskipdraft" : "skipdraft", title: m.title || "", input: fin });
       return true;
     }
     return false;
@@ -12654,7 +12929,7 @@
   // the wrap-up's Attached: the place the attach block fills (renderMeetAttach), as every page but slice 1's has it
   function wrapAttached(m) {
     return '<div class="ph">Attached ' + infoTip("Attached", esc("What you attach shows in the brief and stays with the meeting.")) + '</div>'
-      + '<div data-meetattach="' + esc(m.meeting_id || "") + '" data-meetstart="' + esc(m.start || "") + '"></div>';
+      + '<div data-meetattach="' + esc(m.meeting_id || "") + '" data-meetstart="' + esc(m.start || "") + '" data-meetbare="1"></div>';
   }
   function renderWrapView() {
     var box = $("wrapview"), mid = $("todaymid"), meet = $("meetview"), body = $("wraplive"); if (!box || !body) return;
@@ -12832,7 +13107,7 @@
     return true;
   }
   // part C: Back takes the focus unless the page landed on People's named draft (fuOpenAt), which keeps it
-  function openWrap(id) { if (typeof wrapMeeting === "function" && typeof toOff === "function" && toOff(wrapMeeting(id))) { if (typeof toast === "function") toast(TO_HELD_LINE); return; } S.wrapLanded = false; S.wrapFocus = null; S.wrapOpen = id; renderTodayParts(); var b = $("wrapBack"); if (b && !S.wrapLanded) b.focus(); }
+  function openWrap(id) { if (typeof wrapMeeting === "function" && typeof toOff === "function" && toOff(wrapMeeting(id))) { if (typeof toast === "function") toast(TO_HELD_LINE); return; } S.wrapLanded = false; S.wrapFocus = null; S.wrapOpen = id; renderTodayParts(); var b = $("wrapBack"); if (b && !S.wrapLanded) b.focus(); phoneTop($("wrapview")); }
   // Back drops only the choices not yet sent (held and in memory); a press's own marks stay on its row
   function closeWrap() { var cm = S.wrapOpen && typeof mdKey === "function" ? wrapMeeting(S.wrapOpen) : null; if (cm && typeof heldDrop === "function") heldDrop(mdKey(cm) + ":done");
     if (cm && S.mdLive && S.mdLive[mdKey(cm)]) S.mdLive[mdKey(cm)].acts = {};
@@ -13173,7 +13448,7 @@
   var UX_ALLOW_LINE = "Allow, then try again: Urgent needs your leave to read new mail on this page.";
   var UX_NO_CHASE_LINE = "No chase can be drafted for this one here.";
   // review round 1 of #1819: an Urgent the server held never says "Nothing urgent"
-  var UX_HELD_LINE = "Urgent names nobody just now: the off-limits list could not be loaded. The next Update tries again.";
+  var UX_HELD_LINE = "Urgent names nobody just now. The next Update tries again.";
   var UX_WAIT_SHOW = 3;
   // v6.12.1: the free time when the meeting under way runs into the next one
   var UX_OVERLAP_LINE = "Nothing urgent. Your next meeting starts before this one ends.";
@@ -13198,13 +13473,13 @@
   // the wall unread, none
   function uxLive() {
     if (typeof liveLines !== "function" || typeof liveWall !== "function") return [];
-    var w = liveWall(); if (!w || !w.ok) return [];
+    var w = liveWallOpen(); if (!w || !w.ok) return [];
     var f = uxFeed(), seen = {};
     ((f && f.rows) || []).forEach(function (r) { uxIds(r).forEach(function (k) { seen[k] = true; }); });
     return liveLines().filter(function (l) {
       var it = l.it || {};
       // cr1#2021 (S5-A2a): a held line is never judged by Claude, so never an Urgent row
-      if (l.held || uxNoise(l) || (typeof liveOffLimits === "function" && liveOffLimits(l.addr, it.name))) return false;
+      if (l.held || uxNoise(l) || (typeof liveOffLimits === "function" && (typeof liveInboxHidden === "function" ? liveInboxHidden : liveOffLimits)(l.addr, it.name))) return false;
       return !(seen[String(it.thread_id || "")] || seen[String(it.message_id || "")]);
     });
   }
@@ -13263,7 +13538,7 @@
     if (typeof liveWall !== "function") return false;
     var w = liveWall(); if (!w || !w.ok) return false;
     return (typeof liveWalled === "function" && r.sender && liveWalled(r.sender))
-      || (typeof liveOffLimits === "function" && liveOffLimits(r.sender || "", r.who || ""));
+      || (typeof liveOffLimits === "function" && (typeof liveInboxHidden === "function" ? liveInboxHidden : liveOffLimits)(r.sender || "", r.who || ""));
   }
   function uxRows() {
     // v6.12.1 (accepted by the coordinator): what the page found since the build, the live
@@ -13489,11 +13764,13 @@
     // in (never on a personal one: nothing about it is typed into a chat);
     // its title opens the meeting. The Next list then holds the rest of today.
     var link = typeof calLink === "function" ? calLink(m) : "", acts = "";
-    if (link && mins <= NEXT_JOIN_MS / 60000) acts += '<a class="act primary join" href="' + esc(link) + '" target="_blank" rel="noopener">Join</a>';
+    var joins = !!(link && mins <= NEXT_JOIN_MS / 60000);
+    if (joins) acts += '<a class="act primary join" href="' + esc(link) + '" target="_blank" rel="noopener">Join</a>';
     if (ready && m.prep_text) acts += '<button class="act' + (acts ? "" : " primary") + '" type="button" data-meet="' + key + '">Prep</button>';
     else if (!personal && typeof jumpLink === "function") acts += jumpLink(jumpText("upcoming", m.title, typeof jumpWhen === "function" ? jumpWhen(m) : ""), "Open in chat", acts ? "" : "primary");
     else acts += '<button class="act' + (acts ? "" : " primary") + '" type="button" data-meet="' + key + '">Open</button>';
-    putHtml(el, '<div class="nextcard"><div class="cnt"><b>' + esc(big) + "</b><span>" + esc(small) + '</span></div><div class="nmain"><div class="nk">Next</div><button class="nt pm" type="button" data-meet="' + key + '" title="Open this meeting">' + esc(showTitle(m.title, { kind: "meeting" })) + "</button>"
+    // cr1#1647 P1: on a phone the meeting shows once, in Calendar; this card stays there only while it offers Join (nextjoin)
+    putHtml(el, '<div class="nextcard' + (joins ? " nextjoin" : "") + '"><div class="cnt"><b>' + esc(big) + "</b><span>" + esc(small) + '</span></div><div class="nmain"><div class="nk">Next</div><button class="nt pm" type="button" data-meet="' + key + '" title="Open this meeting">' + esc(showTitle(m.title, { kind: "meeting" })) + "</button>"
       + '<span class="tag' + (ready ? " ok" : "") + '">' + (ready ? "Prep ready" : "No prep yet") + "</span>" + (m.live === "moved" && typeof tlMovedLine === "function" ? '<span class="tag">' + esc(tlMovedLine(m)) + "</span>" : "") + '</div><div class="acts">' + acts + "</div></div>");
   }
   // Needs you now: at most three, from the lead the page already reads for
@@ -13862,7 +14139,28 @@
   var CAL_NOT_MINE_LINE = "Someone else organises this meeting, so it cannot be moved or cancelled from here.";
   var CAL_NOT_SAID_LINE = "The calendar read did not say who organises this meeting, so it cannot be moved or cancelled from here.";
   var CAL_REPEATS_LINE = "This meeting repeats, or the calendar read did not say, so move or cancel it in your calendar.";
+  // cr1#2077: a move back the live check stopped, or could not make
+  var CAL_BACK_GONE_LINE = "That meeting moved since; nothing was changed.";
+  var CAL_BACK_UNREAD_LINE = "Couldn't check where that meeting is now, so nothing was changed.";
+  var CAL_BACK_FIRST_LINE = "That meeting is already at its first time; nothing was changed.";
+  var CAL_BACK_OFF_LINE = "Undo is off: the page can't read your calendar here.";
+  var CAL_CHECKING_LINE = "Checking your calendar.";
+  // cr1#2077: whether a seat that moves meetings through Superhuman may check
+  // one through the calendar Superhuman shows (its live read, `CALLIVE.via`).
+  // false (strict): the read and the move must go through one server, so such
+  // a seat's Undo of a move is drawn switched off. Owner ruling 229 ("Check
+  // where possible, warn otherwise"): on; that Superhuman's event ids are the
+  // calendar's own is confirmed on his seat at UAT.
+  var CAL_BACK_VIA_OK = true;
+  // ...and whether, where no check can run, Undo still moves a meeting back
+  // after a second press and a plain warning (true), or is drawn switched off
+  // with its note (false). Owner ruling 229: on.
+  var CAL_BACK_ASK_OK = true;
+  var CAL_BACK_ASK_LINE = "The page can't check your calendar here, so a change made there since won't show. Press again to move it back.";
   var CAL_STALE_LINE = "Your calendar was last read more than a day ago, so nothing is moved or cancelled from here until it is read again. Press Go.";
+  // cr1#1539 P2: the picker offers only days the calendar read covered
+  var CAL_NO_DAY_LINE = "No day ahead is read from your calendar yet, so there is no other time to pick here. Press Go.";
+  var CAL_UNREAD_DAY_LINE = "That day is not read from your calendar yet, so nothing is moved onto it. Pick another day.";
   var CAL_NO_ZONE_LINE = "This browser did not say its time zone, so the calendar is not changed from here.";
   var CAL_HELD_LINE = "This meeting is moved or cancelled in your calendar itself, not from the Hub.";
   var CAL_TITLE_LINE = "This meeting's title did not reach this page whole, and moving it from here would send the title back, so it is moved in your calendar itself.";
@@ -14035,7 +14333,12 @@
         if (isBlock(m)) c.n_blocks = Math.max(0, num(c.n_blocks) - 1); else c.n_meetings = Math.max(0, num(c.n_meetings) - 1);
         if (m.clash === true) c.n_clashes = Math.max(0, num(c.n_clashes) - 1);
       };
-      wk.days = feed.week.days.map(function (d) {
+      // cr1#1539 P2: the change is laid over every day the feed holds (`days`,
+      // then W1a's `before` and `after`), so a meeting moved on Next week is
+      // drawn where it went, and the clash is asked of the day it lands on
+      // in whichever list holds that date (`days` first, as wkSourceDays).
+      var lists = ["days", "before", "after"].filter(function (n) { return Array.isArray(feed.week[n]); });
+      lists.forEach(function (n) { wk[n] = feed.week[n].map(function (d) {
         var c = {}; for (var j in d) c[j] = d[j];
         c.meetings = (d.meetings || []).map(function (m) {
           var v = calApply(m, feed, null);
@@ -14044,11 +14347,12 @@
           return v;
         }).filter(Boolean);
         return c;
-      });
+      }); });
       moved.concat(booked).forEach(function (m) {
-        var day = sentDay(m.start);
-        wk.days.forEach(function (d) {
-          if (d.date !== day || d.meetings.some(function (x) { return x.event_id === m.event_id; })) return;
+        var day = sentDay(m.start), hit = null;
+        lists.forEach(function (n) { wk[n].forEach(function (x) { if (!hit && x.date === day) hit = x; }); });
+        [hit].forEach(function (d) {
+          if (!d || d.meetings.some(function (x) { return x.event_id === m.event_id; })) return;
           var row = {}; for (var j in m) row[j] = m[j];
           row.clash = !!d.away && !row.all_day && row.personal !== true && row.calendar !== "personal" && !isBlock(row);
           d.meetings.push(row);
@@ -14056,7 +14360,7 @@
           if (row.clash) d.n_clashes = num(d.n_clashes) + 1;
         });
       });
-      wk.days.forEach(function (d) { d.meetings.sort(calByStart); });
+      lists.forEach(function (n) { wk[n].forEach(function (d) { d.meetings.sort(calByStart); }); });
       out.week = wk;
     }
     out.hub_gone = gone;
@@ -14065,12 +14369,21 @@
   // cr1#1758: the built feed, then what was read live while the page is open
   // (`todayLive`), then what the owner changed from here.
   function calRefresh() { if (S.todayFeed !== undefined) { var v = calView(typeof todayLive === "function" ? todayLive(S.todayFeed) : S.todayFeed); S.today = typeof toScrub === "function" ? toScrub(v) : v; } }   // cr1#1833: a walled title is scrubbed once, here
+  // cr1#1539 P1: one resolver for the calendar actions, over both Week views.
+  // The days the page holds are the built feed's `week.days`, then `before`
+  // and `after` (W1a), by date as the grid reads them (`wkSourceDays`). A
+  // meeting is found in Today's list first, then in those days, the first
+  // record being the base. Never `past`, and never a row only the page's own
+  // live read holds (`live === "new"`): nothing is changed on its word.
+  function calDays() { var by = wkSourceDays(S.today); return Object.keys(by).sort().map(function (k) { return by[k]; }); }
+  function calDayOf(date) { var by = wkSourceDays(S.today); return date && by[date] ? by[date] : null; }
+  function calBuilt(m) { return !!(m && m.live !== "new"); }
   function calMeetingByEvent(id) {
     var t = S.today, i, j;
     if (!id || !t) return null;
-    for (i = 0; i < (t.meetings || []).length; i++) if (t.meetings[i].event_id === id) return t.meetings[i];
-    var ds = t.week && t.week.days ? t.week.days : [];
-    for (i = 0; i < ds.length; i++) for (j = 0; j < (ds[i].meetings || []).length; j++) if (ds[i].meetings[j].event_id === id) return ds[i].meetings[j];
+    for (i = 0; i < (t.meetings || []).length; i++) if (t.meetings[i].event_id === id && calBuilt(t.meetings[i])) return t.meetings[i];
+    var ds = calDays();
+    for (i = 0; i < ds.length; i++) for (j = 0; j < (ds[i].meetings || []).length; j++) if (ds[i].meetings[j].event_id === id && calBuilt(ds[i].meetings[j])) return ds[i].meetings[j];
     return null;
   }
   // ---- who may be moved or cancelled ----
@@ -14086,8 +14399,8 @@
   // A connector whose change call takes the title gets it only when the feed
   // says the title it carries is the calendar's own, uncut and untrimmed.
   function calTitleOk(m) { return !CALACT.move.title_key || (m.title_whole === true && typeof m.title === "string" && m.title.length > 0); }
-  function calCanMove(m) { return !!(calDirect() && CALACT.move && calOwn(m) && (m.hub_booked === true || calFresh()) && calAhead(m) && calZone(m) && calTitleOk(m)); }
-  function calCanCancel(m) { return !!(calDirect() && CALACT.cancel && calOwn(m) && (m.hub_booked === true || calFresh()) && calAhead(m)); }
+  function calCanMove(m) { return !!(calDirect() && CALACT.move && calOwn(m) && calBuilt(m) && (m.hub_booked === true || calFresh()) && calAhead(m) && calZone(m) && calTitleOk(m)); }
+  function calCanCancel(m) { return !!(calDirect() && CALACT.cancel && calOwn(m) && calBuilt(m) && (m.hub_booked === true || calFresh()) && calAhead(m)); }
   function calWhy(m) {
     if (!m || m.calendar === "personal" || m.personal === true || m.all_day || !calAhead(m)) return "";
     if (m.mine === false) return CAL_NOT_MINE_LINE;
@@ -14233,21 +14546,113 @@
     if (spec.tz_key) inp[spec.tz_key] = tz;
     if (spec.title_key) inp[spec.title_key] = m.title;
     for (var k in (spec.extra || {})) inp[k] = spec.extra[k];
-    S.cal.busy[id] = "move"; delete S.cal.lines[id]; renderAll();
-    var row = calRow("move", id, m, { start: calIso(startMs), end: calIso(endMs), tz: tz, from_start: cur.start, from_end: cur.end,
-      orig_start: orig.start, orig_end: orig.end, orig_tz: orig.tz || null, via: via || "panel" });
-    if (back) row.back = true;
-    var wasOpen = S.meetOpen === meetKey(m);
-    return (typeof cnCall === "function" ? cnCall("calendar", CALACT.server, spec.tool, inp) : mcp.callTool(CALACT.server, spec.tool, inp)).then(function (r) {   // cr1#1877: the identity check first
-      if (calFailed(r)) return calFail(id, id, CALACT.server + " did not make the change. Nothing more was done.");
-      // the proof it moved: the answer gives the new start, or names the event back
-      var got = calStartIn(r);
-      if ((got != null && Math.abs(got - startMs) < 60000) || (got == null && calIdIn(r) === id)) {
-        if (wasOpen) S.meetOpen = calIso(startMs) + "|" + (m.title || "");
-        return calLand(row, id, "applied", back ? "Put back to " + calWhen(startMs, endMs) + "." : "Moved to " + calWhen(startMs, endMs) + ".");
-      }
-      return calLand(row, id, "unconfirmed", CALACT.server + " answered, but the page could not read the new time from its answer. Check your calendar.");
-    }, function (e) { return calFail(id, id, calActErr(e), e); });
+    function go() {
+      S.cal.busy[id] = "move"; delete S.cal.lines[id]; renderAll();
+      var row = calRow("move", id, m, { start: calIso(startMs), end: calIso(endMs), tz: tz, from_start: cur.start, from_end: cur.end,
+        orig_start: orig.start, orig_end: orig.end, orig_tz: orig.tz || null, via: via || "panel" });
+      if (back) row.back = true;
+      var wasOpen = S.meetOpen === meetKey(m);
+      return (typeof cnCall === "function" ? cnCall("calendar", CALACT.server, spec.tool, inp) : mcp.callTool(CALACT.server, spec.tool, inp)).then(function (r) {   // cr1#1877: the identity check first
+        if (calFailed(r)) return calFail(id, id, CALACT.server + " did not make the change. Nothing more was done.");
+        // the proof it moved: the answer gives the new start, or names the event back
+        var got = calStartIn(r);
+        if ((got != null && Math.abs(got - startMs) < 60000) || (got == null && calIdIn(r) === id)) {
+          if (wasOpen) S.meetOpen = calIso(startMs) + "|" + (m.title || "");
+          return calLand(row, id, "applied", back ? "Put back to " + calWhen(startMs, endMs) + "." : "Moved to " + calWhen(startMs, endMs) + ".");
+        }
+        return calLand(row, id, "unconfirmed", CALACT.server + " answered, but the page could not read the new time from its answer. Check your calendar.");
+      }, function (e) { return calFail(id, id, calActErr(e), e); });
+    }
+    if (!back) return go();
+    // where no check can run: off (calUndoBtn draws it so), or, on the owner's
+    // second switch, a second press after the warning, and then no read
+    if (!calBackPlan()) {
+      if (CAL_BACK_ASK_OK !== true) return Promise.resolve(null);
+      if (!calArm("back:" + id)) { renderAll(); return Promise.resolve(null); }
+      return go();
+    }
+    // cr1#2077: a move back writes over whatever time the meeting has now, so
+    // it is made only after one live read shows it still where this page put
+    // it: the confirmed move's time, or an unread move's target. Nothing else
+    // is pressed, dragged or moved on it while the read is out.
+    // the owner's card: Put back asks a second press before its check and its write
+    if (CAL_TWO_PRESS && !calArm("back:" + id)) { renderAll(); return Promise.resolve(null); }
+    var at = from && st.unsure ? { start: st.unsure.start, end: st.unsure.end } : (st.moved ? { start: st.moved.start, end: st.moved.end } : null);
+    S.cal.busy[id] = "check"; delete S.cal.lines[id]; renderAll();
+    return calBackCheck(id, at, from ? orig : null).then(function (v) {
+      delete S.cal.busy[id];
+      if (v === "here") return go();
+      if (v === "gone" || v === "first") S.cal.noBack[id] = true;
+      var line = v === "gone" ? CAL_BACK_GONE_LINE : (v === "first" ? CAL_BACK_FIRST_LINE : CAL_BACK_UNREAD_LINE);
+      S.cal.lines[id] = line; renderAll(); banner(line);
+      return null;
+    });
+  }
+  // cr1#2077 (paper_2077_calendar_undo_2026-11-30): where the meeting is now,
+  // read live before a move back. The read is the live calendar's own list
+  // tool, called as the live read calls it (mcp.callTool, not the change
+  // path), through the same server and provider the move goes to, and only
+  // where the owner's Stop, set-up and an Allow let that read run. Anywhere
+  // else Undo is drawn switched off with a plain note (calUndoBtn): a move
+  // back is never written unchecked.
+  // cr1#2116 (paper_2116_calendar_undo_race_2026-11-30): the check is of where
+  // the meeting was a moment ago; a change made after the read answers and
+  // before the change call lands is written over. No move tool takes a version
+  // (no etag, If-Match, changeKey or sequence) to change it only if unchanged.
+  // So go() runs in the read's own answer, with no timer, redraw or other call
+  // of the page's between them (cnCall's identity check, cr1#1877, is the one
+  // call a seat with a confirmed account makes there), and nothing widens it.
+  function calBackPlan() {
+    var plan = tlPlan(); if (plan.off) return null;
+    if (!CALACT) return null;
+    var same = CALLIVE.server === CALACT.server && lowerOf(CALLIVE.provider) === lowerOf(CALACT.provider);
+    var via = CAL_BACK_VIA_OK === true && !!CALLIVE.via && lowerOf(CALLIVE.via) === lowerOf(CALACT.provider);
+    if (!same && !via) return null;
+    if (CALLIVE.via && (liveSrcState("calendar") === "skipped" || !S.livesrcReady)) return null;
+    if (S.tlive && S.tlive.state === "denied") return null;
+    return plan;
+  }
+  // One read of the window around `at` (and around `first`, the time an
+  // unread move began from): "here" (the event, timed, at `at` to the minute),
+  // "first" (at `first`), "gone" (read whole and not at `at`) or "unread" (no
+  // plan, a failed or refused call, an answer that cannot be read whole, a
+  // second page, or an event that is not the confirmed account's).
+  function calBackCheck(id, at, first) {
+    var plan = calBackPlan(), a = calMs(at && at.start), b = calMs(at && at.end);
+    if (!plan || a == null || b == null) return Promise.resolve("unread");
+    var f = first ? calMs(first.start) : null, g = first ? calMs(first.end) : null;
+    var from = Math.min(a, f == null ? a : f) - 60000, to = Math.max(b, g == null ? b : g) + 60000;
+    var inp = JSON.parse(JSON.stringify(CALLIVE.args || {}));
+    if (CALLIVE.time === "local") { inp[CALLIVE.from_key] = calWall(from, plan.tz).wall; inp[CALLIVE.to_key] = calWall(to, plan.tz).wall; if (CALLIVE.tz_key) inp[CALLIVE.tz_key] = plan.tz; }
+    else { inp[CALLIVE.from_key] = calIso(from); inp[CALLIVE.to_key] = calIso(to); }
+    function near(v, t) { var x = calMs(v); return x != null && Math.abs(x - t) < 60000; }
+    return mcp.callTool(CALLIVE.server, CALLIVE.list, inp, { cache: false }).then(function (r) {
+      if (calFailed(r)) return "unread";
+      var p = tlEvents(calPayload(r), plan.tz);
+      if (!p || p.next) return "unread";
+      var hit = p.rows.filter(function (e) { return e.id === String(id); });
+      if (hit.length > 1) return "unread";
+      var e = hit[0]; if (!e) return "gone";
+      if (CALLIVE.via && e.own && !tlOwnOk(e.own)) return "unread";
+      if (e.all_day) return "gone";
+      if (near(e.start, a) && near(e.end, b)) return "here";
+      if (f != null && g != null && near(e.start, f) && near(e.end, g)) return "first";
+      return "gone";
+    }, function () { return "unread"; });
+  }
+  // An Undo of a move: live, or, where the check cannot run, drawn switched off with its note (158ki)
+  function calUndoBtn(act, id, title) {
+    var plan = calBackPlan();
+    if (!plan && CAL_BACK_ASK_OK !== true) return '<button class="act undo" type="button" disabled aria-disabled="true" data-calback-off="' + act + '" title="' + esc(CAL_BACK_OFF_LINE) + '">Undo</button>';
+    var again = (CAL_TWO_PRESS || !plan) && calArmed("back:" + id);
+    return '<button class="act undo" type="button" data-calact="' + act + '" data-ev="' + esc(id) + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">" + (again ? "Press again to move it back" : "Undo") + "</button>";
+  }
+  // The line under an Undo of a move where no check can run: its note when it
+  // is off, the warning once a first press armed it, else nothing.
+  function calBackNote(id) {
+    if (calBackPlan()) return "";
+    if (CAL_BACK_ASK_OK !== true) return CAL_BACK_OFF_LINE;
+    return calArmed("back:" + id) ? CAL_BACK_ASK_LINE : "";
   }
   function calCancel(m, action) {
     var id = m && m.event_id, spec = CALACT && CALACT.cancel, inp = {};
@@ -14286,6 +14691,13 @@
   // ---- a second press, where one is asked for: Cancel always, and Book where
   // the connector cannot take a booking back. The first press arms it and
   // makes no call. ----
+  // The owner's card "calendar-two-press": Book, Move (a drop opens Move) and
+  // Put back each ask a second press, as Send does. A second press inside
+  // CAL_ARM_MIN_MS (a double-click) does not count. The answers (Accept, Maybe,
+  // Decline) ask twice too only when CAL_TWO_PRESS_ANSWERS is on.
+  var CAL_TWO_PRESS = true;
+  var CAL_TWO_PRESS_ANSWERS = false;
+  var CAL_MOVE_ARM_LINE = "Press again to move it. The people invited may be told.";
   function calArmed(key) { var a = S.cal.arm; return !!(a && a.key === key && Date.now() - a.at <= CAL_ARM_MS); }
   function calArm(key) {
     var a = S.cal.arm;
@@ -14298,8 +14710,10 @@
   function calBusyAt(day, s, e, skipId) {
     return (day.meetings || []).some(function (m) { if (m.all_day || (skipId && m.event_id === skipId)) return false; var a = calMs(m.start), b = calMs(m.end); return a != null && b != null && a < e && b > s; });
   }
+  // cr1#1539 P2: over every day the feed holds (both Week views), each slot
+  // asked of its own day; a day not read has no `free` and offers nothing.
   function calSlots(minutes, skipId) {
-    var t = S.today, days = t && t.week && Array.isArray(t.week.days) ? t.week.days : [], out = [], len = minutes * 60000, soon = Date.now() + 15 * 60000;
+    var days = calDays(), out = [], len = minutes * 60000, soon = Date.now() + 15 * 60000;
     if (!calFresh()) return out;   // free time from a read more than a day old is not offered
     days.forEach(function (d) {
       (Array.isArray(d.free) ? d.free : []).forEach(function (f) {
@@ -14311,9 +14725,15 @@
     });
     return out;
   }
-  function calDayList() {
-    var t = S.today, days = t && t.week && Array.isArray(t.week.days) ? t.week.days : [];
+  // cr1#1539 P2: the days a time may be picked on are the days read, from
+  // today on, over both Week views; a day not read is never offered to Move.
+  // Only Book, with no day read at all (a feed older than the week), keeps
+  // the next seven days as it always did.
+  function calDayList(invent) {
+    var t = S.today, today = (typeof wsDayNow === "function" && wsDayNow(t)) || hubDay();
+    var days = calDays().filter(function (d) { return d && d.date && String(d.date) >= today; });
     if (days.length) return days.map(function (d) { return { date: d.date, name: d.name || fmtDate(d.date) }; });
+    if (!invent) return [];
     var out = [], d0 = new Date(); for (var i = 0; i < 7; i++) { var d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i); out.push({ date: sentDay(d.toISOString()), name: i ? d.toLocaleDateString([], { weekday: "long" }) : "Today" }); }
     return out;
   }
@@ -14330,7 +14750,9 @@
   }
   function calPickHtml(minutes, attr) {
     railSpan();
-    var days = calDayList(), last = WK_H1 - minutes / 60, first = calPickFirst(days, RAIL_H1 - minutes / 60), h = '<div class="calpick"><select class="prio" ' + attr + '="day" aria-label="Day" data-first="' + esc(first.date) + '">';
+    var days = calDayList(attr === "data-bookpick");
+    if (!days.length) return '<div class="calnote">' + esc(CAL_NO_DAY_LINE) + "</div>";
+    var last = WK_H1 - minutes / 60, first = calPickFirst(days, RAIL_H1 - minutes / 60), h ='<div class="calpick"><select class="prio" ' + attr + '="day" aria-label="Day" data-first="' + esc(first.date) + '">';
     days.forEach(function (d) { h += '<option value="' + esc(d.date) + '"' + (d.date === first.date ? " selected" : "") + ">" + esc(d.name) + "</option>"; });
     h += '</select><select class="prio" ' + attr + '="time" aria-label="Start time" data-first="' + first.q + '">';
     for (var q = WK_H0; q <= last + 1e-9; q += 0.25) h += '<option value="' + q + '"' + (q === first.q ? " selected" : "") + ">" + esc(calHourLabel(q)) + "</option>";
@@ -14370,13 +14792,14 @@
       var key = id || meetKey(m); S.cal.chatFor[key] = m;
       h += calChatLink("move", key, "Move") + calChatLink("cancel", key, "Cancel");
       note = CALACT ? CAL_NO_REACH_LINE : CAL_NO_TOOL_LINE;
-    } else if (busy) h += '<span class="tag wait">Changing your calendar.</span>';
+    } else if (busy) h += '<span class="tag wait">' + (busy === "check" ? CAL_CHECKING_LINE : "Changing your calendar.") + '</span>';
     else {
       var mv = calCanMove(m), cx = calCanCancel(m);
       if (mv) h += '<button class="act" type="button" data-calact="move" data-ev="' + esc(id) + '">Move</button>';
       if (cx) h += '<button class="act" type="button" data-calact="cancel" data-ev="' + esc(id) + '">Cancel</button>';
-      if (m.hub_moved) h += '<span class="tag ok">Moved</span>' + (calCanBack(id) ? '<button class="act undo" type="button" data-calact="back" data-ev="' + esc(id) + '" title="Move it back to ' + esc(calBackWhen(id)) + '">Undo</button>' : "");
+      if (m.hub_moved) h += '<span class="tag ok">Moved</span>' + (calCanBack(id) ? calUndoBtn("back", id, "Move it back to " + calBackWhen(id)) : "");
       note = mv || cx ? (mv && !CALACT.cancel ? CALACT.no_cancel_line : "") : calWhy(m);
+      if (!note && m.hub_moved && calCanBack(id)) note = calBackNote(id);
     }
     return '<div class="caltools">' + h + "</div>" + (note ? '<div class="calnote">' + esc(note) + "</div>" : "") + (line ? '<div class="calnote err">' + esc(line) + "</div>" : "");
   }
@@ -14385,7 +14808,7 @@
   function calCanBack(id) {
     var st = calState(id), o = st.orig, now = Date.now();
     return !!(calDirect() && CALACT.move && st.moved && o && calMs(o.start) != null && calMs(o.end) != null && calMs(o.start) > now
-      && calMs(st.moved.start) != null && calMs(st.moved.start) > now && !S.cal.busy[id] && (calZoneOk(o.tz) || calViewerZone()));
+      && calMs(st.moved.start) != null && calMs(st.moved.start) > now && !S.cal.busy[id] && !S.cal.noBack[id] && (calZoneOk(o.tz) || calViewerZone()));
   }
   function calBackWhen(id) { var o = calState(id).orig; return o ? calWhen(calMs(o.start), calMs(o.end)) : ""; }
   function calRowMeeting(st) {
@@ -14511,16 +14934,17 @@
       // press (`warn`) stays in sight, under the line.
       // cr1#1784 part B (required item 2): a meeting held now says "A meeting", whatever title was stored with the change
       var title = calHeldNow(id) ? TO_WORDS : esc(showTitle(c.title, { kind: "meeting" })), line = "", more = "", warn = "", acts = "", busy = S.cal.busy[id];
-      if (st.unsure) { line = title + ": check your calendar."; more = st.unsure.result.line || ""; if (st.unsure.action === "move" && calCanBackRow(st.unsure)) acts = '<button class="act undo" type="button" data-calact="backrow" data-ev="' + esc(id) + '">Undo</button>'; }
+      if (st.unsure) { line = title + ": check your calendar."; more = st.unsure.result.line || ""; if (st.unsure.action === "move" && calCanBackRow(st.unsure)) { acts = calUndoBtn("backrow", id, ""); warn = calBackNote(id); } }
       else if (st.cancelled) { line = "<s>" + title + "</s> Cancelled."; more = CALACT ? CALACT.no_restore_line : ""; }
       else if (st.removed) line = "<s>" + title + "</s> Booking taken back.";
       else if (st.moved) {
         line = title + ": moved to " + esc(calWhen(calMs(st.moved.start), calMs(st.moved.end))) + ".";
-        if (calCanBack(id)) acts = '<button class="act undo" type="button" data-calact="back" data-ev="' + esc(id) + '" title="Move it back to ' + esc(calBackWhen(id)) + '">Undo</button>';
+        if (calCanBack(id)) acts = calUndoBtn("back", id, "Move it back to " + calBackWhen(id));
         // Put it back is a move too: what the provider sends is said before that
         // press as well, in sight (review of cr1#1636: the only notice before
         // the people invited may hear from the provider)
-        if (acts && calDirect() && CALACT.notify_lines.move) warn = "Undo moves it again. " + CALACT.notify_lines.move;
+        if (acts && calBackNote(id)) warn = calBackNote(id);
+        else if (acts && calDirect() && CALACT.notify_lines.move) warn = "Undo moves it again. " + CALACT.notify_lines.move;
       }
       else if (st.booked) { line = "Booked: " + title + ", " + esc(calWhen(calMs(st.booked.start), calMs(st.booked.end))) + ".";
         if (calDirect() && CALACT.cancel && calMs(st.booked.start) > now) {
@@ -14531,7 +14955,7 @@
         else if (CALACT && !CALACT.cancel) more = CALACT.no_unbook_line; }
       else if (c.action === "move") line = title + ": back at " + esc(calWhen(calMs(c.start), calMs(c.end))) + ".";
       if (!line) return;
-      if (busy) acts = '<span class="tag wait">Changing your calendar.</span>';
+      if (busy) acts = '<span class="tag wait">' + (busy === "check" ? CAL_CHECKING_LINE : "Changing your calendar.") + '</span>';
       h += '<div class="calch" data-calev="' + esc(id) + '"><div class="calline">' + line + calTip("cal:" + id, more) + acts + "</div>" + (warn ? '<div class="calnote">' + esc(warn) + "</div>" : "")
         + (S.cal.lines[id] ? '<div class="calnote err">' + esc(S.cal.lines[id]) + "</div>" : "")
         + (st.unsure || st.removed || busy ? "" : calNoteHtml(id)) + "</div>";
@@ -14557,7 +14981,7 @@
     calChangesShow(el, !!h);
     if (typeof plChangesShown === "function") plChangesShown(el, !!h);
   }
-  function calCanBackRow(c) { return !!(calDirect() && CALACT.move && calMs(c.orig_start) != null && calMs(c.orig_end) != null && calMs(c.orig_start) > Date.now() && !S.cal.busy[c.n]); }
+  function calCanBackRow(c) { return !!(calDirect() && CALACT.move && calMs(c.orig_start) != null && calMs(c.orig_end) != null && calMs(c.orig_start) > Date.now() && !S.cal.busy[c.n] && !S.cal.noBack[c.n]); }
   function renderCalActs() {
     var el = $("calacts"); if (!el) return;
     // cr1#1591: a small outlined button under the list; a meeting is moved
@@ -15189,10 +15613,29 @@
     // R7a W2 (S7 5.3): the weekend is not drawn; its meetings are counted under Friday
     if (M.weekend) h += '<div class="sub wkwkend">' + M.weekend + (M.weekend === 1 ? " meeting " : " meetings ") + esc(M.weekendWord) + (M.weekend === 1 ? " weekend is" : " weekend are") + " not shown here.</div>";
     putHtml(el, wkViewsHtml(M.view) + stale + h);   // SF05: an older feed says so above the grid
+    // cr1#1647 P3: on a phone a day is the screen's width (CSS); the first draw of a week shows today, and a redraw
+    // leaves a day the owner swiped to where it is
+    try {
+      var wr = el.parentNode, tc = el.querySelector(".wkc.today"), wkey = String(M.view || "") + "|" + String(dayNow || "");
+      if (wr && window.matchMedia && window.matchMedia("(max-width: 740px)").matches && wr.getAttribute("data-wkshown") !== wkey) {
+        wr.setAttribute("data-wkshown", wkey);
+        if (tc && typeof tc.offsetLeft === "number" && isFinite(tc.offsetLeft)) wr.scrollLeft = Math.max(0, tc.offsetLeft - 28);
+      }
+    } catch (e) {}
     var pick = $("weekpick"), open = S.cal.weekOpen, pm = null;
     if (open) days.forEach(function (d) { (d.meetings || []).forEach(function (m) { if (!pm && (m.event_id || meetKey(m)) === open) pm = m; }); });
     if (!pm) { S.cal.weekOpen = null; putHtml(pick, ""); return; }
-    putHtml(pick, '<div class="wkpick"><div class="mt1">' + esc(showTitle(pm.title, { kind: "meeting" })) + '</div><div class="mwhen">' + esc(fmtWhen(pm.start) + (pm.end ? " to " + fmtTime(pm.end) : "")) + (pm.personal ? "" : meetingWith(pm)) + "</div>" + calTools(pm) + "</div>");
+    putHtml(pick, '<div class="wkpick"><div class="mt1">' + esc(showTitle(pm.title, { kind: "meeting" })) + '</div><div class="mwhen">' + esc(fmtWhen(pm.start) + (pm.end ? " to " + fmtTime(pm.end) : "")) + (pm.personal ? "" : meetingWith(pm)) + "</div>" + calTools(pm) + weekAnswers(pm) + "</div>");
+  }
+  // cr1#1539 P3: Accept, Maybe and Decline in the Week panel, the same calls as
+  // Today's (answerDirect). Only on a verified answer tool, a meeting not ended,
+  // not walled, personal or all day (canAnswer), and not one the owner organises.
+  function weekCanAnswer(m) { return !!(m && m.mine !== true && canAnswer(m)); }   // the verified tool: canAnswer, both tabs
+  function weekAnswers(m) {
+    if (!weekCanAnswer(m)) return "";
+    var e = calMs(m.end), ended = e == null || e <= Date.now();
+    var acts = calendarActs(m, ended), tag = calendarTag(m);
+    return acts || tag ? '<div class="parts wkans">' + tag + acts + "</div>" : "";
   }
   function renderCalMeet() {
     var el = $("meettools"); if (!el) return;
@@ -15249,8 +15692,8 @@
     if (CALACT.free && b.who.length) h += '<div class="caltools"><button class="act" type="button" data-calbook="theirs"' + (S.cal.busy["@free"] ? " disabled" : "") + ">" + (S.cal.busy["@free"] ? "Checking." : "Check their calendars too") + '</button></div><div class="calnote">' + esc(b.theirsLine || "Someone outside your organisation shows no free time; the times above are then your own.") + "</div>";
     h += '<div class="hublabel">Or pick a time</div>' + calPickHtml(b.minutes, "data-bookpick") + '<div class="caltools"><button class="act" type="button" data-calbook="pick">Use this time</button>' + (b.picked && b.slot ? '<span class="tag ok">' + esc(calWhen(b.slot.start, b.slot.end)) + "</span>" : "") + "</div>";
     if (CALACT.create.video_key) h += '<div class="caltools"><button class="chip' + (b.video ? " on" : "") + '" type="button" data-calbook="video" aria-pressed="' + (b.video ? "true" : "false") + '">Add a video link</button></div>';
-    var twice = !CALACT.cancel, armed = calArmed("book"), ready = !!(b.slot && calBookTitle(b));
-    h += '<div class="calnote">' + esc((b.who.length ? (CALACT.notify_lines.create || "") + " " : "") + (twice ? CALACT.no_unbook_line : "You can undo a booking from the calendar column.")) + "</div>";
+    var noUndo = !CALACT.cancel, twice = noUndo || CAL_TWO_PRESS, armed = calArmed("book"), ready = !!(b.slot && calBookTitle(b));
+    h += '<div class="calnote">' + esc((b.who.length ? (CALACT.notify_lines.create || "") + " " : "") + (noUndo ? CALACT.no_unbook_line : "You can undo a booking from the calendar column.")) + "</div>";
     h += '<div class="caltools">' + (busy ? '<span class="tag wait">Booking.</span>' : '<button class="act primary" type="button" data-calbook="go"' + (ready ? "" : " disabled") + ">" + (twice && armed ? "Press again to book" : "Book it") + "</button>") + "</div>";
     if (!ready) h += '<div class="calnote">' + (b.slot ? "Say who it is with, or what it is about." : "Pick a time.") + "</div>";
     if (S.cal.bookLine) h += '<div class="calnote err">' + esc(S.cal.bookLine) + "</div>";
@@ -15307,7 +15750,7 @@
       // everyone on it is held to the wall again at the press itself
       if (b.who.some(function (w) { return !calWhoOk(w.email, w.name); })) { S.cal.arm = null; S.cal.bookLine = "Someone on this meeting is off limits, or could not be checked just now, so it is not booked from here. Take them off and press again."; renderCalBook(); return; }
       // where a booking cannot be taken back from here, it takes a second press
-      if (!CALACT.cancel && !calArm("book")) { renderCalBook(); return; }
+      if ((!CALACT.cancel || CAL_TWO_PRESS) && !calArm("book")) { renderCalBook(); return; }
       calBook({ title: calBookTitle(b), start: b.slot.start, end: b.slot.end, people: calBookPeople(b), video: b.video });
       return;
     }
@@ -15328,6 +15771,8 @@
     slots.forEach(function (x) { h += '<button class="chip" type="button" data-calmove="slot" data-s="' + x.start + '">' + esc(calWhen(x.start, x.end)) + "</button>"; });
     if (!slots.length) h += '<span class="calnote">No free time of this length is on this page yet. Pick a time below.</span>';
     h += '</div><div class="hublabel">Or pick a time</div>' + calPickHtml(minutes, "data-movepick") + '<div class="caltools"><button class="act' + (drop ? "" : " primary") + '" type="button" data-calmove="pick">Move it</button></div>';
+    var ma = S.cal.arm && calArmed(S.cal.arm.key) && S.cal.arm.key.indexOf("move:" + id + ":") === 0 ? Number(S.cal.arm.key.slice(("move:" + id + ":").length)) : null;
+    if (ma != null) h += '<div class="calnote" data-calarmed="move">' + esc(CAL_MOVE_ARM_LINE) + " " + esc(calWhen(ma, ma + minutes * 60000)) + "</div>";
     if (S.cal.moveLine) h += '<div class="calnote err">' + esc(S.cal.moveLine) + "</div>";
     el.innerHTML = h;
   }
@@ -15338,6 +15783,10 @@
     var len = calMs(m.end) - calMs(m.start), at = how === "dropped" ? drop.start : (how === "slot" ? Number(btn.getAttribute("data-s")) : calPicked($("movebody"), "data-movepick"));
     if (at == null || !(at > Date.now())) { S.cal.moveLine = "Pick a time that is still ahead."; renderCalMove(); return; }
     if (at === calMs(m.start)) { S.cal.moveLine = "That is the time it has now."; renderCalMove(); return; }
+    // cr1#1539 P2: a picked time is sent only on a day the calendar read covered
+    if (how === "pick" && !calDayList().some(function (d) { return d.date === sentDay(calIso(at)); })) { S.cal.moveLine = CAL_UNREAD_DAY_LINE; renderCalMove(); return; }
+    // the owner's card: the first press on a time arms it; the same time again moves it
+    if (CAL_TWO_PRESS && !calArm("move:" + id + ":" + at)) { S.cal.moveLine = ""; renderCalMove(); return; }
     S.cal.moveLine = ""; S.cal.moveDrop = null;
     calMove(m, at, at + len, how === "dropped" ? "drag" : "panel");
     if (S.drawer === "move") closeDrawer();
@@ -15383,7 +15832,7 @@
   // nothing by itself. Where it does, or may, a drop changes nothing: it
   // opens the Move panel on the dropped time, with the notice in sight, and
   // one press there moves the meeting.
-  function calDropAsks() { return !(CALACT && CALACT.notify && CALACT.notify.move === "off"); }
+  function calDropAsks() { return CAL_TWO_PRESS === true || !(CALACT && CALACT.notify && CALACT.notify.move === "off"); }
   function calDragEnd(redraw) {
     var g = S.cal.drag; S.cal.drag = null;
     if (!g) return;
@@ -15952,14 +16401,19 @@
   function plUndo(plan) {
     var rows = plRows().filter(function (c) { return c.plan === plan && !c.applied; });
     if (!db || !rows.length) return null;
-    if (rows.some(claimed)) { banner("This plan is being saved now. Undo it once it lands.", true); return null; }
-    return Promise.all(rows.map(function (c) {
+    // P13b review M1: each waiting row through undoRoute, as the pile Undos
+    var g = undoGroup(rows, "This plan is being saved now. Undo it once it lands.");
+    if (!g) return null;
+    if (!g.del.length && !g.tb.length) { if (g.waited) renderAll(); return null; }
+    var work = g.del.map(function (c) {
       return db.collection("choices").doc(c.id).delete().then(function () {
         S.choices = S.choices.filter(function (x) { return x.id !== c.id; });
         if (typeof unnoteHandled === "function") unnoteHandled(c);
         return null;
       }, wkFail);
-    })).then(function (res) { S.pl.show = true; wkSaved(res, "taken back"); });
+    });
+    if (g.tb.length) work.push(writeTakebacks(g.tb).then(null, wkFail));
+    return Promise.all(work).then(function (res) { S.pl.show = true; wkSaved(res, "taken back"); });
   }
   // After Apply: the Record tab's own Put it back on the batch the plan's
   // moves share, so every date it moved comes back together.
@@ -16753,6 +17207,8 @@
   // and nobody is named unless the owner's own entry is known. A person id is
   // used only to look the person up on the People feed, never as the fence.
   function tlWho(r) {
+    // S4 (Coordinator 1402, review of a9feb131d): live Today names nobody while the off-limits list is unread, as
+    // before #2071 (ruling 216 let replies work; it said nothing of naming off-limits people on Today): the closed wall
     var w = liveWall(), out = { people: [], who: [], held: true };
     if (!w || !w.ok || r.personal || !Array.isArray(r.att)) return out;
     var att = r.att, anyOff = anyOffLimits(), left = false;
@@ -16814,7 +17270,7 @@
   // second account's or an alias's main calendar is not this read. Two
   // addresses in one read, or none: the name alone. Empty with no sound wall.
   function tlReadCals(got) {
-    var a = CALLIVE && CALLIVE.args ? CALLIVE.args : {}, w = liveWall(), named = a.calendarId != null ? a.calendarId : a.calendar_id;
+    var a = CALLIVE && CALLIVE.args ? CALLIVE.args : {}, w = liveWall(), named = a.calendarId != null ? a.calendarId : a.calendar_id;   // S4: the closed wall
     if (named != null) return lowerOf(named) ? ["cal:" + lowerOf(named)] : [];
     if (!w || !w.ok) return [];
     var mine = [];
@@ -16969,7 +17425,7 @@
     if (!CALLIVE || !CALLIVE.list || !CALLIVE.server) return { off: "none" };
     if (!mcp) return { off: "nomcp" };
     if (!hasher()) return { off: "nohash" };
-    var w = liveWall();
+    var w = liveWallOpen();
     if (!w || !w.ok) return { off: "wall" };
     if (!S.todayFeed) return { off: "nofeed" };
     var tz = tlZone(S.todayFeed);
@@ -17061,7 +17517,7 @@
     e.own = selfAtt ? selfAtt.addr : (org && org.self === true && org.email ? bareAddr(org.email) : (crt && crt.self === true && crt.email ? bareAddr(crt.email) : ""));
     // A calendar the answer names that is not the owner's own main one is read
     // as personal: its event shows its time, its title and its tag, no more.
-    var cm = o.calendarId != null ? o.calendarId : o.calendar_id, wl = liveWall();
+    var cm = o.calendarId != null ? o.calendarId : o.calendar_id, wl = liveWallOpen();
     e.personal = cm != null && lowerOf(cm) !== "primary" && !inList(wl && wl.own, lowerOf(cm));
     var loc = o.location; e.place = typeof loc === "string" ? loc : (loc && typeof loc.displayName === "string" ? loc.displayName : "");
     var link = o.hangoutLink || o.joinUrl || (o.onlineMeeting && o.onlineMeeting.joinUrl) || "";
@@ -17222,7 +17678,7 @@
   // The wall moved: who a live row names is worked out again on the next
   // draw; a wall that closed takes the calendar's layer with it.
   function tlWallMoved() {
-    var w = liveWall(), T = S.tlive;
+    var w = liveWallOpen(), T = S.tlive;
     if ((!w || !w.ok) && T.layers.calendar) { T.layers.calendar = null; T.state = "off"; T.why = "wall"; }
     var L = T.layers.calendar, vals = [];
     if (L) L.rows.forEach(function (e) { (e.att || []).forEach(function (a) { vals.push(a.addr, a.name); }); });
@@ -17390,9 +17846,42 @@
   }
   function liveWall() { var p = liveWallPick(); return p ? p.w : null; }
   function liveWallAt() { var p = liveWallPick(); return p ? p.at : ""; }
+  // Rulings 205, 207 and 208: the off-limits list cannot be read. The wall stays closed (`ok` false) for
+  // every reader, a released page among them; its add-only `degraded` part (hub_live._degraded: the
+  // mailbox plan and wall, and NO off-limits keys) is read ONLY by the readers that call liveWallOpen:
+  // the live mail plan, the mailbox wall, the listing off-limits test, the owner's own addresses, the
+  // screen's list (pwList), Urgent's live lines, and the personal side (liveTied; S0-tie-fold)
+  // (live Today's naming stays closed, S4). With it nobody is known to be off
+  // limits: lines are listed (208) and read by Claude (207), never clear, so no Send or Draft (205).
+  function liveDegradedSound(d) {
+    return !!d && typeof d === "object" && d.off_limits_unread === true && Array.isArray(d.plan) && d.plan.length > 0
+      && Array.isArray(d.walled) && Array.isArray(d.own) && Array.isArray(d.own_names)
+      && d.off_limits === undefined && d.off_limits_names === undefined;
+  }
+  function liveWallOpen() {
+    var w = liveWall();
+    if (!w || w.ok) return w;
+    var d = w.degraded;
+    if (!liveDegradedSound(d)) return w;
+    return { ok: true, unread: true, plan: d.plan, walled: d.walled, own: d.own, own_names: d.own_names,
+      off_limits: [], off_limits_names: [], off_limits_words: [], known_names: null, hashed: d.hashed || "sha256",
+      chat_ok: false, blocked: null,
+      // S0-tie-fold under ruling 205: the personal side rides the degraded part (hub_live._degraded), so a
+      // line from anyone not tied is listed; missing or malformed, liveTied holds every Inbox line
+      personal_side: d.personal_side, personal_side_names: d.personal_side_names, tie_digests: d.tie_digests,
+      personal_side_ok: d.personal_side_ok === true && Array.isArray(d.personal_side) && Array.isArray(d.personal_side_names) };
+  }
+  function liveWallUnread() { var w = liveWallOpen(); return !!(w && w.unread); }
+  // Ruling 215 (the owner: "I don't want it to scare clients and tell them that. I just wanted to keep working"):
+  // nothing on the page says the list could not be read. The reply hold is one switch, the server's
+  // REPLIES_HELD_WHILE_OFF_LIMITS_UNREAD, carried as `degraded.replies_held`; missing, it holds (fail closed).
+  function ibRepliesHeld() {
+    var w = typeof liveWall === "function" ? liveWall() : null, d = w && !w.ok ? w.degraded : null;
+    return !(d && typeof d === "object" && d.replies_held === false);
+  }
   // The wall itself. A mailbox the feed lists as walled is never asked for
   // and never shown; with no readable wall, every mailbox is walled.
-  function liveWalled(addr) { var w = liveWall(); if (!w || !w.ok) return true; return inList(w.walled, lowerOf(addr)) || inList(w.walled, normOf(addr)); }   // cr1#1779
+  function liveWalled(addr) { var w = liveWallOpen(); if (!w || !w.ok) return true; return inList(w.walled, lowerOf(addr)) || inList(w.walled, normOf(addr)); }   // cr1#1779
   // Off limits: by the sender's address, or by the full name on file when a
   // chat message carries no address. With no readable wall, everyone is.
   // Review round 1 of cr1#1771: a name is read with its accents folded off
@@ -17431,11 +17920,21 @@
   // A value whose hash is not known yet counts as listed: closed, never open.
   function hashedIn(list, v) { v = normOf(v); if (!v) return false; var h = HASHES[v]; return !h || inList(list, h); }
   function liveOffLimits(addr, name) {
-    var w = liveWall(); if (!w || !w.ok) return true;
+    var w = liveWallOpen(); if (!w || !w.ok) return true;
+    if (w.unread) return false;   // rulings 208 and 216: listed, and clear for a press unless the reply hold's switch holds (ibPressClear)
     if (hashedIn(w.off_limits, bareAddr(addr))) return true;
     return hashedIn(w.off_limits_names, name);
   }
   function anyOffLimits() { var w = liveWall(); return !w || !w.ok || (w.off_limits || []).length > 0 || (w.off_limits_names || []).length > 0; }
+  // S0-tie-fold (158jy, ruling 180): the personal side, read by the Inbox paths only, never by anyOffLimits,
+  // titles or Today. A wall whose personal side is not known to be readable holds every Inbox line, and a
+  // value not hashed yet counts as listed (hashedIn), so both fail closed.
+  function liveTied(addr, name) {
+    var w = liveWallOpen(); if (!w || !w.ok || w.personal_side_ok !== true) return true;
+    if (hashedIn(w.personal_side, bareAddr(addr))) return true;
+    return hashedIn(w.personal_side_names, name);
+  }
+  function liveInboxHidden(addr, name) { return liveOffLimits(addr, name) || liveTied(addr, name); }
   // cr1#1571: a name that is someone on file who is not off limits. Unlike
   // off limits, a name not hashed yet, or a wall without the list, is unknown.
   function liveKnown(name) { var w = liveWall(), v = normOf(name), h = v ? HASHES[v] : ""; return !!(w && w.ok && Array.isArray(w.known_names) && h && inList(w.known_names, h)); }
@@ -17443,10 +17942,10 @@
   // every other address and name its record carries.
   function liveAllowed(a) {
     if (a.src === "mail" && a.mailbox && liveWalled(a.mailbox)) return false;
-    if (liveOffLimits(a.addr, a.name)) return false;
+    if (liveInboxHidden(a.addr, a.name)) return false;
     var i, ppl = a.people || [], pn = a.pnames || [];
-    for (i = 0; i < ppl.length; i++) if (liveOffLimits(ppl[i], "")) return false;
-    for (i = 0; i < pn.length; i++) if (liveOffLimits("", pn[i])) return false;
+    for (i = 0; i < ppl.length; i++) if (liveInboxHidden(ppl[i], "")) return false;
+    for (i = 0; i < pn.length; i++) if (liveInboxHidden("", pn[i])) return false;
     // cr1#1571: a group that names its members by name alone. While anyone is
     // off limits it is listed only when every member is known: by an address
     // the answer gives for them (checked above against off limits), or by the
@@ -17459,16 +17958,19 @@
     return true;
   }
   // cr1#1779: the address half also as the one wall fold reads it, both sides
-  function liveOwn(addr, name) { var w = liveWall(), a = normOf(bareAddr(addr)); return !!(w && (inList(w.own, bareAddr(addr)) || (!!a && (w.own || []).some(function (o) { return normOf(o) === a; })) || inList(w.own_names, normOf(name)))); }
+  function liveOwn(addr, name) { var w = liveWallOpen(), a = normOf(bareAddr(addr)); return !!(w && (inList(w.own, bareAddr(addr)) || (!!a && (w.own || []).some(function (o) { return normOf(o) === a; })) || inList(w.own_names, normOf(name)))); }
   // What the page may ask the mail connector for: `{calls: [mailbox or ""]}`,
   // or `{off, line}` when it may ask for nothing.
   function liveMailPlan() {
     if (!MAIL || !MAIL.list || !MAIL.list_plan) return { off: "none", line: (!MAIL && CFG.jobs && CFG.jobs.mail) || LIVE_NOT_SET_LINE };
     if (!mcp) return { off: "nomcp", line: LIVE_NO_MCP_LINE };
-    var w = liveWall();
+    var w = liveWallOpen();
     if (!w) return { off: "nofeed", line: LIVE_NO_FEED_LINE };
     if (!hasher()) return { off: "nohash", line: LIVE_NO_HASH_LINE };
     if (!w.ok || !Array.isArray(w.plan) || !w.plan.length) return { off: "blocked", line: String(w.blocked || "New mail is not listed here.") };
+    // review of dbc73663a (S2): a wall from before the personal side (published again at the next Update), or
+    // one whose side could not be read, holds every Inbox line (liveTied), so nothing is read and the Inbox says why
+    if (w.personal_side_ok !== true) return { off: "noside", line: w.personal_side_ok === false ? LIVE_SIDE_HELD_LINE : LIVE_SIDE_WAIT_LINE };
     var key = MAIL.list_plan.account_key, calls = [];
     for (var i = 0; i < w.plan.length; i++) {
       var acct = lowerOf(w.plan[i] && w.plan[i].acting_email);
@@ -17753,7 +18255,7 @@
     var all = threadMsgs(p, true), whos = all.map(function (m) { return whoOf(m.who); }), vals = [];
     whos.forEach(function (w) { vals.push(w.addr, w.name); });
     return hashAll(vals).then(function () {
-      return all.filter(function (m, i) { return !!whos[i].addr && !liveOffLimits(whos[i].addr, whos[i].name); }).slice(0, 3);
+      return all.filter(function (m, i) { return !!whos[i].addr && !liveInboxHidden(whos[i].addr, whos[i].name); }).slice(0, 3);
     });
   }
   function liveErr(e, name, what) {
@@ -18162,8 +18664,8 @@
   // a new hidden list or a moved wall: every line is checked again, held meanwhile. Only when what the screen
   // reads changed: every Update republishes both, and a re-check would hold (and redraw) a reply being typed.
   function ibScreenSig() {
-    var w = typeof liveWall === "function" ? liveWall() : null, vd = S.voiceDoc;
-    return JSON.stringify([w ? [w.ok, w.off_limits, w.off_limits_names, w.off_limits_words] : null, vd && vd.hidden ? vd.hidden : null]);
+    var w = typeof liveWallOpen === "function" ? liveWallOpen() : null, vd = S.voiceDoc;
+    return JSON.stringify([w ? [w.ok, !!w.unread, w.off_limits, w.off_limits_names, w.off_limits_words] : null, vd && vd.hidden ? vd.hidden : null, vd && vd.hidden_degraded ? vd.hidden_degraded : null]);
   }
   function ibReset() { var sig = ibScreenSig(); if (S.ibSig === sig) return; S.ibSig = sig; S.ibHeld = {}; }
   // cr1#2021 (review M1 at 86e6bd9f7): the screen's redraw of Urgent is no open of Today, so it never starts
@@ -18184,6 +18686,9 @@
   function ibHold(ln, texts, key) {
     ln.held = ibHeld(key, texts);
     if (ln.held) { ln.who = ""; ln.subject = IB_HELD_TITLE; }
+    // rulings 205 and 207: under an unread off-limits list a line the screen did not hold is unscreened,
+    // and so is a row the Inbox run landed while it was unread (`off_limits_unread`)
+    else ln.unscreened = !!((ln.it && ln.it.off_limits_unread === true) || (typeof liveWallUnread === "function" && liveWallUnread()));
     return ln;
   }
   // Fix check 158md (critical): a reply is never sent or drafted to a line that is held, or not yet found clear,
@@ -18192,7 +18697,12 @@
   function ibPressClear(it) {
     if (!it || typeof inboxLines !== "function") return false;
     var k = ikey(it);
-    return inboxLines().some(function (l) { return (l.it === it || ikey(l.it) === k) && l.held === false; });
+    return inboxLines().some(function (l) { return (l.it === it || ikey(l.it) === k) && l.held === false && !(l.unscreened && ibRepliesHeld()); });
+  }
+  // rulings 205 and 207: why a press was refused, in the line's own case
+  function ibPressLine(it) {
+    var k = it ? ikey(it) : "", un = !!it && typeof inboxLines === "function" && inboxLines().some(function (l) { return (l.it === it || ikey(l.it) === k) && l.unscreened; });
+    return un ? "" : IB_HELD_SEND_LINE;   // ruling 215: an unscreened line's press is refused with no word
   }
   // A held line's reader: its kind and time, the held title, and the link to open it where it lives.
   function heldPane(l) {
@@ -18201,6 +18711,18 @@
     var href = String((chat ? it.link : (it.url || it.link)) || ""), where = chat ? ((CHAT && CHAT.server) || "chat") : ((MAIL && MAIL.server) || "your mail");
     var link = /^https:\/\//.test(href) ? '<a class="act" href="' + esc(href) + '" target="_blank" rel="noopener">Open in ' + esc(where) + "</a>" : "";
     return '<div class="pmeta">' + esc(meta) + (it.message_ts ? " · " + esc(fmtWhen(it.message_ts)) : "") + '</div><h3 class="title">' + esc(IB_HELD_TITLE) + "</h3>" +
+      (link ? '<div class="acts">' + link + "</div>" : "");
+  }
+  // Rulings 205 and 207: an unscreened line's reader. Who, what and its read, and the link to answer it
+  // where it lives; no Reply, Send or Draft here while the off-limits list cannot be read.
+  function unscreenedPane(l) {
+    var it = l.it || {}, chat = it.src === "chat";
+    var meta = chat ? ((CHAT && CHAT.server) || "Chat") : (it.kind === "calendar_invite" ? "Calendar" : "Mail");
+    var href = String((chat ? it.link : (it.url || it.link)) || ""), where = chat ? ((CHAT && CHAT.server) || "chat") : ((MAIL && MAIL.server) || "your mail");
+    var link = /^https:\/\//.test(href) ? '<a class="act" href="' + esc(href) + '" target="_blank" rel="noopener">Open in ' + esc(where) + "</a>" : "";
+    var body = l.live ? String(it.snippet || "") : plainWhy(it.why);
+    return '<div class="pmeta">' + esc(meta) + (it.message_ts ? " · " + esc(fmtWhen(it.message_ts)) : "") + '</div><h3 class="title">' + esc(l.subject || "") + "</h3>" +
+      '<div class="sub">' + esc(l.who || "") + "</div>" + (body ? '<div class="msgbody">' + esc(body) + "</div>" : "") +
       (link ? '<div class="acts">' + link + "</div>" : "");
   }
   function liveLines() {
@@ -18259,10 +18781,30 @@
     // (`synth` and `rsum` once B1 writes them)
     return ibHold(ln, ibTexts([ln.who, it.name, it.subject, it.why, it.synth, it.rsum, it.draft && it.draft.body]), "N:" + ikey(it));
   }
+  function dict1(o, k, v) { var c = {}; Object.keys(o).forEach(function (x) { c[x] = o[x]; }); c[k] = v; return c; }
   function landedLines() {
     var ib = S.inbox, out = [];
     if (!ib) return out;
     (ib.items || []).forEach(function (it) { if (!dropDone(it)) out.push(landedLine(it, ib)); });
+    // rulings 207 and 208: the rows the run landed while the off-limits list was unread (`items_unread`, which a
+    // released page never reads); with the list readable again, one from someone off limits is not drawn
+    (Array.isArray(ib.items_unread) ? ib.items_unread : []).forEach(function (it) {
+      if (!it || typeof it !== "object" || dropDone(it)) return;
+      var w = typeof liveWallOpen === "function" ? liveWallOpen() : null, sound = !!(w && w.ok && !w.unread);
+      if (sound && liveOffLimits(senderOf(it), it.name || "")) return;
+      // cr1#2089 with #2050 (ruling 180): a recovered row from someone on the personal side is not drawn either
+      var side = sound && w.personal_side_ok === true;
+      if (side && liveTied(senderOf(it), it.name || "")) return;
+      // cr1#2089 (ruling 216): with the list readable again, a row the run landed while nothing was held
+      // (`unread_held` false: the switch was OFF; a held row's draft is blank anyway) is an ordinary row, screened
+      // by the readable wall like any other. A row the switch held, one from a feed without the field, or one on a
+      // wall whose personal side is not known to be readable stays unscreened as before (fail closed). So does one
+      // whose reply would reach anyone off limits or on the personal side: Send answers the draft's To and Cc
+      // (cr1#936), which the sender check never sees (review 2 of #2162, M1).
+      var dr = it.draft || {}, rcpt = addrList(dr.to).concat(addrList(dr.cc));
+      var clear = side && it.unread_held === false && !rcpt.some(function (a) { return liveInboxHidden(a, ""); });
+      out.push(landedLine(dict1(it, "off_limits_unread", !clear), ib));
+    });
     return out;
   }
   // cr1#1635: who a line is from, in a few words: the person's name in the
@@ -18402,7 +18944,7 @@
       S.mmHashed = S.mmHashed || {}; S.mmHashed[maddr] = true;
       hashAll([bareAddr(maddr), ln.who]).then(function () { renderInbox(); }, function () {});
     }
-    var mOk = menuOk && email && it.thread_id && maddr.indexOf("@") > 0 && !(typeof liveOffLimits === "function" && liveOffLimits(maddr, ln.who));
+    var mOk = menuOk && email && it.thread_id && maddr.indexOf("@") > 0 && !(typeof liveOffLimits === "function" && (typeof liveInboxHidden === "function" ? liveInboxHidden : liveOffLimits)(maddr, ln.who));
     var make = mOk ? '<details class="more"><summary>More</summary>' + moveMenu({ n: it.n, mail: { title: showTitle(it.subject, { kind: "mail", drop: [it.name] }) || ("Reply to " + ln.who), thread: it.thread_id, addr: maddr, who: ln.who, known: !!bookName(maddr) } }) + "</details>" : "";
     return head + tag + "</h3>" + from +
       threadBox(it) + draft + teach + '<div class="acts">' + acts + "</div>" + made + make;
@@ -18444,7 +18986,7 @@
     var pane = $("inboxpane"); if (!pane) return;
     var l = lines.filter(function (x) { return x.key === sel; })[0];
     // cr1#2021 (S5-A2a): a held line's reader is the link only
-    pane.innerHTML = l ? (l.held ? heldPane(l) : (l.live ? livePane(l) : landedPane(l.it))) : '<div class="quiet">Pick a line to read it.</div>';
+    pane.innerHTML = l ? (l.held ? heldPane(l) : l.unscreened && ibRepliesHeld() ? unscreenedPane(l) : (l.live ? livePane(l) : landedPane(l.it))) : '<div class="quiet">Pick a line to read it.</div>';
   }
   function renderLiveBar() {
     var el = $("livestate"); if (!el) return;
@@ -18526,7 +19068,7 @@
   function liveSrcNote(src) {
     var st = liveSrcState(src), L = S.live;
     if (src === "mail") { var p = liveMailPlan(); if (!p.calls) return p.line || ""; if (L.mail.line && L.mail.state !== "ok") return L.mail.line; }
-    if (src === "chat") { if (!liveChatPlan()) return liveWall() ? "Chat cannot be read from this page." : "Chat starts once your off-limits list loads."; if (L.chat.line && L.chat.state !== "ok") return L.chat.line; }
+    if (src === "chat") { if (!liveChatPlan()) return liveWall() ? "Chat cannot be read from this page." : "Chat is paused just now."; if (L.chat.line && L.chat.state !== "ok") return L.chat.line; }
     if (src === "calendar") { var tp = tlPlan(); if (tp.off) return tp.off === "wall" ? TL_NO_WALL_LINE : tp.off === "nofeed" || tp.off === "nozone" ? "The calendar check starts once Today has been built." : "The calendar cannot be read from this page."; if (S.tlive.line && S.tlive.state !== "ok") return S.tlive.line; }
     return st === "refused" ? "Not allowed yet." : st === "failed" ? "The test read did not work." : "";
   }
@@ -18883,7 +19425,8 @@
   function showMessage() {
     var l = inboxLines().filter(function (x) { return x.key === S.isel; })[0];
     if (!l || l.src === "chat" || !mcp || !canThread(l.it)) return;
-    // cr1#2021 (158mm): a held line's thread is never read into the page, drawn or not
+    // cr1#2021 (158mm): a held line's thread is never read into the page, drawn or not. Q4, flipped with rulings
+    // 207 and 216: an unscreened line's opens like any other's, gated by the press-time check (the hold's switch)
     if (l.held) return;
     if (!S.threadOpen[ikey(l.it)]) toggleThread(l.it.n);
   }
@@ -18900,6 +19443,14 @@
     if (b && b.focus) b.focus();
     showMessage();
     readLive(false, true);
+    // cr1#1647 P2: on a phone the reader comes to the top, with Back to the list over it
+    var ib = $("inboxBack"); if (ib) ib.hidden = !S.isel;
+    if (S.isel) phoneTop(ib || $("inboxpane"));
+  }
+  // cr1#1647 P2: Back to the list returns to the line it was opened from
+  function inboxBackToList() {
+    var b = null; Array.prototype.forEach.call(document.querySelectorAll("#inboxrows button[data-isel]"), function (x) { if (x.getAttribute("data-isel") === S.isel) b = x; });
+    if (b) { if (b.scrollIntoView) { try { b.scrollIntoView({ block: "center" }); } catch (e) { b.scrollIntoView(true); } } if (b.focus) b.focus(); }
   }
   // cr1#1644: the line after `key` in the list as it stands that still waits
   // on the owner (the one before it at the end of the list), else `key`.
@@ -19147,7 +19698,7 @@ var pwVoice = (function () {
     unknown: "That draft goes to someone the page cannot check just now, so it wrote nothing.",
     off_limits: "Someone on that draft is off limits, so the page wrote nothing.",
     named: "That draft names someone who is off limits or on your personal side, so it is not ready.",
-    wall: "Who is off limits could not be checked just now, so the page wrote nothing.",
+    wall: "The page wrote nothing just now. Try again after the next Update.",
     no_voice: "There is no voice file yet, so the Hub writes nothing in your voice.",
     tier: "The page could not use the standard model just now, so that draft is not ready.",
     check: "That draft did not pass the voice check twice, so it is not ready. Try again or write it yourself.",
@@ -19234,7 +19785,11 @@ var pwVoice = (function () {
   // when the list it should use cannot be read.
   function pwList(vd) {
     var hd = vd && vd.hidden;
-    var w = typeof liveWall === "function" ? liveWall() : null;
+    // 158nj (ruling 205): under a degraded wall (the off-limits list unread) the screen reads the add-only
+    // `hidden_degraded`, the personal-side people as ever (ruling 180); never with a sound wall, never alone
+    var wu = typeof liveWallOpen === "function" ? liveWallOpen() : null, hdd = vd && vd.hidden_degraded;
+    if (wu && wu.unread && (!hd || hd.ok !== true) && hdd && typeof hdd === "object" && hdd.ok === true && hdd.off_limits_unread === true) hd = hdd;
+    var w = typeof liveWallOpen === "function" ? liveWallOpen() : null;
     if (!w || !w.ok || !Array.isArray(w.off_limits) || !Array.isArray(w.off_limits_names)) return null;
     // fix check at d88f19697 (should): only an explicit {"on": false} reads as switched
     // off; a voice doc with no `hidden`, or one that says neither, is no list
@@ -19366,8 +19921,13 @@ var pwVoice = (function () {
       if (p.name) { vals.push(p.name); vals.push(pwWords(p.name)); vals.push(pwOwnName(p.name)); }
       vals = vals.concat(pwLocalWins(p));
     });
+    // review of dbc73663a (S1): a real off-limits hit says so first; then a personal side not known to be
+    // readable is the wall (nothing could be checked), never "someone on that draft is off limits"
     return hashAll(vals).then(function () {
       if (list.some(function (p) { return liveOffLimits(p.email, p.name); })) return { bad: "off_limits" };
+      var pw = liveWall();
+      if (typeof liveTied === "function" && (!pw || !pw.ok || pw.personal_side_ok !== true)) return { bad: "wall" };
+      if (list.some(function (p) { return (typeof liveInboxHidden === "function" ? liveInboxHidden : liveOffLimits)(p.email, p.name); })) return { bad: "off_limits" };
       var hd = pwList(vd);
       if (!hd) return { bad: "wall" };
       function has(l, v) { var h = HASHES[normOf(v)]; return !!h && (l || []).indexOf(h) >= 0; }
@@ -19652,8 +20212,8 @@ var pwVoice = (function () {
         var sendNow = sendWaits(), sendLeft = !!S.soon.sendWas && !sendNow; S.soon.sendWas = sendNow;
         S.choices.forEach(function (c) { if (c.by_page === true) S.soon.pageSeen[c.id] = true; });
         if (!choicesReady) { choicesReady = true; applySoonEnsure(); } else if (pageNew || sendLeft) applySoonEnsure(); }, onErr);
-      // S1-P12: the owner clause (S0 5.8, S3 5.2); dormant until feed/counts is published (PA3); Work's Items (S6-A1) read its `n` and `work`
-      db.doc("feed/counts").onSnapshot(function (snap) { lifeFeed(); var c = snap.exists ? snap.data() : null; S.counts = c ? { owner: c.owner, line: c.line, n: c.n, work: c.work } : null; renderLights(); if (typeof renderWorkList === "function") renderWorkList(); }, onErr);
+      // S1-P12: the owner clause (S0 5.8, S3 5.2); dormant until feed/counts is published (PA3); Work's Items (S6-A1) read its `n` and `work`; S1-P13b reads takes_takeback
+      db.doc("feed/counts").onSnapshot(function (snap) { lifeFeed(); var c = snap.exists ? snap.data() : null; S.counts = c ? { owner: c.owner, line: c.line, n: c.n, work: c.work, takes_takeback: c.takes_takeback === true } : null; renderLights(); if (typeof renderWorkList === "function") renderWorkList(); }, onErr);
       db.doc("feed/brief").onSnapshot(function (snap) { lifeFeed(); S.brief = snap.exists ? snap.data() : null; renderBriefTab(); }, onErr);
       db.doc("feed/week").onSnapshot(function (snap) { lifeFeed(); S.week = snap.exists ? piScrub(snap.data()) : null; renderWeek(); }, onErr);
       db.doc("feed/review").onSnapshot(function (snap) { lifeFeed(); S.review = snap.exists ? piScrub(snap.data()) : null; renderReview(); renderBrief(); }, onErr);

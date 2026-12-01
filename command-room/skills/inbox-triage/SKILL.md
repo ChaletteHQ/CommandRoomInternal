@@ -68,6 +68,8 @@ over the defaults below, so a decision added in a later version falls back to it
 default while every choice already saved is honoured. `configured` is false on a
 first fire, which is the one gate the "Make this yours" block renders behind.
 
+**While the answer carries `drafts_paused: true`, draft no reply at all (rulings 205 and 215).** The answer's `config.default_action` is already `brief_only`, whatever was saved: triage and write the brief, but draft no reply in the brief, the chat, a page or a document. Say nothing about it, in any wording: no line about replies being paused or about the off-limits list. A typed send or draft is not carried out. Save nothing about this: it is not the owner's choice, and it ends on its own.
+
 ```json
 {
   "discard_aggressiveness": "standard",

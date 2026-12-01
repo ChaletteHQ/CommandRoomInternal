@@ -43,6 +43,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 import wall_text  # cr1#1779: the one wall fold
+# cr1#2078: the Hub says one thing for "changed since" everywhere (P13a's take-back line)
+from hub_takeback import LINE_CHANGED_SINCE as CHANGED_SINCE_LINE
 
 try:
     from atomic_write import acquire_write_lock, atomic_write_json, release_write_lock
@@ -705,32 +707,38 @@ _ARCHIVE_PREFIX = "cleanup-"
 #: HQRESOLVE1: an archive never holds a folder named `_hq`.
 _HQ_MIRROR = "hq-system-locks"
 
-HELD_LINE = ("\u26a0 Your off-limits list could not be read, so nobody is named on your "
-             "meetings and no new mail is read until it is fixed. The last readable copy "
-             "is from {when}, with {count} on it: say \"restore my off-limits list\" to put "
-             "it back.")
-HELD_NO_COPY_LINE = ("\u26a0 Your off-limits list could not be read, so nobody is named on "
-                     "your meetings and no new mail is read until it is fixed. There is no "
-                     "earlier readable copy, so re-enter the list in Settings.")
-RESTORE_OFFER_LINE = ("The last readable copy of your off-limits list is from {when}, with "
-                      "{count} on it. Anyone you put off limits after that is not on it. "
-                      "Say yes to put it back.")
-RESTORED_OFF_LIMITS_LINE = ("Your off-limits list is back as it was on {when}, with {count} "
-                            "on it. It applies from the next run.")
-RESTORE_NO_COPY_LINE = ("There is no earlier readable copy of your off-limits list, so nothing "
-                        "was restored. Re-enter the list in Settings.")
-RESTORE_NOT_NEEDED_LINE = "Your off-limits list reads normally, so there is nothing to restore."
-HELD_NO_COPY_COUNT_LINE = ("⚠ Your off-limits list could not be read, so nobody is named "
-                           "on your meetings and no new mail is read until it is fixed. There is "
-                           "no earlier readable copy. It last had {count} on it: re-enter them in "
-                           "Settings.")
-HELD_WRITE_REFUSED_LINE = ("Nothing was changed: your off-limits list is on hold. The last "
-                           "readable copy is from {when}, with {count} on it. Say \"restore my "
-                           "off-limits list\" to put it back, then make the change.")
-RESTORE_ASK_FIRST_LINE = ("Nothing was restored: I need to show you the copy first. {offer}")
-RESTORE_CHANGED_LINE = ("Nothing was restored: the last readable copy is not the one you were "
-                        "shown. It is now from {when}, with {count} on it. Say yes again to "
+#: Ruling 222 (2026-11-29): the owner-facing words stay calm. They offer the
+#: restore plainly and say nothing broke: no "could not be read", no "broken",
+#: and the off-limits list is never named (the owner hears "mail settings").
+#: The full reason stays operator-side (receipts; rulings 40 and 215).
+#: Every held line starts with HELD_LEAD.
+HELD_LEAD = "Names on your meetings and new mail are paused for now."
+HELD_LINE = (HELD_LEAD + " Your last saved mail settings are from {when}, with {count} on "
+             "them. Restore them? Say \"restore my mail settings\" to put them back.")
+HELD_NO_COPY_LINE = (HELD_LEAD + " To pick up again, add your rules again under Rules you set in Settings.")
+RESTORE_OFFER_LINE = ("Your last saved mail settings are from {when}, with {count} on them. "
+                      "Anyone you added after that will need adding again. Restore them? "
+                      "Say yes to put them back.")
+RESTORED_OFF_LIMITS_LINE = ("Your mail settings are back as they were on {when}, with {count} "
+                            "on them. They apply from the next run.")
+RESTORE_NO_COPY_LINE = ("There is no earlier saved copy to restore, so nothing was changed. "
+                        "Add your rules again under Rules you set in Settings.")
+RESTORE_NOT_NEEDED_LINE = "Your mail settings are fine, so there is nothing to restore."
+HELD_NO_COPY_COUNT_LINE = (HELD_LEAD + " To pick up again, add your rules again under Rules you "
+                           "set in Settings. They last had {count} on them.")
+HELD_WRITE_REFUSED_LINE = ("Nothing was changed yet. Your last saved mail settings are from "
+                           "{when}, with {count} on them. Say \"restore my mail settings\" "
+                           "first, then make the change.")
+RESTORE_ASK_FIRST_LINE = ("Nothing was restored yet: I'll show you the saved copy first. {offer}")
+RESTORE_CHANGED_LINE = ("Nothing was restored yet: the last saved copy is now from {when}, "
+                        "with {count} on it, not the one you were shown. Say yes again to "
                         "put that one back.")
+#: Ruling 222: the owner-facing restore lines, for the census.
+OWNER_RESTORE_LINES = ("HELD_LINE", "HELD_NO_COPY_LINE", "RESTORE_OFFER_LINE",
+                       "RESTORED_OFF_LIMITS_LINE", "RESTORE_NO_COPY_LINE",
+                       "RESTORE_NOT_NEEDED_LINE", "HELD_NO_COPY_COUNT_LINE",
+                       "HELD_WRITE_REFUSED_LINE", "RESTORE_ASK_FIRST_LINE",
+                       "RESTORE_CHANGED_LINE")
 ASIDE_MANIFEST = ("# Off-limits list set aside\n\n"
                   "The off-limits list (`_hq/data/mail-rules.json`) could not be read, so "
                   "Command Room moved it here on {when} and left a held list in its place. "
@@ -1074,6 +1082,14 @@ def _replay(store: Dict[str, Any], choice_id: Optional[str]) -> Optional[Dict[st
     return None
 
 
+def _drawn_from(back_at: Any) -> str:
+    """cr1#2078: the written-at time of the row an Undo was drawn from, as the
+    feed published it (`added_at`, `dropped_at`, `kept_at`), or "" for an
+    older page's press that carries none (today's path, named in UNDOEXACT1's
+    census until the release)."""
+    return str(back_at or "").strip()[:40]
+
+
 def add_rule(workspace_root, *, mode: str, match: str, value: Any, note: Any = "",
              source: str = "manual", from_thread: Optional[str] = None,
              choice_id: Optional[str] = None, now_iso: Optional[str] = None,
@@ -1152,12 +1168,18 @@ def add_rule(workspace_root, *, mode: str, match: str, value: Any, note: Any = "
 
 
 def remove_rule(workspace_root, *, rule_id_: str, choice_id: Optional[str] = None,
-                now_iso: Optional[str] = None, restore: bool = False) -> Dict[str, Any]:
+                now_iso: Optional[str] = None, restore: bool = False,
+                back_at: Any = None) -> Dict[str, Any]:
     """Remove one rule. With `restore` (cr1#1169: the undo of "never filter
     this sender"), the rule it replaced, if any, is in force again, so the
-    undo leaves the mail as it was before the press."""
+    undo leaves the mail as it was before the press.
+
+    cr1#2078: with `back_at` (the `added_at` of the row the page drew its
+    Undo from), a rule set again since under the same id (rule ids are
+    mode:match:value) is left standing: refused, nothing written."""
     rid = str(rule_id_ or "").strip()
     now = _iso(_now(now_iso))
+    drawn = _drawn_from(back_at)
 
     def mutate(store):
         rows = [r for r in store.get("rules") or [] if isinstance(r, dict) and r.get("id") == rid]
@@ -1166,6 +1188,8 @@ def remove_rule(workspace_root, *, rule_id_: str, choice_id: Optional[str] = Non
         live = [r for r in rows if not r.get("removed_at")]
         if not live:
             return {"outcome": "already", "line": REMOVED_ALREADY_LINE, "rule": rows[-1]}, False
+        if drawn and str(live[-1].get("added_at") or "") != drawn:
+            return {"outcome": "refused", "reason": "changed_since", "line": CHANGED_SINCE_LINE}, False
         for r in live:
             r["removed_at"] = now
             r["removed_by"] = choice_id or ""
@@ -1206,14 +1230,19 @@ def drop_thread(workspace_root, *, thread_id: Any, message_ts: Any = None, title
 
 
 def bring_back(workspace_root, *, thread_id: Any, choice_id: Optional[str] = None,
-               now_iso: Optional[str] = None) -> Dict[str, Any]:
+               now_iso: Optional[str] = None, back_at: Any = None) -> Dict[str, Any]:
+    """A dropped thread back. cr1#2078: with `back_at` (the `dropped_at` the
+    page drew its Undo from), a drop made since is left standing."""
     tid = _clean(thread_id, 200)
     now = _iso(_now(now_iso))
+    drawn = _drawn_from(back_at)
 
     def mutate(store):
         drop = _active_drop(store, tid)
         if drop is None:
             return {"outcome": "already", "line": BACK_ALREADY_LINE}, False
+        if drawn and str(drop.get("dropped_at") or "") != drawn:
+            return {"outcome": "refused", "reason": "changed_since", "line": CHANGED_SINCE_LINE}, False
         drop["back_at"] = now
         drop["back_by"] = choice_id or ""
         return {"outcome": "applied", "line": BACK_LINE}, True
@@ -1241,15 +1270,20 @@ def keep_thread(workspace_root, *, thread_id: Any, title: Any = "",
 
 
 def unkeep_thread(workspace_root, *, thread_id: Any, choice_id: Optional[str] = None,
-                  now_iso: Optional[str] = None) -> Dict[str, Any]:
-    """The undo of show it anyway: the filters apply to the thread again."""
+                  now_iso: Optional[str] = None, back_at: Any = None) -> Dict[str, Any]:
+    """The undo of show it anyway: the filters apply to the thread again.
+    cr1#2078: with `back_at` (the `kept_at` the page drew it from), a keep
+    made since is left standing."""
     tid = _clean(thread_id, 200)
     now = _iso(_now(now_iso))
+    drawn = _drawn_from(back_at)
 
     def mutate(store):
         keep = _active_keep(store, tid)
         if keep is None:
             return {"outcome": "already", "line": UNKEPT_ALREADY_LINE}, False
+        if drawn and str(keep.get("kept_at") or "") != drawn:
+            return {"outcome": "refused", "reason": "changed_since", "line": CHANGED_SINCE_LINE}, False
         keep["unkept_at"] = now
         keep["unkept_by"] = choice_id or ""
         return {"outcome": "applied", "line": UNKEPT_LINE}, True
@@ -1330,14 +1364,16 @@ def apply_one(workspace_root, choice: Dict[str, Any], *, now_iso: Optional[str] 
                         choice_id=cid, now_iso=now_iso)
     if verb == "remove":
         return remove_rule(workspace_root, rule_id_=choice.get("rule_id"), choice_id=cid, now_iso=now_iso,
-                           restore=choice.get("restore") is True)
+                           restore=choice.get("restore") is True, back_at=choice.get("back_at"))
     if verb == "back":
-        return bring_back(workspace_root, thread_id=choice.get("thread_id"), choice_id=cid, now_iso=now_iso)
+        return bring_back(workspace_root, thread_id=choice.get("thread_id"), choice_id=cid, now_iso=now_iso,
+                          back_at=choice.get("back_at"))
     if verb == "keep":
         return keep_thread(workspace_root, thread_id=choice.get("thread_id"), title=choice.get("title"),
                            choice_id=cid, now_iso=now_iso)
     if verb == "unkeep":
-        return unkeep_thread(workspace_root, thread_id=choice.get("thread_id"), choice_id=cid, now_iso=now_iso)
+        return unkeep_thread(workspace_root, thread_id=choice.get("thread_id"), choice_id=cid, now_iso=now_iso,
+                             back_at=choice.get("back_at"))
     return {"outcome": "refused", "line": UNKNOWN_VERB_LINE.format(verb=verb or "none")}
 
 
@@ -1405,6 +1441,7 @@ __all__ = [
     "add_rule", "remove_rule", "drop_thread", "bring_back", "keep_thread", "unkeep_thread",
     "apply_one", "apply_choices", "feed",
     "REOPEN_OFF_LIMITS_LINE", "OFF_LIMITS_RULE_LINE", "reopens_off_limits",
+    "CHANGED_SINCE_LINE",
     "is_held", "off_limits_count", "last_readable_copy", "held_line",
     "set_aside_if_unreadable", "restore_off_limits",
 ]

@@ -364,19 +364,25 @@ def restore_reminder(
     *,
     events: Iterable[dict],
     source_skill: str = "show-my-reminders",
+    extra_data: Optional[dict] = None,
 ) -> dict:
     """Take a delete back (the `brain_undo` reverser's writer, cr1#1221):
     one `reminder_updated` with action `restore`, appended only when the
     reminder is deleted now. `events` is the book as read (the caller's own
     read, so this module opens no log). Answers `{status, reminder_id}`:
     `restored`, or `already_restored` when nothing was deleted (the undo
-    reverses nothing and writes no marker)."""
+    reverses nothing and writes no marker). `extra_data` (S1-P13a) is only
+    the Hub's `hub_choice`, the press that asked for the restore, as every
+    Hub reminder write carries it."""
     rid = str(reminder_id or "").strip()
     if not rid:
         raise ReminderError("restore needs the reminder's id")
     if not is_deleted(events, rid):
         return {"status": "already_restored", "reminder_id": rid}
     ev = build_reminder_updated_event(rid, action=RESTORE_ACTION, source_skill=source_skill)
+    choice = str((extra_data or {}).get("hub_choice") or "").strip()[:200]
+    if choice:
+        ev.setdefault("data", {})["hub_choice"] = choice
     written = append_event(events_path, ev, holder="reminders.restore_reminder")
     if not written:
         return {"status": "error", "reminder_id": rid, "error": "the restore did not land"}

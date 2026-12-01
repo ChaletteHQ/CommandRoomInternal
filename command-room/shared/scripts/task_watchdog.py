@@ -985,13 +985,16 @@ def _weekdays_since(start: _dt.datetime, now: _dt.datetime) -> int:
 
 
 def read_workspace_config(workspace_root) -> dict:
+    from workspace_config_io import ConfigUnreadable, read_config
+
     p = Path(workspace_root) / "_hq" / "workspace_config.json"
     if not p.exists():
         return {}
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError) as e:
+        # cr1#1512: the shared reader reads past a byte-order mark, and bad
+        # bytes are an unreadable file here, never a raise into the brief
+        return read_config(p)
+    except ConfigUnreadable as e:
         # FS-15 — a workspace_config.json that EXISTS but won't read makes
         # every registered task look unregistered (the probable mechanism of
         # the June workspace_config truncation). Keep the {} fallback (the

@@ -66,8 +66,7 @@ NO_PERSON_LINE = ("The answers stay with the meeting: it is not clear which one 
 #: cr1#1874: a personal tie on the meeting walls it as an off-limits attendee does (decision 68, 147n).
 WALLED_LINE = ("Someone on this meeting is off limits or on your personal side, so the answers and what is left "
                "were not saved; your decisions were.")
-WALL_UNREAD_LINE = ("Who is off limits or on your personal side could not be read, so the answers and what is left "
-                    "were not saved; your decisions were.")
+WALL_UNREAD_LINE = "The answers and what is left were not saved just now; your decisions were."
 #: cr1#1858: an answer whose words name someone who cannot be named here (or whose words could not be checked)
 ANSWER_HELD_LINE = ("{n} named someone who cannot be named here, or could not be checked, so {it} saved as asked, "
                     "without the answer.")
@@ -77,7 +76,7 @@ HELD_LINE = "{n} named someone who cannot be named here, or could not be checked
 #: cr1#1866: every note named someone hidden, or who is hidden could not be read: nothing is written, and the
 #: page keeps what was typed, so the save can be pressed again
 ALL_HELD_LINE = "Every note named someone who cannot be named here, or could not be checked, so nothing was saved."
-SCREEN_UNREAD_LINE = "Your off-limits list could not be read, so nothing was saved. Try again once it can be."
+SCREEN_UNREAD_LINE = "Nothing was saved just now. Try again after the next Update."
 GONE_LINE = "That save is not on your book; nothing was written."
 UNDONE_LINE = "That save was already taken back; nothing was written."
 UNDO_LINE = "Took back the save for {title}."
@@ -352,7 +351,10 @@ def apply_one(workspace_root, c: Dict[str, Any], actor: str) -> Dict[str, Any]:
         res = followup_draft.apply_skip(root, action="skip" if verb == "skipdraft" else "unskip",
                                         meeting_id=str(c.get("n") or inp.get("meeting_id") or ""),
                                         title=str(c.get("title") or inp.get("title") or ""),
-                                        recurring=inp.get("recurring") is True)
+                                        recurring=inp.get("recurring") is True,
+                                        # cr1#2078: the skip names its press; its Undo names what it was drawn from
+                                        choice_id=choice_id, back_of=str(inp.get("back_of") or ""),
+                                        back_at=str(inp.get("back_at") or ""))
         return {"outcome": res["outcome"], "line": res["line"]}
     return {"outcome": "refused", "line": UNKNOWN_LINE}
 
@@ -1181,6 +1183,10 @@ def wrap_for(workspace_root, meeting: Dict[str, Any], evs: Optional[List[dict]] 
             skipped = followup_draft.is_skipped(root, meeting.get("meeting_id"), meeting.get("title"))
             if skipped is True:
                 out["nodraft"] = True
+                # cr1#2078: the rule's own time, so the page's Undo takes back this rule only
+                at = followup_draft.skipped_at(root, meeting.get("meeting_id"), meeting.get("title"))
+                if at:
+                    out["nodraft_at"] = at
             elif skipped is False and _ref_key(ref) in followup_draft.waiting_refs(evs):
                 out["draft"] = True
         except Exception:  # noqa: BLE001 - no mark: the page shows the chat link as before

@@ -108,8 +108,7 @@ PROJECT_DROP_CAP = 200
 #: The most Undo tokens one Undo row may carry (a project press's, at most).
 UNDO_TOKEN_CAP = PROJECT_DROP_CAP
 
-UNREADABLE_LINE = ("The review could not be checked just now (your book, your owner or who is off limits "
-                   "could not be read), so nothing was written.")
+UNREADABLE_LINE = "The review could not be checked just now, so nothing was written."
 NOT_LISTED_LINE = "That one is not on the review any more, so it was left as it is; nothing was written."
 HELD_LINE = "That one is personal or about someone you put off limits, so it is not changed from here; nothing was written."
 NO_PROJECT_LINE = "Nothing open on that project can be dropped from here (it is not archived, or nothing is open on it); nothing was written."

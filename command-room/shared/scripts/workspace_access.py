@@ -595,6 +595,7 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "cleanup_actions:check_analytical_view_staleness",  # stale views (reads)
     "skill_config_writer:lint_skill_configs",  # the settings lint (reads)
     "brain_undo:undo_listing_lines",  # the bare-undo listing (pure)
+    "brain_undo:undo_receipt_lines",  # DOORHELP9 (cr1#1463): what a Take back says, from its answer (reads)
     # cr1#1580: where a project's session notes are read and appended,
     # `SESSION_NOTES_<folder name>.md` or the older spelling a folder already
     # holds. Lists one folder and writes nothing; the skill writes the file.
@@ -865,6 +866,10 @@ RUN_WRITER_ALLOWLIST = frozenset({
     # merged seat refused or worked round; see their writer table rows
     "exit_doors:close_from_own_word",  # the chat's own-word closes: one `own_` batch, one undo
     "thread_archive:archive_thread",  # "archive [project]": the record, its status_change and the view
+    # DOORHELP9 (cr1#1463 PR 1): the commitment note commitment-triage names and
+    # its Take back, both refused on a merged seat; see their writer table rows
+    "commitment_state:add_commitment_note",  # "add context to #N": one note on an open item, its own batch
+    "brain_undo:undo_note_batch",  # Take back of ONE note's batch, and nothing else (undo_batch behind it)
     # KEEP THIS NAME LAST, directly above the closing brace - the same anchor
     # discipline as `RUN_HELPER_ALLOWLIST`: removal proofs and later lanes
     # (ORCH2 adds entries) anchor on the two-line string

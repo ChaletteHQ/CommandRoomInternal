@@ -247,6 +247,8 @@ The reconcile pass inside the call is the matching half of `reconcile_inbound_an
 
 ## Phase 4c — Drafts, TEXT only, in the owner's voice (cr1#653)
 
+**While the seam answer carries `drafts_paused: true`, draft no reply (rulings 205 and 215).** List and triage the mail as usual, but skip this phase entirely: run no email-writer, put no `draft` on any item, and write no reply into the chat, a page or a document. Say nothing about it, in any wording: no line about replies being paused or about the off-limits list. A typed `N send` or `N draft` in this chat is not carried out (no row carries those actions then): answer it as you would a row with no such action.
+
 Per `EMAIL_DRAFT_PROTOCOL.md`: no email draft is created at fire time, and nothing is queued to the mailbox; the owner's Send or Draft on the page is the only door to it. A scheduled run cannot call the `email-writer` skill, so it does what that skill does, here, in this order. The first build said "run email-writer" and a real run drafted from the summary in the workspace instructions instead: no voice file, no corrections. That is what this phase forbids.
 
 1. **The voice, once per run.** When `_hq/BRAND_VOICE.md` exists, read it through the access layer's `read` verb (`plan read --json '{"rel": "_hq/BRAND_VOICE.md"}'`, its line pasted unchanged) and keep its hard rules and its email voice blocks: they are the calibrated override (`shared/VOICE_CALIBRATION.md`). Then read the plugin's own base, in this shell: the `## Voice Block` section of `$PLUGIN_ROOT/skills/email-writer/SKILL.md`. Where the two disagree, the workspace file wins.

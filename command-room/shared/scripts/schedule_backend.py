@@ -1087,6 +1087,23 @@ MERGE_UNION_KEYS = frozenset({"switched_off_by_setup_ids"})
 
 def record_trigger_map(workspace_root, task_id: str, row: dict,
                        *, merge: bool = False) -> dict:
+    """Write one `triggers` row into `_hq/workspace_config.json`: the triggers
+    map as written, or, when the file exists but cannot be read, nothing
+    written and `{ok: false, row_written: false, reason, line}`
+    (`workspace_config_io.refused()`, cr1#1513). This is a door's name (the
+    Maintenance realign's receipt): the door says a raise as an error with no
+    line, so the refusal is an answer here. `_write_trigger_row` is the body,
+    and raises."""
+    from workspace_config_io import ConfigUnreadable, refused
+
+    try:
+        return _write_trigger_row(workspace_root, task_id, row, merge=merge)
+    except ConfigUnreadable:
+        return {"ok": False, "row_written": False, **refused()}
+
+
+def _write_trigger_row(workspace_root, task_id: str, row: dict,
+                       *, merge: bool = False) -> dict:
     """Write one `triggers` row into `_hq/workspace_config.json`.
 
     The stored map is the PRIMARY identity lookup and works offline — it is read
@@ -1147,14 +1164,20 @@ def record_trigger_row(workspace_root, task_id: str, row: dict,
     seat's `CR_DEVICE_WORKSPACE`, which the container exports and the door
     forwards on the line. A row handed in without `folders` gets
     `[CR_DEVICE_WORKSPACE]` when that is set; everything else is
-    `record_trigger_map`, unchanged.
+    `record_trigger_map`, unchanged, its refusal included (cr1#1513: the
+    cron change lands through this door).
     """
+    return record_trigger_map(workspace_root, task_id, _device_row(row), merge=merge)
+
+
+def _device_row(row: dict) -> dict:
+    """The row with this seat's folder filled in when it has none."""
     row = dict(row or {})
     if "folders" not in row:
         device = str(os.environ.get(DEVICE_WORKSPACE_ENV, "")).strip()
         if device:
             row["folders"] = [device]
-    return record_trigger_map(workspace_root, task_id, row, merge=merge)
+    return row
 
 
 #: The door form a registering SKILL renders for each `record_trigger_map`
@@ -1235,7 +1258,8 @@ def record_registration(workspace_root, task_id: str, row: dict,
     from workspace_config_io import ConfigUnreadable, refused
 
     try:
-        written = record_trigger_row(workspace_root, task_id, row, merge=merge)
+        # the raising body: this writer says the refusal in its own answer
+        written = _write_trigger_row(workspace_root, task_id, _device_row(row), merge=merge)
     except ConfigUnreadable:
         # The config could not be read, so the row is not written (writing it
         # would erase the rest of the file). The registration still happened:
@@ -1300,13 +1324,14 @@ def registration_payload(after, *, trigger_id: Optional[str] = None,
 
 def read_trigger_map(workspace_root) -> dict:
     """The stored `triggers` map, or `{}` when there is none."""
+    from workspace_config_io import ConfigUnreadable, read_config
+
     path = Path(workspace_root) / "_hq" / "workspace_config.json"
     try:
-        with open(path, "r", encoding="utf-8") as fh:
-            config = json.load(fh)
-    except (OSError, ValueError):
+        config = read_config(path)   # cr1#1512: a byte-order mark read past
+    except ConfigUnreadable:
         return {}
-    triggers = config.get("triggers") if isinstance(config, dict) else None
+    triggers = config.get("triggers")
     return triggers if isinstance(triggers, dict) else {}
 
 

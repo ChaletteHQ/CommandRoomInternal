@@ -135,9 +135,13 @@ def week_day(workspace_root, now: _dt.datetime) -> str:
     return week_end(day).isoformat()
 
 
-def fence(workspace_root) -> Optional[Dict[str, set]]:
+def fence(workspace_root, *, off_unread_ok: bool = False) -> Optional[Dict[str, set]]:
     """`{personal, off}`: the commitments on the personal lane and the people
-    who are off limits. None when either cannot be told (fail closed)."""
+    who are off limits. None when either cannot be told (fail closed).
+
+    158nj (ruling 205): `off_unread_ok=True` answers on an off-limits list that cannot be read, with
+    `off` empty (who is off limits is unknown, not "nobody": only `hidden_people_degraded` asks this,
+    for the page's own Inbox screen under a degraded wall). Every other unread part is still None."""
     try:
         import connector_reads
         from account_scope_gate import off_limits_person_ids
@@ -148,7 +152,7 @@ def fence(workspace_root) -> Optional[Dict[str, set]]:
         # gate, which is no answer: the wall's own reader says so first.
         if not connector_reads.chat_wall(root).get("readable"):
             return None
-        if not _rules_readable(root):
+        if not _rules_readable(root) and not off_unread_ok:
             return None
         # cr1#1682: a book whose `people` is there but not a list reads as
         # "nobody" to the lenient readers below, so nobody is walled: no answer.
@@ -212,7 +216,7 @@ def _name_forms(rec: Dict[str, Any]) -> set:
     return out
 
 
-def hidden_people(workspace_root) -> Dict[str, Any]:
+def hidden_people(workspace_root, *, off_unread_ok: bool = False) -> Dict[str, Any]:
     """The one rule for naming people on the Hub (cr1#1717, cr1#1721, cr1#1738):
     nobody off limits (the fence's `off`) and nobody tied to the personal side
     (`hub_meeting._tie_ids`) is ever named. Answers `{unread, ids, names,
@@ -234,7 +238,7 @@ def hidden_people(workspace_root) -> Dict[str, Any]:
 
         people = people_records(root)
         ties = hub_meeting._tie_ids(root)
-        wall = fence(root)
+        wall = fence(root, off_unread_ok=off_unread_ok)
     except Exception:  # noqa: BLE001 - fail closed: nobody is named
         return shut
     everyone: set = set()

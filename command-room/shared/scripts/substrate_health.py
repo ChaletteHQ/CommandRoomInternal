@@ -42,19 +42,19 @@ _UTC = _timezone.utc
 _CORE_JSONS = ("entities.json", "aliases.json")
 
 #: cr1#1830: the alarm when the off-limits list is there but cannot be read.
+#: Ruling 222: calm words, no list named; starts with mail_rules.HELD_LEAD.
 OFF_LIMITS_UNREADABLE_ALARM = (
-    "⚠ Your off-limits list could not be read, so the Hub names nobody on your "
-    "meetings and lists no new mail until it is repaired. Nobody new can be put off "
-    "limits until then either.")
+    "Names on your meetings and new mail are paused for now. Your mail settings "
+    "can be changed again once they are restored or set up in Settings.")
 #: cr1#1837: the alarm when the last Hub Update could not send the off-limits
 #: list to the page (live mail and the live Today wait for a fresh one).
 WALL_NOT_SENT_ALARM = (
-    "⚠ The last Hub Update could not send your off-limits list to the Hub, so the "
-    "page keeps the copy it has, and lists no new mail by itself once that copy is "
-    "a day old.")
+    "The last Hub Update did not bring your mail settings to the Hub, so the page "
+    "keeps the copy it has, and pauses new mail by itself once that copy is a day "
+    "old. The next Update tries again.")
 
 #: Every off-limits alarm starts with these words, with or without a copy.
-OFF_LIMITS_ALARM_LEAD = "⚠ Your off-limits list could not be read"
+OFF_LIMITS_ALARM_LEAD = "Names on your meetings and new mail are paused for now."
 
 
 def _off_limits_alarm(workspace_root) -> str:
@@ -239,13 +239,15 @@ def check_json_parse(workspace_root) -> list[dict]:
             json.loads(p.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as e:
             bad.append({"file": name, "error": str(e)[:120]})
+    from workspace_config_io import ConfigUnreadable, read_config
+
     for name in _CONFIG_JSONS:
         p = ws / "_hq" / name
         if not p.exists():
             continue
         try:
-            json.loads(p.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError) as e:
+            read_config(p)   # cr1#1512: a byte-order mark is not corrupt; bad bytes never raise
+        except ConfigUnreadable as e:
             bad.append({"file": name, "error": str(e)[:120]})
     return bad
 
@@ -294,6 +296,15 @@ def _still_bad(target: Path) -> bool:
     what the readers alarm on."""
     if not target.exists():
         return False
+    if target.name in _CONFIG_JSONS:
+        # cr1#1512: the config is judged by its readers' own rule
+        from workspace_config_io import ConfigUnreadable, read_config
+
+        try:
+            read_config(target)
+            return False
+        except ConfigUnreadable:
+            return True
     try:
         text = target.read_text(encoding="utf-8")
     except OSError:

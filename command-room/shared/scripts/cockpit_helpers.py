@@ -901,6 +901,9 @@ CALENDAR_ANSWERS = ("accept", "decline", "tentative")
 #:            `answer_verified` is False everywhere: no answer was read from
 #:            a real connector, so the page reads each answer under every key
 #:            it is described to use, and says so when it can read none.
+#: cr1#2116: no move tool here takes a version (etag, If-Match, changeKey or
+#: sequence), so the page cannot move a meeting back only if it is unchanged
+#: since its check; a connector that offers one would close that gap.
 #: No connector here can bring a cancelled event back, so a cancel is never
 #: offered with an Undo: the second press says so before the owner confirms.
 CALENDAR_ACTIONS = {
@@ -1278,7 +1281,7 @@ def calendar_live(workspace_root=None, *, include_unverified: bool = False) -> O
 
 LIVE_READ_SET_LINE = "The Hub will read your calendar live through {server}, read only. Superhuman still books and moves meetings."
 LIVE_READ_OFF_LINE = "Recorded, but {server} is not read live yet, so Today shows the calendar as last built."
-LIVE_READ_WALLED_LINE = "Recorded, but your off-limits list closes the calendar, so Today shows it as last built."
+LIVE_READ_WALLED_LINE = "Recorded. Your mail settings keep the calendar closed, so Today shows it as last built."
 LIVE_READ_CLEARED_LINE = "The Hub no longer reads your calendar live. Today shows the calendar as last built."
 LIVE_READ_NOT_SUPERHUMAN_LINE = "This seat's calendar is not Superhuman, so nothing was recorded."
 LIVE_READ_BAD_LINE = "That is not a calendar the Hub can read live (Google Calendar or Microsoft 365), so nothing was recorded."
@@ -1340,6 +1343,31 @@ def record_live_calendar(workspace_root, *, provider=None, server_id=None,
     return {"ok": True, "status": "unchanged" if same else "recorded", "line": line}
 
 
+#: cr1#1539 P4, ruling 151j: the origins of a confirmed calendar job. Its page
+#: writes need the approval given on THIS Hub artifact; migrated and legacy
+#: jobs, and a seat with no job, keep writing as today (151a; 155n N1, N2).
+CALENDAR_PAGE_APPROVED_ORIGINS = ("panel", "chat")
+
+
+def calendar_page_unapproved(workspace_root) -> bool:
+    """True when the seat's calendar job is confirmed (origin `panel` or
+    `chat`, state `set`) and its page approval was not given on this Hub's own
+    address (`connector_setup.hub_address`): a moved Hub, a second page or a
+    client's own Hub asks again (151j). Then the page books, moves, cancels
+    and answers nothing itself. Anything it cannot read closes it."""
+    try:
+        import connector_config as cc
+        import connector_setup
+        raw = cc._declared_backend_raw("calendar", workspace_root) or {}
+        block = raw.get(cc.JOB_KEY) if isinstance(raw.get(cc.JOB_KEY), dict) else {}
+        if not (block.get("origin") in CALENDAR_PAGE_APPROVED_ORIGINS and block.get("state") == "set"):
+            return False
+        here = connector_setup.hub_address(workspace_root)
+        return cc.page_approval("calendar", here, workspace_root) != "granted"
+    except Exception:  # noqa: BLE001 - fail closed
+        return True
+
+
 def calendar_actions(workspace_root=None, *, include_unverified: bool = False) -> Optional[Dict[str, Any]]:
     """The page's plan for booking, moving and cancelling a meeting on this
     seat (cr1#1539): `{provider, server, time, free, create, move, cancel,
@@ -1348,7 +1376,8 @@ def calendar_actions(workspace_root=None, *, include_unverified: bool = False) -
     (its three buttons then open a new chat with the request typed in): no
     calendar connector declared, a provider with no map, a calendar connector
     the personal wall closes (one marked personal is never called, and a wall
-    that cannot be read closes it too), or no change tool whose argument
+    that cannot be read closes it too), a confirmed job not approved on this
+    Hub (151j, `calendar_page_unapproved`), or no change tool whose argument
     names were read from the connector. A tool marked `args_verified: False`
     is left out (named in `unverified`) unless `include_unverified`, which
     only a suite passes."""
@@ -1362,6 +1391,8 @@ def calendar_actions(workspace_root=None, *, include_unverified: bool = False) -
         row = None
     if not isinstance(row, dict):
         return None
+    if calendar_page_unapproved(workspace_root):
+        return None   # cr1#1539 P4 (151j): not approved on this Hub
     provider = str(row.get("provider") or "").strip().lower()
     plan = CALENDAR_ACTIONS.get(provider)
     if not plan:
@@ -1405,7 +1436,9 @@ def calendar_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
     """The page's calendar-answer plan for this seat (cr1#723): `{provider,
     server, respond, event_key, answer_key, answers, extra, verified,
     admin_line, tools}`, or None when the seat declares no calendar connector
-    or one with no respond tool (then the rows show no calendar answers)."""
+    or one with no respond tool, or when a confirmed job was not approved on
+    this Hub (151j, `calendar_page_unapproved`); then the rows show no
+    calendar answers."""
     if workspace_root is None:
         return None
     try:
@@ -1416,6 +1449,8 @@ def calendar_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
         row = None
     if not isinstance(row, dict):
         return None
+    if calendar_page_unapproved(workspace_root):
+        return None   # cr1#1539 P4 (151j): not approved on this Hub
     provider = str(row.get("provider") or "").strip().lower()
     plan = CALENDAR_DIRECT.get(provider)
     if not plan:
@@ -2006,7 +2041,8 @@ def status_doc(workspace_root=None, leg: str = "refresh", state: str = "idle",
                line: str = "", *, now_iso=None, run_id: Optional[str] = None,
                stop_reason: Optional[str] = None, limits: Optional[Dict[str, Any]] = None,
                path: Optional[str] = None, beat_at: Optional[str] = None, beat_n: Optional[int] = None,
-               answers_req: Optional[str] = None, runner: Optional[str] = None) -> Dict[str, Any]:
+               answers_req: Optional[str] = None, runner: Optional[str] = None,
+               operator_reason: Optional[str] = None) -> Dict[str, Any]:
     """One status row for one leg: `{leg, state, line, at, run_id,
     stop_reason}`. States are `STATUS_STATES`; an unknown one is an error
     line, never a fourth state.
@@ -2028,8 +2064,9 @@ def status_doc(workspace_root=None, leg: str = "refresh", state: str = "idle",
            "stop_reason": (str(stop_reason)[:300] if stop_reason else None)}
     if limits is not None:
         doc["limits"] = dict(limits)
+    # ruling 215: `operator_reason` is for operators only; no page reads it (unlike `stop_reason`)
     for key, val in (("path", path), ("beat_at", beat_at), ("beat_n", beat_n),
-                     ("answers_req", answers_req), ("runner", runner)):
+                     ("answers_req", answers_req), ("runner", runner), ("operator_reason", operator_reason)):
         if val is not None:
             doc[key] = val
     return doc
@@ -3106,7 +3143,7 @@ def _low(value: Any) -> str:
 
 
 #: cr1#1830: said on Today when the off-limits list is there but cannot be read.
-OFF_LIMITS_UNREAD_TODAY_LINE = "Your off-limits list could not be read, so nobody is named on your meetings."
+OFF_LIMITS_UNREAD_TODAY_LINE = "Nobody is named on your meetings just now."
 
 
 def _meeting_wall(workspace_root) -> Optional[Dict[str, Any]]:
@@ -6831,6 +6868,15 @@ def apply_review_choices(workspace_root, choices: Optional[List[Dict[str, Any]]]
                     r.update(outcome="applied", line="Closed.")
                     note = f"review {kind} accepted"
                     handler = {"status": "closed"}
+                    # S1-P13a (paper section 4): the close this Confirm wrote, so a
+                    # take-back reopens that close and no other (as a pile row's does)
+                    try:
+                        _cid = str((((fence or {}).get("results") or [{}])[0]).get("commitment_id") or "")[:80]
+                        _mark = _standing_close(workspace_root, _cid) if _cid else None
+                        if _mark and _mark.get("seq") is not None:
+                            r.update(commitment_id=_cid, seq=_mark["seq"])
+                    except Exception:  # noqa: BLE001 - the close landed; a take-back of it is refused (no seq)
+                        pass
                 else:
                     # The fence's own answer for the audit, never a made-up one.
                     handler = ((fence or {}).get("results") or [{"status": "not_closed"}])[0]
@@ -8028,7 +8074,7 @@ def _voice_cap_hidden(lists: List[List[str]]) -> Tuple[List[List[str]], int]:
     return out, cut
 
 
-def _voice_not_names(root: Path, fd) -> Optional[set]:
+def _voice_not_names(root: Path, fd, *, off_unread_ok: bool = False) -> Optional[set]:
     """Fix check at cd06be35b (should): the forms the hidden list would carry
     that are not a name: a name read with the company text a bracket after
     it holds ("(Example Co)"). None when the people cannot be read.
@@ -8041,7 +8087,7 @@ def _voice_not_names(root: Path, fd) -> Optional[set]:
         import hub_work
         from personal_leak import people_records
 
-        hp = hub_work.hidden_people(root)
+        hp = hub_work.hidden_people(root, off_unread_ok=off_unread_ok)
         people = people_records(root)
     except Exception:  # noqa: BLE001 - unread: the page writes nothing
         return None
@@ -8057,7 +8103,7 @@ def _voice_not_names(root: Path, fd) -> Optional[set]:
     return out
 
 
-def _voice_hidden(workspace_root) -> Optional[Dict[str, Any]]:
+def _voice_hidden(workspace_root, *, off_unread_ok: bool = False) -> Optional[Dict[str, Any]]:
     """Who the page's drafts may not name (review round 1 of the page's
     writing, must 2; rulings 143 and 144). The document holds, each as a hash
     (`hub_live.digest`), never the name itself:
@@ -8104,12 +8150,12 @@ def _voice_hidden(workspace_root) -> Optional[Dict[str, Any]]:
         import followup_draft as fd
         import hub_live
 
-        hw = fd.hidden_words(Path(str(workspace_root)))
+        hw = fd.hidden_words(Path(str(workspace_root)), off_unread_ok=off_unread_ok)
     except Exception:  # noqa: BLE001 - unread: the page writes nothing
         return shut
     if not isinstance(hw, dict):
         return shut
-    drop = _voice_not_names(Path(str(workspace_root)), fd)
+    drop = _voice_not_names(Path(str(workspace_root)), fd, off_unread_ok=off_unread_ok)
     if drop is None:
         return shut
     names_l = [n for n in fd.voice_hidden_names(hw) if n not in drop]
@@ -8172,6 +8218,14 @@ def feed_voice(workspace_root=None, *, now_iso=None) -> Dict[str, Any]:
     # review round 1 of the page's writing (must 2): who no page draft may name, when
     # the switch is on; off, the page reads the wall it has (`{"on": false}`)
     out["hidden"] = _voice_hidden(workspace_root) if PAGE_HIDDEN_CHECK else {"on": False}
+    # 158nj (ruling 205): with the off-limits list unread, `hidden` is closed (ok false) for every reader and
+    # every released page; the page's own Inbox screen alone, under a degraded wall, reads `hidden_degraded`:
+    # the personal-side people as ever (ruling 180), the off-limits people unknown. Any other unread part
+    # (the ties, the people, the personal lane, the chat wall) leaves it out, so everything stays closed.
+    if PAGE_HIDDEN_CHECK and not (out["hidden"] or {}).get("ok") and not _off_limits_readable(workspace_root):
+        deg = _voice_hidden(workspace_root, off_unread_ok=True)
+        if isinstance(deg, dict) and deg.get("ok") is True:
+            out["hidden_degraded"] = dict(deg, off_limits_unread=True)
     try:
         import draft_constraints as dc
         import followup_draft as fd
@@ -9839,10 +9893,30 @@ def feed_inbox(workspace_root=None, page_html: str = "", *, fire_stamp: str = ""
         if thread is not None and isinstance(thread.get("needs"), bool):
             row["needs"] = thread["needs"]
         rows.append(row)
-    return _with_words(workspace_root, {"generated_at": _iso(_now(now_iso)), "fire_stamp": fire_stamp,
-            "page_rel": page_rel, "header": parser.header, "items": rows,
-            "n_items": len(rows), "n_drafted": sum(1 for r in rows if r["draft"]["body"]),
-            "filtered": feed_filtered(workspace_root, items)})
+    doc = {"generated_at": _iso(_now(now_iso)), "fire_stamp": fire_stamp,
+           "page_rel": page_rel, "header": parser.header, "items": rows,
+           "n_items": len(rows), "n_drafted": sum(1 for r in rows if r["draft"]["body"]),
+           "filtered": feed_filtered(workspace_root, items)}
+    # Ruling 207: while the off-limits list cannot be read, the run's rows are listed as any other mail,
+    # but ADD-ONLY: they ride `items_unread`, so a released page (which reads `items` and knows nothing
+    # of an unread list) lists and answers none of them. Each is marked, with no draft and no Send or
+    # Draft in its actions; the new page draws them unscreened, its presses refused.
+    if rows and not _off_limits_readable(workspace_root):
+        import inbox_helpers as _ih
+
+        held = _ih.drafts_paused(workspace_root)   # ruling 215: the one switch
+        unread = []
+        for r in rows:
+            # cr1#2089: `unread_held` records the switch at the run, so the page can let a row go once
+            # the list reads again only when the run held nothing (switch OFF, ruling 216)
+            r = dict(r, off_limits_unread=True, unread_held=bool(held))
+            if held:
+                r["draft"] = dict(r.get("draft") or {}, body="", blanks=[])
+                if isinstance(r.get("actions"), list):
+                    r["actions"] = [x for x in r["actions"] if x not in ("send", "draft")]
+            unread.append(r)
+        doc.update(items=[], n_items=0, n_drafted=0, items_unread=unread, n_unread=len(unread))
+    return _with_words(workspace_root, doc)
 
 
 #: cr1#1169: the Inbox tab's Filtered list, the threads the inbox read set
@@ -9958,7 +10032,7 @@ def feed_filtered(workspace_root, items: Optional[List[Dict[str, Any]]] = None) 
 
 
 #: cr1#1892: the Filtered list when who is hidden cannot be read (decision 155e).
-FILTERED_HELD_LINE = "The off-limits list could not be read, so filtered mail is not listed."
+FILTERED_HELD_LINE = "Filtered mail is not listed just now. The next Update tries again."
 #: cr1#1892 (c): a dropped or kept thread whose subject names someone hidden, in the rules drawer.
 MAIL_HELD_TITLE = "A message, details held"
 #: Decision 155k (M1): a mail rule that names someone hidden, in the drawer and as a Filtered row's why.
@@ -10179,6 +10253,24 @@ CLAIM_BATCH_MAX = 50
 #: What still waits after a claim batch (cr1#689): the run claims again, in
 #: rounds, and names what is left when its rounds run out.
 CLAIM_MORE_LINE = "{n} more wait for the next run."
+#: S1-P13a (review of a15315ed6, PB13's SHOULD): what the page says when the
+#: fence's book read failed and the run held its presses (`fence_held`).
+#: They wait unwritten, their claim let go as case B does, for the next run
+#: (paper 3.1; second review of a15315ed6 S1).
+#: The same release marks why: `held: "book"` on each held press, the one
+#: person-free field P13b's per-row line reads (paper_P13b 3.6, Q3).
+FENCE_HELD_KEY = "held"
+FENCE_HELD_MARK = "book"
+FENCE_HELD_LINE_ONE = "Your book could not be read just now, so 1 waiting change was not saved. The next run saves it."
+FENCE_HELD_LINE = "Your book could not be read just now, so {n} waiting changes were not saved. The next run saves them."
+
+
+def _fence_held_line(n: int) -> str:
+    """The fixed, person-free line for `n` presses the fence held; "" for none."""
+    n = int(n or 0)
+    return "" if n <= 0 else FENCE_HELD_LINE_ONE if n == 1 else FENCE_HELD_LINE.format(n=n)
+
+
 #: S1-P14 review C-3 (decision 158m): a run that takes a confirmed send over
 #: from a stale claim writes the earlier run's id here. That run may have
 #: recorded the token and sent before it died, so the save never lapses such
@@ -10212,7 +10304,7 @@ def _claim_live(choice: Dict[str, Any], now: _dt.datetime) -> bool:
 
 
 def plan_claim(workspace_root=None, choices: Optional[List[Any]] = None, *,
-               run_id: str = "", now_iso=None) -> Dict[str, Any]:
+               run_id: str = "", now_iso=None, held_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """READ/COMPUTE. The claim an Apply run writes before it acts (cr1#675):
     one `update` per waiting choice no other live run holds, `{claimed_by:
     run_id, claimed_at}`, pinned to the version the run read, ready to send as
@@ -10223,16 +10315,30 @@ def plan_claim(workspace_root=None, choices: Optional[List[Any]] = None, *,
     already claimed (no write, not counted again); `n_more` counts what this batch
     could not carry, and `line` says so for the light (cr1#689): the run
     claims again while `n_more` is more than zero, in bounded rounds, and
-    what is left after the last round waits for the next run."""
+    what is left after the last round waits for the next run.
+
+    S1-P13a (the two-way pair rule, review RC M1): a take-back and the press
+    it names are claimed together or not at all. An original is claimed only
+    with every take-back this read lists for it; when one of them is held by
+    another run, neither is. A take-back whose original is not in this read
+    (already applied, or held out by the caller: `held_ids`, the "hold"
+    filter's confirmed sends) is claimed alone, unless its original is held
+    out. The 50-write batch and `TAKEBACK_MAX` count pairs, whole. Every
+    claim carries `tb: 1` (158dw Q5 (b)), so the page offers a take-back only
+    on a press a run that takes them claimed."""
     rid_ = str(run_id or "").strip()
     if len(rid_) < 8:
         return {"ok": False, "run_id": rid_, "writes": [], "claimable": [], "taken": [],
                 "held": [], "n_more": 0, "line": "A claim needs this run's own id (8 characters or more)."}
+    from hub_takeback import CLAIM_STAMP_KEY, TAKEBACK_MAX, is_takeback
+
     now = _now(now_iso)
+    held_out = {str(i) for i in (held_ids or []) if i}
     writes: List[Dict[str, Any]] = []
     claimable: List[str] = []
     taken: List[str] = []
     held: List[str] = []
+    rows: List[Dict[str, Any]] = []
     seen = set()
     for raw in choices or []:
         c = _flat_choice(raw)
@@ -10242,26 +10348,83 @@ def plan_claim(workspace_root=None, choices: Optional[List[Any]] = None, *,
         if not cid or cid in seen or c.get("applied") is True or c.get("applied_at"):
             continue
         seen.add(cid)
+        rows.append(c)
+    by_id = {str(c["id"]).strip(): c for c in rows}
+    backs: Dict[str, List[str]] = {}
+    for c in rows:
+        if is_takeback(c):
+            backs.setdefault(str(c.get("back_of") or "").strip(), []).append(str(c["id"]).strip())
+
+    def _state(c: Dict[str, Any]) -> str:
         if _claim_live(c, now):
-            # A live claim of this run's own is already held (cr1#689): a second
-            # round claims the next batch, never the same fifty again.
-            (held if str(c.get("claimed_by")) == rid_ else taken).append(cid)
+            return "held" if str(c.get("claimed_by")) == rid_ else "taken"
+        return "free"
+
+    # one unit per press, or per original with its take-backs, in read order
+    units: List[List[str]] = []
+    done = set()
+    for c in rows:
+        cid = str(c["id"]).strip()
+        if cid in done:
             continue
-        claimable.append(cid)
-        w: Dict[str, Any] = {"op": "update", "collection": "choices", "doc_id": cid,
-                             "data": {"claimed_by": rid_, "claimed_at": _iso(now)}}
-        # S1-P14 review C-3: a confirmed send taken over from a stale claim names
-        # the earlier run (the first one named stays named)
-        prior = str(c.get("claimed_by") or "").strip()
-        if (prior and str(c.get("kind") or "") == "inbox" and str(c.get("action") or "").strip().lower() == "send"
-                and c.get("confirmed") is True):
-            w["data"][SEND_TAKEN_OVER_FIELD] = str(c.get(SEND_TAKEN_OVER_FIELD) or "").strip() or prior
-        if c.get("_version") is not None:
-            w["if_version"] = c["_version"]
-        writes.append(w)
-    n_more = max(0, len(claimable) - CLAIM_BATCH_MAX)
-    return {"ok": True, "run_id": rid_, "writes": writes[:CLAIM_BATCH_MAX],
-            "claimable": claimable[:CLAIM_BATCH_MAX], "taken": taken, "held": held,
+        if is_takeback(c):
+            orig = str(c.get("back_of") or "").strip()
+            if orig in by_id and orig not in done:
+                unit = [orig] + backs.get(orig, [])
+            elif orig in held_out:
+                unit = []  # its original was held out: the take-back waits with it
+                done.add(cid)
+                continue
+            else:
+                unit = [cid]
+        else:
+            unit = [cid] + backs.get(cid, [])
+        unit = [u for u in dict.fromkeys(unit) if u not in done]
+        done.update(unit)
+        units.append(unit)
+    n_tb = 0
+    over = 0
+    for unit in units:
+        states = {u: _state(by_id[u]) for u in unit}
+        if any(st == "taken" for st in states.values()):
+            # another live run holds part of the pair: none of it is claimed here
+            taken.extend(u for u, st in states.items() if st == "taken")
+            continue
+        free = [u for u in unit if states[u] == "free"]
+        held.extend(u for u in unit if states[u] == "held")
+        if not free:
+            continue
+        unit_tb = sum(1 for u in unit if is_takeback(by_id[u]))
+        if len(writes) + len(free) > CLAIM_BATCH_MAX or (unit_tb and n_tb + unit_tb > TAKEBACK_MAX):
+            over += len(free)
+            continue
+        n_tb += unit_tb
+        for u in free:
+            c = by_id[u]
+            claimable.append(u)
+            data = {"claimed_by": rid_, "claimed_at": _iso(now), CLAIM_STAMP_KEY: 1}
+            if str(c.get("claimed_by") or "").strip() and str(c.get("claimed_by")) != rid_:
+                # review RC S7: another run claimed this press before, and its
+                # claim lapsed; it may have written and died before its audit
+                # row, so a take-back never says "nothing was written" over it
+                data["claimed_before"] = True
+            if c.get(FENCE_HELD_KEY) is not None:
+                # Mac coordinator 3 (P13b Q3): the claim that ends a fence_held wait
+                # clears its mark in the same write, so it never outlives the wait
+                data[FENCE_HELD_KEY] = {"__delete__": True}
+            # S1-P14 review C-3: a confirmed send taken over from a stale claim names
+            # the earlier run (the first one named stays named)
+            prior = str(c.get("claimed_by") or "").strip()
+            if (prior and str(c.get("kind") or "") == "inbox" and str(c.get("action") or "").strip().lower() == "send"
+                    and c.get("confirmed") is True):
+                data[SEND_TAKEN_OVER_FIELD] = str(c.get(SEND_TAKEN_OVER_FIELD) or "").strip() or prior
+            w: Dict[str, Any] = {"op": "update", "collection": "choices", "doc_id": u, "data": data}
+            if c.get("_version") is not None:
+                w["if_version"] = c["_version"]
+            writes.append(w)
+    n_more = over
+    return {"ok": True, "run_id": rid_, "writes": writes,
+            "claimable": claimable, "taken": taken, "held": held,
             "n_more": n_more, "line": CLAIM_MORE_LINE.format(n=n_more) if n_more else ""}
 
 
@@ -10896,10 +11059,17 @@ def _commitment_row(c: Dict[str, Any], now: _dt.datetime,
 def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = None, *,
                inbox_fire_stamp: Optional[str] = None, now_iso=None,
                run_id: Optional[str] = None,
-               used_tokens: Optional[List[str]] = None,
+               used_tokens: Optional[List[str]] = None, fence: bool = True,
                before_send: bool = False) -> Dict[str, Any]:
     """Sort the page's waiting choices into what this run applies and what
     it refuses, each refusal with its one line. READ/COMPUTE ONLY.
+
+    S1-P13a: `fence` reads the book for the presses a settled take-back
+    names (the named-original fence). When that read raises, the fence
+    fails closed (review of 3a95752c4 M2): every press but a take-back is
+    held for the run (`fence_held`), unwritten; `apply_run` lets its claim
+    go as case B does, so the next run plans it under a good read. The take-back's own undo presses
+    pass `fence=False`: no take-back ever names one.
 
     `choices` are the page's rows with `applied_at` empty: `{id, kind, src,
     n, action, input, created_at, confirmed, token, title}`. Answers
@@ -10947,6 +11117,27 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
     tokens_seen = set(str(t) for t in (used_tokens or []) if isinstance(t, str) and t)
     # S1-P14 review C-3: the tokens a run already recorded, apart from this call's own
     used_set = frozenset(tokens_seen)
+    # S1-P13a (paper 3.1): take-backs are planned apart, before the kind
+    # dispatch; the presses a settled book take-back names are fenced
+    import hub_takeback as htb
+
+    takebacks: List[Dict[str, Any]] = []
+    taken_back: List[Dict[str, Any]] = []
+    all_by_id: Dict[str, Dict[str, Any]] = {}
+    for raw0 in choices or []:
+        c0 = _flat_choice(raw0)
+        if c0 and str(c0.get("id") or "").strip():
+            all_by_id.setdefault(str(c0["id"]).strip(), c0)
+    settled: Dict[str, str] = {}
+    fence_failed = False
+    fence_held: List[str] = []
+    if fence and workspace_root is not None and any(not htb.is_takeback(c0) for c0 in all_by_id.values()):
+        try:
+            from events_io import load_events_org_scoped
+
+            settled = htb.settled_takebacks(load_events_org_scoped(str(workspace_root), drop_personal=False)[0])
+        except Exception:  # noqa: BLE001 - no log read: the fence fails closed (review of 3a95752c4 M2)
+            settled, fence_failed = {}, True
     for raw in choices or []:
         raw = _flat_choice(raw)
         if not raw:
@@ -10976,6 +11167,25 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
         if _expired(raw, now):
             refused.append({"id": cid, "line": EXPIRED_LINE.format(days=CHOICE_EXPIRY_DAYS),
                             "reason": "expired"})
+            continue
+        if verb == htb.TAKEBACK_VERB:
+            back = str(raw.get("back_of") or "").strip()
+            why = htb.takeback_shape_line(raw, all_by_id.get(back))
+            if why:
+                refused.append({"id": cid, "line": why, "reason": "takeback_shape"})
+                continue
+            takebacks.append({"id": cid, "kind": kind, "back_of": back,
+                              "created_at": str(raw.get("created_at") or "")[:40]})
+            continue
+        if fence_failed:
+            # review of 3a95752c4 M2: with no book read, a press a settled
+            # take-back names cannot be told apart; none is written this run
+            fence_held.append(cid)
+            continue
+        if cid in settled:
+            # review M1 (c), RC M2: a settled take-back names this press; it is
+            # never written, only marked taken back
+            taken_back.append({"id": cid, "by": settled[cid]})
             continue
         if kind == "commitment":
             if verb not in COMMITMENT_VERBS:
@@ -11025,6 +11235,9 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
                          "rule_id": str(typed.get("rule_id") or raw.get("n") or "")[:40],
                          # cr1#1169: the undo of "never filter this sender".
                          "restore": typed.get("restore") is True,
+                         # cr1#2078: the written-at time of the row the Undo was drawn
+                         # from, so the writer leaves a rule, drop or keep set since
+                         "back_at": str(typed.get("back_at") or "")[:40],
                          # cr1#1230: the owner's second press, after the page
                          # said an off-limits sender's mail would be filed again.
                          "confirmed": typed.get("confirmed") is True or raw.get("confirmed") is True})
@@ -11290,13 +11503,24 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
         else:
             refused.append({"id": cid, "line": UNKNOWN_VERB_LINE.format(verb=kind or "none"),
                             "reason": "unknown_kind"})
+    # S1-P13a (review RC S4, RC M2): one take-back settles per original; the
+    # originals the planned take-backs name are left out of every writer,
+    # decided here, before any writer runs
+    first, repeats = htb.group_takebacks(takebacks)
+    held_back = {t["back_of"] for t in first}
+    lists = (commitment, inbox, hub, review, week, settings, mail, people, stillyours, meetplan, prepedit,
+             focus, pagedraft)
+    for lst in lists:
+        lst[:] = [r for r in lst if str(r.get("id") or "") not in held_back]
     return {"commitment": commitment, "inbox": inbox, "hub": hub, "review": review, "week": week,
             "settings": settings, "mail": mail, "people": people, "stillyours": stillyours,
             "meetplan": meetplan,
             "prepedit": prepedit, "focus": focus, "pagedraft": pagedraft, "refused": refused, "skipped": skipped,
+            "takeback": first, "takeback_repeat": [t["id"] for t in repeats],
+            "takeback_held": sorted(held_back), "taken_back": taken_back, "fence_held": fence_held,
             "n_waiting": (len(commitment) + len(inbox) + len(hub) + len(review) + len(week)
                           + len(settings) + len(mail) + len(people) + len(stillyours) + len(meetplan)
-                          + len(prepedit) + len(focus) + len(pagedraft)),
+                          + len(prepedit) + len(focus) + len(pagedraft) + len(first) + len(repeats)),
             "n_refused": len(refused)}
 
 
@@ -11574,8 +11798,7 @@ def feed_allopen(workspace_root, *, now_iso=None) -> Dict[str, Any]:
 #: Review round 1 of #1823 (should-fix 4): the to-do landed but its Focus pick did not.
 TODO_NOT_IN_FOCUS_LINE = "It is on your list, but it could not be put in Focus; star it in All open."
 #: Audit of #1823 (F3): All open with the off-limits list unread.
-ALLOPEN_FENCE_UNREAD_LINE = ("Your open items could not be listed just now: who is off limits could not be read. "
-                             "The next update tries again.")
+ALLOPEN_FENCE_UNREAD_LINE = "Your open items could not be listed just now. The next update tries again."
 
 
 def feed_people(workspace_root, *, now_iso=None) -> Dict[str, Any]:
@@ -11621,7 +11844,7 @@ def _hold_people(workspace_root, feed: Any, hp: Dict[str, Any]) -> Any:
 
 
 #: cr1#1738: what the People tab says when the fence cannot be read.
-PEOPLE_FENCE_UNREAD_LINE = "Your people could not be listed just now: who is off limits could not be read. The next refresh tries again."
+PEOPLE_FENCE_UNREAD_LINE = "Your people could not be listed just now. The next refresh tries again."
 
 
 def _hide_people_in_feed(feed: Dict[str, Any], hp: Dict[str, Any]) -> Dict[str, Any]:
@@ -11743,20 +11966,20 @@ def feed_mail_rules(workspace_root, *, now_iso=None) -> Dict[str, Any]:
 #: whichever of the two is newer.
 WALL_DOC = "feed/wall"
 WALL_KIND = "hub_wall"
-WALL_NOT_SAVED_LINE = "The off-limits list could not be read from the saved answer, so it was not published."
+WALL_NOT_SAVED_LINE = "Your mail settings were missing from the saved answer, so it was not published."
 #: Review round 1 of #1772 (MUST 2): a wall built before the one the page has
 #: is never written over it.
-WALL_OLDER_LINE = "The page already has a newer off-limits list, so this one was not published."
+WALL_OLDER_LINE = "The page already has newer mail settings, so this copy was not published."
 #: Ruled into #1772: a wall dated more than this far ahead of this code's
 #: clock is never published (the page would read it as no wall anyway, and a
 #: stored one would hold back every correct wall until the clock caught up).
 WALL_AHEAD_MAX_S = 300
-WALL_AHEAD_LINE = ("The off-limits list is dated more than five minutes ahead of this computer's clock, "
-                   "so it was not published.")
+WALL_AHEAD_LINE = ("Your mail settings are dated more than five minutes ahead of this computer's clock, "
+                   "so they were not published.")
 #: Ruled into #1772: without the page's own feed read the older-wall fence
 #: cannot be checked, so nothing is published.
-WALL_NO_STORED_LINE = ("The page's own copy was not read first, so the off-limits list was not published "
-                       "(an older list could otherwise replace a newer one). Do not run it again with --stored-empty: "
+WALL_NO_STORED_LINE = ("The page's own copy was not read first, so your mail settings were not published "
+                       "(an older copy could otherwise replace a newer one). Do not run it again with --stored-empty: "
                        "that is only for a read that listed no documents.")
 #: Fence fix after #1772: `--stored-empty` proves itself. The saved answer of
 #: the page's `list` on `feed` must be the tool's own one line for an empty
@@ -11768,8 +11991,8 @@ WALL_NO_STORED_LINE = ("The page's own copy was not read first, so the off-limit
 #: it (`WALL_LISTING_RE` reads that head, for cr1#1805's version reader).
 WALL_EMPTY_LIST_RE = re.compile(r'^No\s+documents\s+matched\s+in\s+collection\s+"([^"]*)"\s*\.?\s*$')
 WALL_LISTING_RE = re.compile(r'^(\d+)\s+documents?\s+from\s+collection\s+"([^"]*)"\s+saved\s+as\s+JSON\s+files\s+under\s+"([^"]*)"\s*:?\s*$')
-WALL_EMPTY_UNPROVEN_LINE = ("The page's own read did not show an empty list, so the off-limits list was not published "
-                            "(an older list could otherwise replace a newer one).")
+WALL_EMPTY_UNPROVEN_LINE = ("The page's own read did not show an empty copy, so your mail settings were not published "
+                            "(an older copy could otherwise replace a newer one).")
 
 
 def _listing_text(raw: str) -> str:
@@ -12764,6 +12987,23 @@ def _hub_day_checked(value, now, root):
     if d < today:
         return None, REMINDER_PAST_LINE
     return d.isoformat(), ""
+
+
+def _reminder_back_why(root, done_press: str, reminder_id: str, mine: str) -> str:
+    """undo-exact (paper 3.2): the line a Hub Undo of a cleared reminder answers
+    when it no longer takes back exactly its own Done press's clear, or "" when
+    it does (`hub_takeback.reminder_back_line`, over one read of the book). A
+    book that cannot be read answers the no-seq line: an Undo that cannot be
+    judged writes nothing."""
+    import hub_takeback as htb
+
+    try:
+        from events_io import load_events_org_scoped
+
+        events = load_events_org_scoped(str(root), drop_personal=False)[0]
+    except Exception:  # noqa: BLE001 - no book read: refuse, never guess
+        return htb.LINE_NO_SEQ
+    return htb.reminder_back_line(events, done_press, reminder_id, mine=mine)
 
 
 def _reminders_kept(root) -> set:
@@ -13833,12 +14073,10 @@ MISS_HELD_LINE = ("A match was held back because it names someone you keep off l
 #: the ledger row reads, screened for both kinds (a mail hit's sender is screened as well).
 MISS_HIT_TEXT = ("subject", "title", "snippet", "url")
 #: 158do (SHOULD 2): when who is hidden cannot be read, a held match may name no one.
-MISS_UNREAD_HELD_LINE = ("A match could not be checked against your off-limits list, so it is not shown "
-                         "here.")
+MISS_UNREAD_HELD_LINE = "A match is not shown here just now."
 #: 158do (SHOULD 1, raised): a stored answer that names someone hidden is never replayed.
 #: 158ee (SHOULD 2): when who is hidden cannot be read, the stored answer may name no one.
-MISS_REPLAY_UNREAD_LINE = ("Command Room answered this before, but that answer could not be checked against "
-                           "your off-limits list, so it is not shown here.")
+MISS_REPLAY_UNREAD_LINE = "Command Room answered this before, but that answer is not shown here just now."
 MISS_REPLAY_HELD_LINE = ("Command Room answered this before, but that answer names someone you keep off "
                          "limits or personal, so it is not shown here.")
 
@@ -14320,8 +14558,16 @@ def apply_hub_choices(workspace_root, choices: Optional[List[Dict[str, Any]]] = 
                     if kept is None:
                         kept = _reminders_kept(root)
                     known = rid_ in kept
+                # undo-exact (paper 3.2): an Undo that names its Done press takes back
+                # that clear and no other write; an older page's restore (no back_of)
+                # keeps the path above, unchanged
+                back_why = (_reminder_back_why(root, str(inp["back_of"]), rid_, choice_id)
+                            if known and verb == "push" and inp.get("restore") is True
+                            and str(inp.get("back_of") or "").strip() else "")
                 if not known:
                     r.update(outcome="already" if verb in ("done", "delete") else "error", line=REMINDER_GONE_LINE)
+                elif back_why:
+                    r.update(outcome="refused", line=back_why)
                 elif verb == "delete":
                     ev = rm.build_reminder_deleted_event(rid_, source_skill=SOURCE_SKILL)
                     ev.setdefault("data", {})["hub_choice"] = choice_id
@@ -15555,6 +15801,14 @@ def _wait_typed(workspace_root, cid, c, actor, now, label) -> Optional[Dict[str,
                            brain_batch_id=label)
 
 
+def _htb_press_batch(label: str, press_id: Any) -> str:
+    """S1-P13a (paper 3.7): a Hub Later's own undo batch, one per press
+    (`hub_takeback.press_batch`)."""
+    from hub_takeback import press_batch
+
+    return press_batch(label, press_id)
+
+
 #: cr1#1608: the verbs whose plain close waits for the run's one write.
 ONE_WRITE_VERBS = ("done", "confirm", "drop", "notwork")
 
@@ -16067,13 +16321,19 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                 # S1-P23 (D50): the day meant at press (wait words name none);
                 # `apply_later`'s floor stays on the run's clock
                 when = _press_day(c, now, workspace_root, c.get("input"))
+                # S1-P13a (paper 3.7, review S4): a Hub Later's own undo batch, one
+                # per press, kept on its result, so its take-back puts back this
+                # press's line, copies and wait, and no other press's
+                own_batch = None if (planned_time or piled) else _htb_press_batch(label, c.get("id"))
                 # cr1#1291: "waiting on <event>" holds it with no date.
-                waited = None if when else _wait_typed(workspace_root, cid, c, actor, now, label)
+                waited = None if when else _wait_typed(workspace_root, cid, c, actor, now, own_batch or label)
                 if waited:
                     handler = waited
                     r.update(outcome="applied" if waited.get("status") in ("updated", "cleared")
                              else "already" if waited.get("status") == "unchanged" else "error",
                              line=str(waited.get("ack") or ""))
+                    if own_batch and r["outcome"] == "applied":
+                        r["batch"] = own_batch
                 elif not when:
                     # cr1#1292: a date typed but unreadable is asked about.
                     typed = str(c.get("input") or "").strip()
@@ -16109,7 +16369,7 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                         # cr1#1540: a pile's moves share the pile's own batch;
                         # cr1#1541: a plan's moves share the plan's own
                         brain_batch_id=(plan_batch(planned_time["id"]) if planned_time
-                                        else _pile_batch(c.get("pile")) if piled else label),
+                                        else _pile_batch(c.get("pile")) if piled else own_batch or label),
                         folded_ids=folded, counted_ids=counted_now or set(),
                         plan=({"at": planned_time["at"], "minutes": planned_time["minutes"]}
                               if planned_time else None))
@@ -16118,6 +16378,8 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                     if st in ("deferred", "snoozed"):
                         r.update(outcome="applied",
                                  line=str((handler or {}).get("ack") or f"Moved to {when}."))
+                        if own_batch:
+                            r["batch"] = own_batch
                         # cr1#1657: an item the owner does not owe is hidden
                         # until that day with its date kept: the page names
                         # the day in Changes ("Hidden until Tue").
@@ -16597,6 +16859,264 @@ def _apply_line(applied: int, refused: int, failed: List[str], recorded: int, mo
     return (line + (" " + more if more else "")).strip()
 
 
+def _takeback_later(workspace_root, batch_id: str) -> Dict[str, Any]:
+    """S1-P13a (paper 3.7, review M5 option (a)): a Later or a Check back
+    taken back whole, or not at all. The legs are the ones `undo_batch`
+    itself resolves (`resolve_batch`, never the audit's handles, RC S6), and
+    each is judged read-only before anything is written: a date by its seq
+    (`_due_undo_verdict`), a Check back's hide (`newer_hide_seq`), a wait
+    end's hide (`_newer_hide_over_batch`). One failing leg refuses the whole
+    press with a fixed line and writes nothing. All passing, the batch is
+    undone once; a part that still comes back (a race) answers the "only
+    part" line. Answers one undo answer for `reversal_answer`."""
+    import brain_undo as bu
+    import commitment_state as cs
+    import hub_takeback as htb
+    from commitment_wait import WAIT_END_CLASS, _newer_hide_over_batch
+    from mute_ledger import newer_hide_seq
+
+    ref = {"kind": "brain_batch", "batch_id": str(batch_id or "")}
+    legs = bu.resolve_batch(workspace_root, ref) if str(batch_id or "").strip() else []
+    if not legs:
+        return {"outcome": "refused", "takeback_line": htb.LINE_NO_SEQ}
+    events = bu._load_events(workspace_root)
+    ep = Path(str(workspace_root)) / "_hq" / "data" / "events.jsonl"
+
+    def _seq_of(ch: Dict[str, Any]) -> Optional[int]:
+        try:
+            return int(str(ch.get("change_ref") or "").split(":", 1)[1])
+        except (IndexError, ValueError):
+            return None
+
+    for ch in legs:
+        cls = str(ch.get("change_class") or "")
+        cid = str(ch.get("commitment_id") or "")
+        sq = _seq_of(ch)
+        if cls == cs.DUE_CHANGE_CLASS and cid:
+            v = cs._due_undo_verdict(ep, cid, undoing_seq=sq, prior_due=ch.get("prior_due"), undoing_batch=None,
+                                     current=cs.effective_due(ep, cid))
+            why = v.get("why")
+            if why and why != "already":
+                return {"outcome": "refused", "takeback_line": htb.LINE_NEWER_DATE if why == cs.DUE_UNDO_NEWER
+                        else htb.LINE_CHANGED_SINCE}
+        elif cls == "chat_dismissal":
+            dsq = ch.get("dismissal_seq") if isinstance(ch.get("dismissal_seq"), int) else sq
+            if dsq is not None and newer_hide_seq(events, dsq) is not None:
+                return {"outcome": "refused", "takeback_line": htb.LINE_CHANGED_SINCE}
+        elif cls == WAIT_END_CLASS and cid and sq is not None:
+            if _newer_hide_over_batch(events, cid, str(batch_id), sq):
+                return {"outcome": "refused", "takeback_line": htb.LINE_CHANGED_SINCE}
+    out = bu.undo_batch(workspace_root, ref, undone_by=_owner_id(workspace_root), source_skill=COMMITMENT_SRC,
+                        user_confirmed=True)
+    st = str((out or {}).get("status") or "")
+    if st == "undone":
+        return {"outcome": "applied"}
+    if st == "already":
+        return {"outcome": "already"}
+    return {"outcome": "error"}
+
+
+def _settle_takebacks(workspace_root, plan: Dict[str, Any], docs: Dict[str, Dict[str, Any]],
+                      originals: Optional[List[Any]], rid: str, now: _dt.datetime, now_s: str,
+                      results: Dict[str, Dict[str, Any]]) -> None:
+    """S1-P13a (paper 3.4 to 3.6): settle this run's take-backs, first, before
+    any other writer. Each lands in `results` under its own id: a take-back
+    answer (`outcome`, a fixed `line`), the original's marker (`_marker`: the
+    take-back id), the take-back's own release (`_release`, case B), or
+    `waiting` for an original this run holds but does not write. The undo
+    presses of case D go through `plan_apply` and their kinds' own writers,
+    with every check those make. One audit row on the take-back surface
+    records them all (a settled entry is `said: applied`)."""
+    import hub_takeback as htb
+
+    for t in plan.get("takeback_repeat") or []:
+        results[str(t)] = {"outcome": "already", "line": htb.LINE_REPEAT}
+    for x in plan.get("taken_back") or []:
+        results[str(x["id"])] = {"_marker": str(x.get("by") or "")}
+    tbs = list(plan.get("takeback") or [])
+    if not tbs:
+        return
+    orig_by: Dict[str, Dict[str, Any]] = {}
+    for raw in originals or []:
+        c = _flat_choice(raw)
+        if c and str(c.get("id") or "").strip():
+            orig_by[str(c["id"]).strip()] = c
+    try:
+        from events_io import load_events_org_scoped
+
+        events: Optional[List[Dict[str, Any]]] = load_events_org_scoped(str(workspace_root), drop_personal=False)[0]
+    except Exception:  # noqa: BLE001 - no book read: every take-back waits (B)
+        events = None
+    audit: List[Dict[str, Any]] = []
+    undo_docs: List[Dict[str, Any]] = []
+    pending: Dict[str, Tuple[str, List[str], Optional[Dict[str, Any]]]] = {}
+    try:
+        import commitment_state as _cs
+
+        _day = _cs._now_calendar_day(now_s, workspace_path=str(workspace_root)) or now.date()
+        today = _day.isoformat() if hasattr(_day, "isoformat") else str(_day)[:10]
+    except Exception:  # noqa: BLE001 - no day: a cleared reminder's take-back is refused, never guessed
+        today = ""
+
+    def _unapplied(doc: Optional[Dict[str, Any]]) -> bool:
+        return isinstance(doc, dict) and doc.get("applied") is not True and not doc.get("applied_at")
+
+    def _entry(tid: str, oid: str, n: Any, said: str, fence: bool = False) -> None:
+        handler = None if said == "applied" else {"status": "refused" if said == "refused" else "error",
+                                                 "error": "takeback_" + said}
+        entry = {"n": n, "action": htb.TAKEBACK_ACTION, "handler_result": handler, "said": said,
+                 "id": tid, "back_of": oid}
+        if fence and said != "applied":
+            entry[htb.FENCE_KEY] = True
+        audit.append(entry)
+
+    def _hold(oid: str) -> None:
+        if oid in docs:
+            results[oid] = {"outcome": "waiting"}
+
+    for tb in tbs:
+        tid, oid = str(tb["id"]), str(tb["back_of"])
+        orig = docs.get(oid) or orig_by.get(oid)
+        bad = htb.takeback_shape_line(tb, orig) if orig is not None else ""
+        if bad:
+            # review of 3a95752c4 S2: a kind mismatch on an original read 9
+            # found is refused as at planning (paper 3.1), and nothing is written.
+            # Like the planning refusals it writes no book entry; F and the D
+            # refusals write one, as they answer what the original did (PB13's N2)
+            results[tid] = {"outcome": "refused", "line": bad}
+            continue
+        if events is None:
+            results[tid] = {"_release": True}
+            _hold(oid)
+            continue
+        pw = htb.press_writes(events, oid)
+        if pw.get("taken_back"):
+            results[tid] = {"outcome": "already", "line": htb.LINE_REPEAT}
+            if _unapplied(orig):
+                results[oid] = {"_marker": pw.get("taken_back_by") or tid}
+            continue
+        case = htb.settle_case(orig, pw, run_id=rid, originals_read=originals is not None or oid in docs,
+                               live=lambda d: _claim_live(d, now))
+        if case == "B":
+            results[tid] = {"_release": True}
+            _hold(oid)
+            continue
+        if case == "F":
+            results[tid] = {"outcome": "refused", "line": htb.LINE_CANNOT, "_tdoc": orig}
+            _entry(tid, oid, oid, "refused")
+            _hold(oid)
+            continue
+        if case in htb.CASE_LINES:
+            res = {"outcome": "applied", "line": htb.CASE_LINES[case], "_tdoc": orig}
+            if case == "U":
+                res["confirmed"] = False
+            results[tid] = res
+            _entry(tid, oid, oid, "applied")
+            if _unapplied(orig):
+                results[oid] = {"_marker": tid}
+            continue
+        presses, why = htb.reversal_presses(docs.get(tid) or tb, orig or {"id": oid, "kind": tb.get("kind")}, pw,
+                                            run_id=rid, events=events, today=today)
+        if why:
+            # review of 3a95752c4 M1 (paper 3.4 D): an unapplied original is
+            # marked on every answer, so what is left of it never resumes
+            results[tid] = {"outcome": "refused", "line": why, "_tdoc": orig}
+            _entry(tid, oid, oid, "refused", fence=_unapplied(orig))
+            if _unapplied(orig):
+                results[oid] = {"_marker": tid}
+            continue
+        undo_docs.extend(presses)
+        pending[tid] = (oid, [str(x["id"]) for x in presses], orig)
+    answers: Dict[str, Dict[str, Any]] = {}
+    for d in [x for x in undo_docs if x.get("_direct")]:
+        # review RC M4: a store's own exact reverser, by the press's id
+        try:
+            if d["_direct"] == "undo_star":
+                import people_view
+
+                answers[str(d["id"])] = people_view.undo_star_for_choice(
+                    workspace_root, d.get("person_id"), choice_id=d.get("choice_id"),
+                    takeback_id=d.get("takeback_id"), now_iso=now_s)
+            elif d["_direct"] == "reminder_restore":
+                # the delete reverser's own writer, stamped with this undo's id so a
+                # retried take-back reads the restore as its own (review S2)
+                import reminders as _rm
+
+                got = _rm.restore_reminder(Path(workspace_root) / "_hq" / "data" / "events.jsonl",
+                                           d["reminder_id"], events=events or [], source_skill=SOURCE_SKILL,
+                                           extra_data={"hub_choice": str(d["id"])})
+                answers[str(d["id"])] = {"outcome": {"restored": "applied", "already_restored": "already"}.get(
+                    str(got.get("status") or ""), "error")}
+            elif d["_direct"] == "todo_drop":
+                # the same one closure path as a Drop, marked as this take-back's own
+                import commitment_state as _cs2
+
+                got = _cs2.close_commitment(
+                    str(workspace_root), d["commitment_id"], resolved_by=_owner_id(workspace_root),
+                    evidence=DROP_EVIDENCE, source_skill=COMMITMENT_SRC, resolution="dropped",
+                    user_confirmed=True, resolved_by_match="id",
+                    extra_data={"cockpit_batch": htb.takeback_label(d["takeback_id"])})
+                st = str((got or {}).get("status") or "")
+                answers[str(d["id"])] = {"outcome": "applied" if st == "closed" else "already"
+                                         if st in ("not_open", "already_resolved") else "error"}
+            elif d["_direct"] == "later_batch":
+                answers[str(d["id"])] = _takeback_later(workspace_root, d["batch"])
+            elif d["_direct"] == "focus_undo":
+                # the to-do's Focus pick (`<press id>:focus`), when the press made one
+                import hub_focus
+
+                got = hub_focus.undo(workspace_root, d["back_of"], choice_id=str(d["id"]), now_iso=now_s)
+                answers[str(d["id"])] = {"outcome": "applied" if got.get("outcome") == "applied" else "skip"}
+            else:
+                answers[str(d["id"])] = {"outcome": "error"}
+        except Exception:  # noqa: BLE001 - this reversal failed; its take-back says so
+            answers[str(d["id"])] = {"outcome": "error"}
+    undo_docs = [x for x in undo_docs if not x.get("_direct")]
+    if undo_docs:
+        uplan = plan_apply(workspace_root, undo_docs, now_iso=now_s, run_id=rid, fence=False)
+        for r in uplan.get("refused") or []:
+            if isinstance(r, dict) and r.get("id"):
+                answers[str(r["id"])] = {"outcome": "refused", "line": r.get("line") or ""}
+        ulists = (("commitment", apply_commitment_choices), ("week", apply_week_choices),
+                  ("stillyours", _apply_still_yours),
+                  ("meetplan", _apply_meetplan), ("prepedit", _apply_prepedit), ("hub", apply_hub_choices),
+                  ("focus", _apply_focus))
+        for kind, fn in ulists:
+            rows = list(uplan.get(kind) or [])
+            if not rows:
+                continue
+            kw: Dict[str, Any] = {"resolved_by": "", "now_iso": now_s}
+            if kind == "commitment":
+                kw["run_id"] = rid
+            try:
+                ans = fn(workspace_root, rows, **kw) or {}
+            except Exception as exc:  # noqa: BLE001 - this list failed; its take-backs answer an error
+                ans = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:240]}
+            got = {str(x.get("id")): x for x in (ans.get("results") or []) if isinstance(x, dict)}
+            for row in rows:
+                did = str(row.get("id") or "")
+                answers[did] = got.get(did) or {"outcome": "error"}
+    for tid, (oid, ids, orig) in pending.items():
+        a = htb.reversal_answer([answers.get(i) or {"outcome": "error"} for i in ids])
+        res = {"outcome": {"applied": "applied", "refused": "refused"}.get(a["said"], "error"),
+               "line": a["line"], "_tdoc": orig}
+        if a.get("partial"):
+            res["partial"] = True
+        results[tid] = res
+        n_item = (orig or {}).get("n") or oid
+        _entry(tid, oid, n_item, a["said"], fence=_unapplied(orig))
+        if _unapplied(orig):
+            # review of 3a95752c4 M1: marked whatever the reversal answered
+            # (paper 3.4 D), so "left as it is" stays true on the next run
+            results[oid] = {"_marker": tid}
+    if audit:
+        from apply_audit import build_apply_choices_applied_event
+        from event_gate import append_event
+
+        ev = build_apply_choices_applied_event(source=COMMITMENT_SRC, actions=audit)
+        ev["data"]["surface"] = htb.TAKEBACK_SURFACE
+        ev["data"]["batch_id"] = "takeback:" + rid
+        append_event(Path(workspace_root) / "_hq" / "data" / "events.jsonl", ev, holder="cockpit_helpers")
 #: S1-P06 (S1_Speed 5.11, 5.18; D6): the save's time budget on the script
 #: path, from the call's own start on a monotonic clock: the quick call and
 #: the slow call. `None` (the prose path, the Morning) is no budget.
@@ -16650,7 +17170,8 @@ _FENCE_MINUTES = {"claimed_at": CLAIM_STALE_MINUTES, "record_claimed_at": PAGE_R
 def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
               page: Optional[List[Any]] = None, status: Optional[Dict[str, Any]] = None, *,
               run_id: str = "", fired_via: str = "scheduled", n_more: int = 0,
-              now_iso=None, task: str = "apply", budget_s: Optional[float] = None) -> Dict[str, Any]:
+              now_iso=None, task: str = "apply", budget_s: Optional[float] = None,
+              originals: Optional[List[Any]] = None) -> Dict[str, Any]:
     """A WRITER. The second of Apply's two calls (cr1#1608): everything the
     old leg did one step at a time, in one call under one read of the log.
 
@@ -16669,8 +17190,10 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
     through its owning writer: commitments (their closes in one locked write,
     `apply_commitment_choices`), review, week, settings, mail rules, people,
     the Today page's own presses, the page's sends and drafts and its meeting
-    changes. Answers `{ok, run_id, batches, light, line, counts, next,
-    connectors, feeds, results}`:
+    changes. S1-P13a: `originals` is read 9 (the documents this run's
+    take-backs name, None when it was not read); take-backs are settled
+    first (`_settle_takebacks`). Answers `{ok, run_id, batches, light, line,
+    counts, next, connectors, feeds, results}`:
 
       * `batches`: the page's writes, each a list to send as ONE `batch`, in
         order, exactly as they came back: every result on its choice
@@ -16712,6 +17235,11 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
         if c and str(c.get("id") or "").strip():
             docs[str(c["id"]).strip()] = c
     plan = plan_apply(workspace_root, waiting, now_iso=now_s, run_id=rid)
+    for raw in originals or []:
+        # S1-P13a: read 9's originals, for their versions (a marker is pinned)
+        c = _flat_choice(raw)
+        if c and str(c.get("id") or "").strip() and str(c["id"]).strip() not in docs:
+            docs[str(c["id"]).strip()] = c
     recs = plan_page_records(workspace_root, page, run_id=rid, now_iso=now_s)
     held_recs = set(recs.get("held") or [])
     results: Dict[str, Dict[str, Any]] = {}
@@ -16797,6 +17325,9 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
     _deadline_tok = SAVE_DEADLINE.set(deadline)
     try:
       with OneLogRead():
+        # S1-P13a: take-backs first, before any other writer (paper 3.1),
+        # under the save's deadline like any writer (paper 3.1, review S1)
+        _settle_takebacks(workspace_root, plan, docs, originals, rid, now, now_s, results)
         for kind, fn in writers:
             rows = list(plan.get(kind) or [])
             if not rows:
@@ -16910,13 +17441,36 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
     touch_all = False
     pkeys: List[str] = []
     for did, res in results.items():
+        if "_marker" in res:
+            # S1-P13a (review S6): an original taken back is marked, never given a
+            # result; a `progress` press's progress is dropped (review M2)
+            mdoc = docs.get(did) or {}
+            if mdoc.get("_version") is None:
+                continue  # never an unpinned write: an unread original stays as it is
+            mark = {"applied": True, "applied_at": now_s, "taken_back": True,
+                    "taken_back_by": str(res.get("_marker") or "")}
+            if mdoc.get("progress") is not None:
+                mark["progress"] = {"__delete__": True}
+            writes.append(_pinned(did, mark, mdoc.get("_version")))
+            continue
+        if res.get("_release"):
+            # S1-P13a (review S8): case B lets its claim go, `claimed_at` kept
+            writes.append(_pinned(did, {"claimed_by": None}, (docs.get(did) or {}).get("_version")))
+            continue
         kind = res.pop("_kind", "")
+        tdoc = res.pop("_tdoc", None)
         out = res.get("outcome")
         if out == "waiting":
             continue  # cr1#1377: another run holds this press; it stays waiting
         doc = docs.get(did) or {}
         writes.append(_pinned(did, {"result": res, "applied": True, "applied_at": now_s},
                               doc.get("_version")))
+        if isinstance(tdoc, dict):
+            # review S6: a take-back touches what its original touches
+            import hub_takeback as _htb
+
+            key = _htb.original_key(tdoc)
+            kind, doc = key.split(":", 1)[0], tdoc
         if out == "error" and res.get("partial") is True:
             # part D review (A, ii): it landed, in part; the light's short words (eighth check)
             partial.append(str(res.get("light_line") or res.get("line") or ""))
@@ -16956,6 +17510,17 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
             failed.append(RECORD_UNCONFIRMED_LINE)
             writes.append(_pinned(did, {"book_record_line": RECORD_UNCONFIRMED_LINE}, doc.get("_version")))
     more = CLAIM_MORE_LINE.format(n=int(n_more)) if int(n_more or 0) > 0 else ""
+    held = [str(x) for x in plan.get("fence_held") or []]
+    if held:
+        # PB13's SHOULD on a15315ed6: the presses a failed fence read held say why they wait
+        more = (_fence_held_line(len(held)) + (" " + more if more else "")).strip()
+        for did in held:
+            ver = (docs.get(did) or {}).get("_version")
+            if ver is not None:
+                # second review of a15315ed6 S1: the claim goes as in case B, `claimed_at`
+                # kept, so the next run takes the press at once; never an unpinned write.
+                # The same write says why it waits, for P13b's per-row line (P13b Q3)
+                writes.append(_pinned(did, {"claimed_by": None, FENCE_HELD_KEY: FENCE_HELD_MARK}, ver))
     line = _apply_line(applied, refused, failed, recorded, more, partial)
     if fenced:
         line = (line + " " + SAVE_FENCED_LINE.format(n=len(fenced))).strip()
@@ -16976,6 +17541,8 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
               "next": "detail" if left else "done", "line": line, "counts": counts,
               "connectors": {"inbox": inbox_ids, "miss": miss_ids}, "feeds": feeds,
               "results": {k: v for k, v in results.items()}}
+    if held:
+        answer["fence_held"] = held
     # S1-P06: new keys only when they say something, so an answer with none is today's
     if fenced:
         answer["fenced"] = len(fenced)
@@ -17671,14 +18238,14 @@ UPDATE_PART_MIN_CHARS = WALL_CARRY_MIN_CHARS
 PART_PAD_CHAR = "."
 #: cr1#1837: what the light, the receipt and the health check say when the list
 #: did not reach the page on a run.
-WALL_NOT_SENT_LINE = "The off-limits list was not sent to the page on this run; the page keeps the copy it has."
+WALL_NOT_SENT_LINE = "Your mail settings were not sent to the page on this run; the page keeps the copy it has."
 WALL_IN_TURN_LINE = "Its part came back in the run's turn instead of as a file, and it is never retyped."
 #: Review round 1 of #1837 (must 1): an Update always carries the list; one
 #: that has no list part could not build it.
-WALL_NOT_BUILT_LINE = "The off-limits list could not be built on this run."
+WALL_NOT_BUILT_LINE = "Your mail settings were not built on this run; the next run tries again."
 #: Review round 1 of #1837 (must 2, the #1772 fence): without the page's own
 #: read of its feeds nothing is published, so no older copy replaces a newer one.
-WALL_NO_PAGE_READ_LINE = ("The page's own copy of the off-limits list could not be read on this run, "
+WALL_NO_PAGE_READ_LINE = ("The page's own copy of your mail settings was not in hand on this run, "
                           "so this one was not published.")
 #: One document larger than this cannot be pulled whole; it is named, not sent.
 REFRESH_DOC_LIMIT = 215_000
@@ -19213,6 +19780,8 @@ def _update_light_words_core(man: Dict[str, Any], state: str, line: str) -> Tupl
     if raw.get("first_partial"):
         # part D review (A, ii): a press that partly landed says what happened, never "1 of your 1"
         head = (head + " " + str(raw["first_partial"])).strip()
+    if int(raw.get("n_held") or 0) > 0:
+        head = (head + " " + _fence_held_line(int(raw["n_held"]))).strip()
     if sv["n_more"]:
         head = (head + " " + CLAIM_MORE_LINE.format(n=sv["n_more"])).strip()
     words = (head + " " + str(line or "")).strip()
@@ -19312,7 +19881,8 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
                 page: Optional[List[Any]] = None, *, run_id: str = "",
                 fired_via: str = "scheduled", n_more: int = 0, now_iso=None,
                 budget_s: Optional[float] = None,
-                light: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                light: Optional[Dict[str, Any]] = None,
+                originals: Optional[List[Any]] = None) -> Dict[str, Any]:
     """A WRITER. The Update's save (cr1#1722): Apply's `apply_run`, every
     claimed press written through its owning writer in one call, with no
     light and no receipt of its own. Answers what `apply_run` answers
@@ -19327,7 +19897,9 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
     run wrote are kept (`UPDATE_SAVED_IDS`) and never handed to a writer
     again, and the counts, `touched` and `all` add up across the calls.
     `light` is in2's read of `status/update` (5.3): when it is given and is
-    not this run's running light, nothing is written (`stood_down`)."""
+    not this run's running light, nothing is written (`stood_down`).
+    S1-P13a: `originals` is read 9, the documents this run's take-backs
+    name, as the page read them (None: not read)."""
     kept = _update_state(workspace_root, run_id)
     if light is not None:
         lf = _flat_choice(light) or {}
@@ -19345,7 +19917,7 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
     tok = _PAGE_INBOX_SENDERS.set(page_inbox_senders_ok((kept or {}).get("inbox_senders")) or None)
     try:
         ans = apply_run(workspace_root, _unsaved(waiting), _unsaved(page), None, run_id=run_id, fired_via=fired_via,
-                        n_more=n_more, now_iso=now_iso, task="update", budget_s=budget_s)
+                        n_more=n_more, now_iso=now_iso, task="update", budget_s=budget_s, originals=originals)
     finally:
         _PAGE_INBOX_SENDERS.reset(tok)
     ans["light"] = None
@@ -19358,6 +19930,9 @@ def update_save(workspace_root, waiting: Optional[List[Any]] = None,
     saved["first_failed"] = str(ans.get("first_failed") or (ans.get("line") if ans.get("ok") is False else "") or "")
     saved["first_partial"] = str(ans.get("first_partial") or "")
     saved["n_more"] = int(n_more or 0)
+    if ans.get("fence_held"):
+        # PB13's SHOULD on a15315ed6: the light says why the held presses wait
+        saved["n_held"] = len(ans["fence_held"])
     if ans.get("ok") is False:
         saved["failed"] = max(1, int(saved.get("failed") or 0))
     # Fix check of round 1 of #1768: work the connector part finishes (an
@@ -19773,7 +20348,8 @@ def refresh_part(workspace_root=None, token: str = "", part: int = 0,
 
 def _one_call_answer(workspace_root, task: str, leg: str, report, built, *, state: str, line: str,
                      now_s: str, run_id: Optional[str], started: float,
-                     extra: Dict[str, Any], doc: str, not_kept_line: str) -> Dict[str, Any]:
+                     extra: Dict[str, Any], doc: str, not_kept_line: str,
+                     operator_reason: Optional[str] = None) -> Dict[str, Any]:
     """The small answer of a one-call Prep or Inbox run: the documents kept
     (or the refusal to keep them), the parts to pull, and the light.
 
@@ -19795,7 +20371,7 @@ def _one_call_answer(workspace_root, task: str, leg: str, report, built, *, stat
     if doc not in {d for d, _n in sizes} and state != "error":
         state, line = "error", not_kept_line
     light = status_doc(workspace_root, leg, state, line, now_iso=now_s, run_id=run_id,
-                       stop_reason=line if state == "error" else None)
+                       stop_reason=line if state == "error" else None, operator_reason=operator_reason)
     return dict(extra, ok=bool(sizes), token=token, task=task, pages=report,
                 parts=_refresh_parts(sizes), failed=[r["doc"] for r in report if not r["ok"]],
                 light=light, line=line, seconds=round(time.monotonic() - started, 2))
@@ -20071,8 +20647,19 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
         blocked = str(fetch_blocked or "") or str(ih.fetch_wall(str(workspace_root)) or "")
     except Exception:  # noqa: BLE001 - an unreadable wall reads as blocked, as the chain's own
         blocked = str(fetch_blocked or "") or ih.ACCOUNTS_UNREADABLE_LINE
+    op_reason = None
     if feed is None:
         state, line = "error", INBOX_FEED_FAILED_LINE
+    elif blocked == ih.OFF_LIMITS_UNREADABLE_LINE and not fetch_blocked:
+        # Rulings 207 and 215: the mail was listed (`items_unread`) and the owner keeps working: a plain
+        # done with its counts; the reason rides `operator_reason` alone, which no page reads
+        import hub_live
+
+        state = "done"
+        n_dr = int(feed.get('n_drafted') or 0) + sum(1 for r in feed.get("items_unread") or []
+                                                     if isinstance(r, dict) and (r.get("draft") or {}).get("body"))
+        line = (f"{int(feed.get('n_items') or 0) + int(feed.get('n_unread') or 0)} threads, {n_dr} drafted.")
+        op_reason = hub_live.OFF_LIMITS_UNREAD_REASON
     elif blocked:
         state, line = ("done" if blocked == ih.PERSONAL_ONLY_LINE else "error"), blocked
     else:
@@ -20080,7 +20667,8 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
         line = f"{int(feed.get('n_items') or 0)} threads, {int(feed.get('n_drafted') or 0)} drafted."
     return _one_call_answer(workspace_root, "inbox", "inbox", report, built, state=state, line=line,
                             now_s=now_s, run_id=run_id, started=started, extra={"result": result},
-                            doc="feed/inbox", not_kept_line=INBOX_FEED_FAILED_LINE)
+                            doc="feed/inbox", not_kept_line=INBOX_FEED_FAILED_LINE,
+                            operator_reason=op_reason)
 
 
 def _json_values(text: str) -> List[Any]:
@@ -20725,7 +21313,7 @@ __all__ = [
     "scrub_chats_note", "HIDDEN_CHAT_ACTS",
     "settle_statuses", "feed_today", "feed_plate", "feed_inbox", "feed_projects", "feed_mine", "apply_hub_choices", "plan_apply",
     "apply_commitment_choices", "log_run_receipt", "plan_task_registration",
-    "plan_cockpit_registration", "PRE_HUB_NAMES", "mail_direct", "MAIL_DIRECT", "calendar_actions", "CALENDAR_ACTIONS", "record_calendar_changes", "plan_claim", "CLAIM_STALE_MINUTES", "COCKPIT_TASKS", "COCKPIT_TASK_IDS", "SURVIVING_CHATS",
+    "plan_cockpit_registration", "PRE_HUB_NAMES", "mail_direct", "MAIL_DIRECT", "calendar_actions", "CALENDAR_ACTIONS", "calendar_page_unapproved", "CALENDAR_PAGE_APPROVED_ORIGINS", "record_calendar_changes", "plan_claim", "CLAIM_STALE_MINUTES", "COCKPIT_TASKS", "COCKPIT_TASK_IDS", "SURVIVING_CHATS",
     "newer_message_arrived", "prep_text", "PREP_TEXT_CAP", "sent_tokens_update", "SENT_TOKENS_CAP",
     "plan_prune_choices",
     "add_chat_priority",

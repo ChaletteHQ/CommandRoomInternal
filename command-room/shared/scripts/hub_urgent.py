@@ -80,7 +80,7 @@ NOTHING_URGENT_FREE_LINE = "Nothing urgent. {free} free before your next meeting
 NOTHING_URGENT_CLEAR_LINE = "Nothing urgent, and no more meetings today."
 #: Review round 1 of #1819: an Urgent held because the off-limits list could
 #: not be read never says "Nothing urgent".
-URGENT_HELD_LINE = "Urgent names nobody just now: the off-limits list could not be loaded. The next Update tries again."
+URGENT_HELD_LINE = "Urgent names nobody just now. The next Update tries again."
 
 #: Invite answers that still wait on the owner. Anything else (accepted,
 #: declined, tentative) has been answered.

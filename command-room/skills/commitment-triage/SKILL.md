@@ -181,9 +181,21 @@ apply-choices — see its commitment-triage entry for the exact calls):
   someone hidden, or it cannot be checked), say the line only: do not
   retry in other words or through another writer, and do not repeat the note;
   there is nothing to take back.
-  "Take that back" or a bare `undo`: `brain_undo.undo_batch` with the
+  "Take that back" or a bare `undo`: `brain_undo.undo_note_batch` with the
   answer's `batch_ref` (`user_confirmed=True`), then say
-  `brain_undo.undo_receipt_lines`; a newer write on the item refuses it.
+  `brain_undo.undo_receipt_lines`; a newer write on the item refuses it, and a
+  handle that is not a note's is refused (`not_a_note_batch`: say its `line`).
+  On a merged seat all three run through the doors, never in a shell
+  (DOORHELP9): the note is `plan run_writer` naming
+  `commitment_state:add_commitment_note` with `{"commitment_id": "<id>",
+  "note": "<note>", "noted_by": "<owner id>", "screen_hidden": true,
+  "source_skill": "commitment-triage", "workspace_root": "<WS>"}`; the Take
+  back is `plan run_writer` naming `brain_undo:undo_note_batch` with
+  `{"batch_ref": <the answer's batch_ref>, "source_skill": "commitment-triage",
+  "undone_by": "<owner id>", "user_confirmed": true, "workspace_root": "<WS>"}`;
+  and its sentences are `plan run_helper` naming `brain_undo:undo_receipt_lines`
+  with `{"undo_result": <that answer's result>, "workspace_root": "<WS>"}`.
+  Each answer's `result` is the same dict the call returns in a shell.
 
 Prose around these uses the SAME words as the verb rows — fix wording,
 reassign, split (F-13 P2a).

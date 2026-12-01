@@ -232,15 +232,13 @@ def trigger_map_reading(workspace_root=None, env=None) -> dict:
         base = _Path(root)
         config = base / "_hq" / "workspace_config.json"
         if config.exists():
-            # MF-M2-17: present is not the same as readable.
-            import json as _json
+            # MF-M2-17: present is not the same as readable. cr1#1512: read
+            # as every reader reads it, so a byte-order mark is not unreadable
+            from workspace_config_io import ConfigUnreadable, read_config
 
             try:
-                parsed = _json.loads(config.read_text(encoding="utf-8"))
-            except (OSError, ValueError, UnicodeDecodeError):
-                return {"ok": False, "rows": {}, "via": None,
-                        "reason": "config_unreadable"}
-            if not isinstance(parsed, dict):
+                read_config(config)
+            except ConfigUnreadable:
                 return {"ok": False, "rows": {}, "via": None,
                         "reason": "config_unreadable"}
             reachable = True

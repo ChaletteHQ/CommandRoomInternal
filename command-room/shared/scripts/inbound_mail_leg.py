@@ -134,10 +134,11 @@ OFF_LIMITS_HELD_REASON = ("your off-limits list could not be read, so no new "
                           "mail was read")
 HELD_REASON_FIELD = "held_reason"
 HELD_OFF_LIMITS = "off_limits_unreadable"
-HELD_LINE = ("New mail was not read this time because your off-limits list "
-             "could not be read, so nothing was opened or closed from it. Once "
-             "the list is readable again, the next pass reads the mail held "
-             "back, up to 30 days of it.")
+#: Ruling 222: owner-facing, calm, no list named; the receipt keeps
+#: OFF_LIMITS_HELD_REASON for the operator.
+HELD_LINE = ("New mail is paused for now, so nothing was opened or closed from "
+             "it. Once your mail settings are restored, the next pass catches "
+             "up on the mail held back, up to 30 days of it.")
 
 
 #: cr1#1939 (158dt R1): the people record cannot be read, so who is off limits,

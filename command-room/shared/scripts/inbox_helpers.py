@@ -599,7 +599,15 @@ def mail_seams(workspace_root: str,
                     seam["reason"] = TOOLS_NOT_LOADED_REASON
     if accounts is not None:
         # IDENT1 I-12 (2): the fetch runs once per linked account.
-        out["fetch_plan"], line = fetch_plan_and_line(workspace_root, accounts)
+        # Ruling 207: while the off-limits list cannot be read the run lists and triages its mail
+        # as any other (`listing_only`), flagged, with its drafts held by the writer (`_drafts_held`)
+        out["fetch_plan"], line = fetch_plan_and_line(workspace_root, accounts, listing_only=True)
+        if not _off_limits_readable(workspace_root):
+            out["off_limits_unread"] = True
+        # rulings 205 and 215: the run drafts no reply while the switch holds (its writer holds any it
+        # passes), and says nothing about it
+        if drafts_paused(workspace_root):
+            out["drafts_paused"] = True
         out["n_accounts"] = len(out["fetch_plan"])
         if not out["fetch_plan"]:
             # cr1#1226: nothing is read; the fire passes this line as its
@@ -1104,6 +1112,9 @@ def render_inbox_page(workspace_root: str, data_view: Dict[str, Any], *,
     from widget_transport import _safe_filename
 
     data_view = quiet_sub_header(data_view)
+    # Ruling 205: while the off-limits list cannot be read no reply draft is drawn or offered
+    if drafts_paused(workspace_root):
+        data_view = _view_drafts_held(data_view)
     with _captured_appends() as captured, _base_cwd():
         html = render_chat_output_widget(data_view, wrapper=wrapper)
         validate_rendered_widget(html, surface=data_view.get("surface"))
@@ -1515,8 +1526,7 @@ ACCOUNTS_UNREADABLE_LINE = ("Your mail was not read this time, because your "
 #: cr1#1830 / cr1#1831: the off-limits list is there but cannot be read, so
 #: nothing read may be listed, drafted or captured. The page's live wall says
 #: the same words (`hub_live.OFF_LIMITS_UNREADABLE_LINE`).
-OFF_LIMITS_UNREADABLE_LINE = ("Your off-limits list could not be read, so no new mail "
-                              "is listed here.")
+OFF_LIMITS_UNREADABLE_LINE = "No new mail is listed here just now."
 #: the lines this module composes for an empty plan; the inbox says them
 FETCH_PLAN_LINES = (PERSONAL_ONLY_LINE, ACCOUNTS_UNREADABLE_LINE, OFF_LIMITS_UNREADABLE_LINE)
 
@@ -1552,7 +1562,8 @@ def fetch_plan(workspace_root: str, accounts: Optional[List[Any]]) -> List[Dict[
 
 
 def fetch_plan_and_line(workspace_root: str,
-                        accounts: Optional[List[Any]]) -> tuple:
+                        accounts: Optional[List[Any]], *,
+                        listing_only: bool = False) -> tuple:
     """The mail fetch, once per linked account (the connector's own rule:
     never answer from the primary account alone when several are linked).
 
@@ -1580,8 +1591,13 @@ def fetch_plan_and_line(workspace_root: str,
 
     cr1#1939 (158dt R1): a people record that cannot be read is `[]` with
     the account-settings line, before anything is fetched: the account
-    settings and who is off limits live in it."""
-    if not _off_limits_readable(workspace_root):
+    settings and who is off limits live in it.
+
+    Rulings 205 and 207 (cr1#2021 follow-up): `listing_only=True` skips that one check, and only that
+    one: the Hub page's own live listing (`hub_live.wall`'s `degraded` part) and the Inbox run's seam
+    answer (`mail_seams`, flagged `off_limits_unread`, its drafts held by the writer) may list the
+    mailboxes while the off-limits list is unread. Every other caller keeps the default and reads nothing."""
+    if not listing_only and not _off_limits_readable(workspace_root):
         return [], OFF_LIMITS_UNREADABLE_LINE
     if not _people_record_readable(workspace_root):
         return [], ACCOUNTS_UNREADABLE_LINE
@@ -1693,7 +1709,8 @@ def _confirmed_plan(block: Dict[str, Any], records: List[Dict[str, Any]],
 
 
 def fetch_wall(workspace_root: str, *, seams: Optional[Dict[str, Any]] = None,
-               accounts_seen: Optional[List[Any]] = None) -> Optional[str]:
+               accounts_seen: Optional[List[Any]] = None,
+               listing_only: bool = False) -> Optional[str]:
     """cr1#1226 review: the line to block the inbox read with, or None.
 
     The writer asks this before it processes anything, so the wall does not
@@ -1702,16 +1719,86 @@ def fetch_wall(workspace_root: str, *, seams: Optional[Dict[str, Any]] = None,
     connector, every classified mailbox personal, unreadable settings), no
     fetched item is processed. cr1#1831: nor when the off-limits list is
     there but cannot be read: who may be listed is then unknown. cr1#1939:
-    nor when the people record cannot be read (the account-settings line)."""
-    if not _off_limits_readable(workspace_root):
+    nor when the people record cannot be read (the account-settings line).
+
+    Ruling 207: `listing_only=True` (the Inbox writer's item gate alone) lets an unread list through,
+    so the run's mail is listed and triaged as any other; the writer then holds its drafts and its
+    book writes. Every other caller (the Urgent base, the run's light) keeps the default and holds."""
+    if not listing_only and not _off_limits_readable(workspace_root):
         return OFF_LIMITS_UNREADABLE_LINE
     if not _people_record_readable(workspace_root):
         return ACCOUNTS_UNREADABLE_LINE
     if isinstance(seams, dict) and seams.get("fetch_plan") == []:
         return seams.get("fetch_blocked") or PERSONAL_ONLY_LINE
     plan, line = fetch_plan_and_line(
-        workspace_root, list(accounts_seen) if accounts_seen is not None else None)
+        workspace_root, list(accounts_seen) if accounts_seen is not None else None,
+        listing_only=listing_only)
     return None if plan else (line or PERSONAL_ONLY_LINE)
+
+
+#: Ruling 205's send and draft hold while the off-limits list cannot be read, as ONE switch (ruling 215).
+#: OFF by ruling 216 (the owner): replies and sends go out as normal while the list is unread; the
+#: personal-side people (ruling 180) stay held by the screen either way. True holds every reply (no draft
+#: written, no Send or Draft offered or carried out), silently. The page reads it from the wall's
+#: `degraded.replies_held` (hub_live) and holds when that is missing (fail closed).
+REPLIES_HELD_WHILE_OFF_LIMITS_UNREAD = False
+
+
+def drafts_paused(workspace_root) -> bool:
+    """Ruling 205/215: True while the off-limits list cannot be read and the switch holds. Every reply
+    draft is held then: the Inbox run's items (`_drafts_held`), inbox-triage's brief (`triage_config`,
+    `render_inbox_page`) and every typed Send or Draft (no row carries those actions). Nothing says so
+    to the owner (ruling 215): the reason is kept for operators only (the light's `operator_reason`,
+    the receipt's `off_limits_unread`)."""
+    return bool(REPLIES_HELD_WHILE_OFF_LIMITS_UNREAD) and not _off_limits_readable(workspace_root)
+
+
+def _view_drafts_held(data_view: Any) -> Any:
+    """Ruling 205: a data view with every drafted reply taken off its rows and Send and Draft out of
+    their actions, for a page rendered while the off-limits list cannot be read."""
+    if not isinstance(data_view, dict):
+        return data_view
+    out = dict(data_view)
+    secs = []
+    for sec in data_view.get("sections") or []:
+        if not isinstance(sec, dict):
+            secs.append(sec)
+            continue
+        rows = []
+        for it in sec.get("items") or []:
+            if isinstance(it, dict):
+                it = {k: v for k, v in it.items() if k not in ("draft", "body_lines") + tuple(DRAFT_ALIAS_KEYS)}
+                if isinstance(it.get("actions"), list):
+                    it["actions"] = [a for a in it["actions"]
+                                     if str(a).strip().lower().split(" ")[-1] not in ("send", "draft")]
+                # no reply target either: without To the row is not email-shaped, so the renderer's
+                # FB-17 rule asks for no Send / Draft card (chat_output_renderer.DataShapeError)
+                md = it.get("metadata")
+                if isinstance(md, dict):
+                    it["metadata"] = {k: v for k, v in md.items() if k not in ("To", "Cc")}
+                elif isinstance(md, list):
+                    it["metadata"] = [kv for kv in md
+                                      if not (isinstance(kv, (list, tuple)) and kv and kv[0] in ("To", "Cc"))]
+            rows.append(it)
+        secs.append(dict(sec, items=rows))
+    if "sections" in data_view:
+        out["sections"] = secs
+    return out
+
+
+def _drafts_held(items: Optional[List[Any]]) -> List[Dict[str, Any]]:
+    """Ruling 207: the run's mail while the off-limits list cannot be read, with every drafted reply
+    taken off (`draft`, `body_lines`, each `DRAFT_ALIAS_KEYS` name) and Send and Draft out of its
+    actions: replies are paused until the list loads, so nothing is drafted into the page or the book."""
+    out: List[Dict[str, Any]] = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        row = {k: v for k, v in it.items() if k not in ("draft", "body_lines") + tuple(DRAFT_ALIAS_KEYS)}
+        if isinstance(row.get("actions"), list):
+            row["actions"] = [a for a in row["actions"] if a not in ("send", "draft")]
+        out.append(row)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -2840,9 +2927,13 @@ def run_inbox_surface(workspace_root: str, *,
     # When the workspace's own plan reads nothing (a personal mail connector,
     # every classified mailbox personal, unreadable settings), or the seam
     # answer says so, no fetched item is processed.
-    walled = fetch_wall(root, seams=seams, accounts_seen=accounts_seen)
+    walled = fetch_wall(root, seams=seams, accounts_seen=accounts_seen, listing_only=True)
     if walled:
         fetch_blocked, items, n_accounts = walled, [], 0
+    elif drafts_paused(root):
+        # Ruling 207: listed and triaged as any other mail, its drafts held while the switch holds (215);
+        # capture and reconcile below stay held (`plan_inbound_capture`, `_without_off_limits`)
+        items = _drafts_held(items)
     if n_accounts is None:
         if accounts_seen is not None:
             n_accounts = len(list(accounts_seen)) or 1
@@ -2944,6 +3035,8 @@ def run_inbox_surface(workspace_root: str, *,
     extra.update(delivery.get("receipt_flags") or {})
     if rerun_of:
         extra[_rerun_field()] = rerun_of
+    if not fetch_blocked and not _off_limits_readable(root):
+        extra["off_limits_unread"] = True   # rulings 207 and 215: operator-only; never said to the owner
     duration = _elapsed_ms(fire_started_at)
     tele = telemetry if isinstance(telemetry, dict) else pack_run_telemetry(
         root, prompt_text=prompt_text,
@@ -3159,9 +3252,15 @@ def triage_config(workspace_root: str, *,
     """
     from skill_config_writer import get_config, is_configured
 
-    return {"config": dict(get_config(workspace_root, skill_name,
-                                      dict(defaults or {}))),
-            "configured": bool(is_configured(workspace_root, skill_name))}
+    out = {"config": dict(get_config(workspace_root, skill_name,
+                                     dict(defaults or {}))),
+           "configured": bool(is_configured(workspace_root, skill_name))}
+    # Rulings 205 and 215: while the off-limits list cannot be read and the switch holds the fire is brief
+    # only, whatever was saved (nothing is saved here), and it says nothing about why
+    if skill_name == "inbox-triage" and drafts_paused(workspace_root):
+        out["config"]["default_action"] = "brief_only"
+        out["drafts_paused"] = True
+    return out
 
 
 def gate_reply(workspace_root: str, *, text: str = "",

@@ -190,6 +190,57 @@ def unstar(workspace_root, person_id: Any, *, choice_id: Optional[str] = None,
     return _write(workspace_root, mutate)
 
 
+def undo_star_for_choice(workspace_root, person_id: Any, *, choice_id: str, takeback_id: str,
+                         now_iso: Optional[str] = None) -> Dict[str, Any]:
+    """S1-P13a (review RC M4): take back exactly the star or unstar press
+    `choice_id` wrote, inside this store's lock, stamped with the take-back's
+    id, and only while that write still stands. Never `unstar`, which ends
+    every live star on the person, whoever wrote it.
+
+    A star taken back: the row naming `choice_id` is unstarred
+    (`unstarred_by` the take-back). An unstar taken back: the person is
+    starred again (a new row whose `choice_id` is the take-back), unless a
+    newer star stands. Answers `{outcome, line}`: `applied`; `already` when
+    this take-back already did it; `refused` with `changed` when the press's
+    write no longer stands (unstarred or starred again by another press), or
+    `not_found` when no row names the press. Its lines name nobody."""
+    pid = str(person_id or "").strip()
+    cid = str(choice_id or "").strip()
+    tid = str(takeback_id or "").strip()
+    now = _iso(_now(now_iso))
+    if not pid or not cid or not tid:
+        return {"outcome": "refused", "reason": "not_found", "line": "That star is not on file; nothing was written."}
+
+    def mutate(store):
+        rows = [r for r in store["people"] if isinstance(r, dict) and r.get("person_id") == pid]
+        mine = [r for r in rows if str(r.get("choice_id") or "") == cid]
+        if mine:
+            # the press starred the person
+            if any(str(r.get("unstarred_by") or "") == tid for r in mine):
+                return {"outcome": "already", "line": "Already taken back; nothing was written."}, False
+            live = [r for r in mine if not r.get("unstarred_at")]
+            if not live:
+                return {"outcome": "refused", "reason": "changed",
+                        "line": "That star was changed since; nothing was written."}, False
+            for r in live:
+                r["unstarred_at"] = now
+                r["unstarred_by"] = tid
+            return {"outcome": "applied", "line": "Taken back."}, True
+        ended = [r for r in rows if str(r.get("unstarred_by") or "") == cid]
+        if not ended:
+            return {"outcome": "refused", "reason": "not_found",
+                    "line": "That star is not on file; nothing was written."}, False
+        if any(str(r.get("choice_id") or "") == tid for r in rows):
+            return {"outcome": "already", "line": "Already taken back; nothing was written."}, False
+        if any(not r.get("unstarred_at") for r in rows):
+            return {"outcome": "refused", "reason": "changed",
+                    "line": "That star was changed since; nothing was written."}, False
+        store["people"].append({"person_id": pid, "starred_at": now, "choice_id": tid, "restarred_of": cid})
+        return {"outcome": "applied", "line": "Taken back."}, True
+
+    return _write(workspace_root, mutate)
+
+
 VERBS = ("star", "unstar")
 
 

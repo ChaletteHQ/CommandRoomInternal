@@ -107,7 +107,21 @@ OPEN_LIST_FILE = "open_list.json"
 #: `unresolved_names`, which the indexes read.
 #: 3 (cr1#1013): a row's source also keeps its pointer and the step that
 #: wrote it, so a list written before that is rebuilt rather than read.
-OPEN_LIST_VERSION = 3
+#: 4 (S0-P8): each row also carries `kind`, and the typed parties
+#: (`TYPED_ROW_KEYS`) when the book has them, so a version-3 file, which has
+#: no `kind`, is counted from the log until the next rebuild.
+OPEN_LIST_VERSION = 4
+#: S0-P8: the typed parties a row carries, spelled as the book spells them:
+#: the typed holder (`owner_external`, else `owner_name`) only when the row
+#: has no `owner_id`, and the scalar typed counterparty when F-28 keeps it.
+#: On the row, `owner_name` means a typed holder only. The row is a raw
+#: server-side store, like `title` and `unresolved_names`: no reader takes
+#: these keys straight off it. They reach a surface only through
+#: `people_of.people_of(row, ctx, obj="open_list_row")` and the hidden
+#: verdict (S0 5.4 rule 7), and `query` and the indexes' views leave them out.
+TYPED_ROW_KEYS = ("owner_external", "owner_name", "counterparty_name")
+#: S0 5.12's name cap, on each typed value the row keeps.
+TYPED_NAME_CAP = 120
 #: The Maintenance job that rebuilds the list.
 JOB_ID = "open-list"
 
@@ -336,6 +350,45 @@ def _unresolved_names(d: dict) -> dict:
     return out
 
 
+def _typed_parties(ev: dict, ws: Path) -> dict:
+    """S0-P8: the typed parties of one projected promise, as `TYPED_ROW_KEYS`
+    spells them; absent keys when there are none.
+
+    - The typed holder only when the open list's own owner reader
+      (`_commitment_field(ev, "owner_id")`, the row's `owner_id`) finds no
+      id (S0 5.4 order): the reassign fold and the give verb write
+      `owner_name` beside a linked holder's id, and that label is no typed
+      party. `owner_external` first, then `owner_name`, each from `data`
+      and then the top level, the order `people_of`'s commitment reader
+      takes.
+    - The scalar `counterparty_name` only when
+      `commitment_parties.counterparty_names` keeps it (F-28): a name that
+      resolves to a counterparty id already on the row is that person
+      written twice, never a typed party."""
+    from cru_match import _commitment_field
+    from commitment_parties import counterparty_names
+    d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+    out: dict = {}
+    if not _commitment_field(ev, "owner_id"):
+        for key in ("owner_external", "owner_name"):
+            val = next((v.strip() for v in (d.get(key), ev.get(key))
+                        if isinstance(v, str) and v.strip()), "")
+            if val:
+                out[key] = val[:TYPED_NAME_CAP]
+                break
+    cp = d.get("counterparty_name")
+    cp = cp.strip() if isinstance(cp, str) else ""
+    if cp and cp in counterparty_names(ev, workspace_root=ws):
+        out["counterparty_name"] = cp[:TYPED_NAME_CAP]
+    return out
+
+
+def untyped(row: dict) -> dict:
+    """A copy of a list row without `TYPED_ROW_KEYS`: what every whole-row
+    copy that answers outside this module carries (S0-P8 change 12)."""
+    return {k: v for k, v in row.items() if k not in TYPED_ROW_KEYS}
+
+
 #: cr1#1289: the mark on a `reclassification` the Hub's "Assign to" writes
 #: (`cockpit_helpers.apply_commitment_choices`, verb `assign`). The list
 #: honours only these when it places a promise on a thread, so no older
@@ -389,13 +442,25 @@ def _archived_threads(ws: Path) -> frozenset:
 
 
 def build_rows(ws: Path, now: Optional[datetime] = None,
-               tzinfo=None) -> list:
+               tzinfo=None, *, with_records: bool = False):
     """Every open top-level promise as a list row, oldest due first. Writes
-    nothing."""
+    nothing.
+
+    The rows are a raw server-side store, like `title` and
+    `unresolved_names`. Each carries `kind` (`surface_split.effective_kind_of`,
+    the book's: a historic row with none reads `promise`, D18) and, when the
+    book has them, the typed parties in `TYPED_ROW_KEYS` (see there): no
+    reader shows those straight off the row.
+
+    `with_records=True` (S0-P8, for seat 3's fold) answers `(rows, records)`,
+    where `records` is `{row id: the record as load_open_commitments
+    projected it}` for every row, from the same pass. Off, the answer is the
+    list alone, as before."""
     from cru_match import (_commitment_field, _commitment_id,
                            load_open_commitments, partition_subitems)
     from commitment_parties import counterparty_ids
     from plate_view import TIER_OBSERVED, row_title
+    from surface_split import effective_kind_of
 
     ws = Path(ws)
     now = now or _now()
@@ -413,6 +478,7 @@ def build_rows(ws: Path, now: Optional[datetime] = None,
     homes = homes_given(_owner_events, _archived_threads(ws))
     waiting = _waits(ws, now, _owner_events)
     rows = []
+    records: dict = {}
     for ev in top:
         d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
         cid = str(_commitment_id(ev))
@@ -428,9 +494,13 @@ def build_rows(ws: Path, now: Optional[datetime] = None,
             or d.get("thread_id") or ""
         # A home the owner gave it on the Hub (cr1#1289) wins.
         thread = homes.get(cid) or thread
+        if with_records:
+            records[cid] = ev
         rows.append({
             "id": cid,
             "title": row_title(d.get("title"), d.get("summary"))[:240],
+            # S0-P8 (D18): the book's kind, so a fold tells a to-do from a promise.
+            "kind": effective_kind_of(ev),
             "direction": direction,
             "direction_source": direction_source,
             "confirmed": confirmed,
@@ -440,6 +510,8 @@ def build_rows(ws: Path, now: Optional[datetime] = None,
             # Names on the row no person id was found for: the indexes match
             # them, with the title, to list rows that name someone unlinked.
             "unresolved_names": _unresolved_names(d),
+            # S0-P8: the typed holder and counterparty, gated (`_typed_parties`).
+            **_typed_parties(ev, ws),
             "thread_id": str(thread),
             "due": due.isoformat() if due else "",
             "opened": opened.isoformat() if isinstance(opened, date) else "",
@@ -458,6 +530,8 @@ def build_rows(ws: Path, now: Optional[datetime] = None,
                           if ev.get("source_skill") else {})},
         })
     rows.sort(key=lambda r: (r["due"] or "9999-99-99", r["opened"], r["id"]))
+    if with_records:
+        return rows, records
     return rows
 
 
@@ -738,7 +812,8 @@ def query(ws, *, person: Optional[str] = None, thread: Optional[str] = None,
         counted = in_headline_overdue(r, today, now)
         if overdue is not None and counted != overdue:
             continue
-        out.append({**r, "overdue": counted, "late": is_late(r, today),
+        # S0-P8 change 12: these rows answer chat, so the typed parties stay out.
+        out.append({**untyped(r), "overdue": counted, "late": is_late(r, today),
                     "age_days": age, "snoozed": snoozed})
     if sort == "due":
         out.sort(key=lambda r: (r["due"] or "9999-99-99", r["id"]))

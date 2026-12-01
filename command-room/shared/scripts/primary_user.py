@@ -155,6 +155,13 @@ def resolve_primary_user(workspace_root) -> str | None:
     return resolve_primary_user_from_entities(raw)
 
 
+def person_flagged(record) -> bool:
+    """Whether a person record carries either legacy primary-user flag
+    (`is_primary_user` or `is_user`): the seam's own step 4, and the one place
+    any other reader asks (G34; S0-P6's `people_of._firm_owner`)."""
+    return bool(isinstance(record, dict) and (record.get("is_primary_user") or record.get("is_user")))
+
+
 def resolve_primary_user_from_entities(ent: dict) -> str | None:
     """Same resolution against an already-loaded entities dict (no I/O)."""
     ws = _workspace_settings(ent)
@@ -176,7 +183,7 @@ def resolve_primary_user_from_entities(ent: dict) -> str | None:
 
     # 4. legacy flags
     for p in people:
-        if p.get("is_primary_user") or p.get("is_user"):
+        if person_flagged(p):
             return p.get("id")
 
     # 5. first-name match against workspace.user_first_name

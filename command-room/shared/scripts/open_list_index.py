@@ -200,8 +200,41 @@ def _mentions(row: dict, forms: list) -> list:
 # Building the indexes
 # ---------------------------------------------------------------------------
 
-def build_indexes(rows: list, people: dict, owner: str) -> tuple[dict, dict]:
-    """(people entries, thread entries) from the open list's rows. Pure."""
+def _linked_via(row: dict, ctx, owner: str) -> tuple[str, list, set]:
+    """S0-P8 (reader 11): (holder id, counterparty ids, ids filed under) read
+    through `people_of(row, ctx, obj="open_list_row")`, so a row noted under
+    a merged-away id is filed under the person kept, by the row's own log
+    position (`source.seq`). Typed parties are never counted per person
+    (S0 5.3), so only id parties count. The owner is never an entry: a party
+    `people_of` flags as the owner (a firm answer only) and the `owner` this
+    index was given (the first-match ladder `_direction` and `_name_forms`
+    use) are both left out."""
+    from people_of import people_of
+    holder, others, linked = "", [], set()
+    for p in people_of(row, ctx, obj="open_list_row"):
+        pid = str(p.get("id") or "")
+        if not pid:
+            continue
+        if p.get("role") == "holder":
+            holder = holder or pid
+        elif p.get("role") == "counterparty" and pid not in others:
+            others.append(pid)
+        else:
+            continue
+        if not (p.get("owner") or (owner and pid == owner)):
+            linked.add(pid)
+    return holder, others, linked
+
+
+def build_indexes(rows: list, people: dict, owner: str,
+                  ctx=None) -> tuple[dict, dict]:
+    """(people entries, thread entries) from the open list's rows. Pure.
+
+    With a `ctx` (`people_of.people_context`, S0-P8), each row's people are
+    read through `people_of` (`_linked_via`): merges are followed, the owner
+    is left out by either rule, and typed parties file under nobody. Without
+    one, the answer is exactly what it always was. The thread entries never
+    read a person."""
     forms = sorted(((w, pid, _pattern(w)) for w, pid in
                     _name_forms(people, owner).items()),
                    key=lambda t: (-len(t[0]), t[0]))
@@ -216,10 +249,21 @@ def build_indexes(rows: list, people: dict, owner: str) -> tuple[dict, dict]:
     for r in rows:
         rid = str(r.get("id"))
         direction = r.get("direction") or "unowned"
-        holder = str(r.get("owner_id") or "")
-        others = [str(c) for c in (r.get("counterparty_ids") or []) if c]
-        linked = {holder, *others} - {""}
-        for pid in sorted(linked - {owner} if owner else linked):
+        via = None
+        if ctx is not None:
+            try:
+                via = _linked_via(r, ctx, owner)
+            except Exception:  # noqa: BLE001 - a row the reader refuses is filed as today
+                via = None
+        if via is not None:
+            holder, others, filed = via
+            linked = {holder, *others} - {""}
+        else:
+            holder = str(r.get("owner_id") or "")
+            others = [str(c) for c in (r.get("counterparty_ids") or []) if c]
+            linked = {holder, *others} - {""}
+            filed = linked - {owner} if owner else linked
+        for pid in sorted(filed):
             if direction == "owed_to_you" and pid == holder:
                 entry(pid)["owes_you"].append(rid)
             elif direction == "you_owe" and pid in others:
@@ -249,13 +293,27 @@ def _stamps(doc: dict, ws) -> dict:
             "open_list_version": doc.get("version")}
 
 
+def _people_ctx(ws):
+    """S0-P8 change 10: the people context the person index reads through,
+    or None, which is today's path, when building it raises. An unread
+    context is still used: the index runs no hidden rule, and a merge it
+    cannot follow files the row where today's path files it."""
+    try:
+        from people_of import people_context
+        # 158hw S3: the index reads no hidden set, so it builds none (the P6 rework's switch)
+        return people_context(ws, hidden=False)
+    except Exception:  # noqa: BLE001 - no context is today's answer
+        return None
+
+
 def write_indexes(ws, doc: dict) -> dict:
     """Write both indexes for an open list document just built. Called only
-    by `open_list.rebuild`."""
+    by `open_list.rebuild`. The person index follows merges (S0-P8), the
+    same way `_read`'s recompute does."""
     ws = Path(ws)
     import open_list
     by_person, by_thread = build_indexes(doc.get("rows") or [], _people(ws),
-                                         _owner(ws))
+                                         _owner(ws), _people_ctx(ws))
     stamps = _stamps(doc, ws)
     d = ws / open_list.OPEN_LIST_DIR_REL
     atomic_write_json(d / BY_PERSON_FILE, {**stamps, "people": by_person})
@@ -286,8 +344,11 @@ def _read(ws, key: str, fname: str, now=None, tzinfo=None):
         idx = None
     if not from_log and _index_current(ws, idx, list_doc, key):
         return idx[key], list_doc, False
+    # S0-P8: the recompute follows merges as the written index does; the
+    # thread entries read no person, so they build no people context.
     by_person, by_thread = build_indexes(list_doc.get("rows") or [],
-                                         _people(ws), _owner(ws))
+                                         _people(ws), _owner(ws),
+                                         _people_ctx(ws) if key == "people" else None)
     return (by_person if key == "people" else by_thread), list_doc, True
 
 
@@ -374,7 +435,8 @@ def _shape(rows_by_id: dict, ids: list, today, now) -> list:
         r = rows_by_id.get(str(rid))
         if r is None:
             continue
-        out.append({**r, "overdue": ol.in_headline_overdue(r, today, now),
+        # S0-P8 change 12: these rows answer chat, so the typed parties stay out.
+        out.append({**ol.untyped(r), "overdue": ol.in_headline_overdue(r, today, now),
                     "late": ol.is_late(r, today),
                     "snoozed": ol.is_snoozed(r, now)})
     out.sort(key=lambda r: (r.get("due") or "9999-99-99", r["id"]))

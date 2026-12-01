@@ -183,10 +183,11 @@ def _config_path(root) -> Path:
 
 
 def read_workspace_config(root) -> dict:
+    from workspace_config_io import ConfigUnreadable, read_config
+
     try:
-        data = json.loads(_config_path(root).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, ValueError):
+        return read_config(_config_path(root))   # cr1#1512: a byte-order mark read past
+    except ConfigUnreadable:
         return {}
 
 

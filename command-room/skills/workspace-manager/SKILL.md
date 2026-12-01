@@ -687,9 +687,11 @@ A scheduled chat on the "Require this computer" shape has no live widget, so its
 - **`stop publishing my scheduled pages`** → `fire_delivery:set_artifact_publish` with `enabled: false`; say its `line`.
 - A `fire_delivery_flag` row on the ledger (a fire that was allowed to republish and could not) is answered here, in the next interactive chat, by offering to publish that chat's page once — a fire never asks.
 
-### "restore my off-limits list" (cr1#1831, owner rulings 142a and 142b)
+### "restore my mail settings" (cr1#1831, owner rulings 142a, 142b and 222)
 
-**Trigger phrases:** `restore my off-limits list`, `put my off-limits list back`.
+**Trigger phrases:** `restore my mail settings`, `put my mail settings back`, `restore my off-limits list`, `put my off-limits list back`.
+
+**Words (ruling 222):** to the owner this is "your mail settings". Say the writer's `line` as it is, and add nothing that says the list could not be read, is broken or is off limits: the lines are calm on purpose and offer the restore plainly.
 
 When the off-limits list could not be read, Maintenance set it aside and the brief said when the last readable copy was taken and how many people are on it. The restore happens only on the owner's word, and the chat names nobody, before or after it.
 

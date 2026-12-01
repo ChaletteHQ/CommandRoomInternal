@@ -188,6 +188,33 @@ def _find_existing_note(events, kind, target_id, source_event_seq, text):
 # to find it.
 
 
+def _commitment_not_open(ws: Path, source_ev: Optional[dict]) -> bool:
+    """cr1#1463 PR 2: True when the note's source row is a commitment the
+    open view does not show (closed, or left off the view), judged on the
+    same projector `commitment_state.add_commitment_note` refuses on. Any
+    other row is False. A failed read is True: unsure is not open, so the
+    note is declined rather than pinned where nothing shows it."""
+    if not isinstance(source_ev, dict) or source_ev.get("type") != "commitment":
+        return False
+    try:
+        from cru_match import _commitment_id, load_open_commitments
+
+        cid = _commitment_id(source_ev)
+        events_path = ws / "_hq" / "data" / "events.jsonl"
+        return not any(_commitment_id(r) == cid for r in load_open_commitments(events_path))
+    except Exception:  # noqa: BLE001 - unsure is not open
+        return True
+
+
+def _closed_line(source_ev: dict) -> str:
+    """The note writer's closed line, naming the item by its capture's words."""
+    from commitment_state import NOTE_CLOSED_LINE
+
+    data = source_ev.get("data") if isinstance(source_ev.get("data"), dict) else {}
+    words = " ".join(str(data.get("title") or data.get("summary") or "").split())[:120]
+    return NOTE_CLOSED_LINE.format(title=words or "That commitment")
+
+
 def resolve_note_target(source_ev: Optional[dict], entities: dict) -> tuple:
     """Public name for `_resolve_target` (cr1#552): the discuss-list retirement
     pins each open item with the same person-then-thread rule a re-routed
@@ -215,6 +242,9 @@ def reroute_orphan_note(
         The caller must ack this as a no-op, never as a fresh capture.
       {"status": "declined", "line": DECLINE_LINE} — nothing resolved,
         NOTHING written.
+      {"status": "declined", "why": "not_open", "line": <closed line>} — the
+        source row is a commitment the open view does not show (cr1#1463
+        PR 2); NOTHING written.
 
     The three words are classified in `apply_audit` as OK / no-op / refusal
     respectively, so the Apply receipt now says what actually happened.
@@ -253,6 +283,16 @@ def reroute_orphan_note(
         return {"status": "already_noted", "outcome": "already_noted",
                 "target_kind": kind, "target_id": target_id,
                 "seq": existing.get("seq"), "summary": text}
+
+    # cr1#1463 PR 2 (acceptance line 4): a note aimed at a commitment the open
+    # view does not show is declined before any write, with the note writer's
+    # own closed line. It would land on the owner's record with no batch,
+    # where nothing can take it back. After the identity check on purpose: a
+    # re-dispatch of a note that landed while the item was open still answers
+    # `already_noted`, which is the truth.
+    if _commitment_not_open(ws, source_ev):
+        return {"status": "declined", "outcome": "declined", "why": "not_open",
+                "line": _closed_line(source_ev)}
 
     note_ev = {
         "type": "note",

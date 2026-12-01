@@ -250,9 +250,18 @@ def _write_rules(workspace_root, rules: List[Dict[str, Any]]) -> None:
 
 
 def apply_skip(workspace_root, *, action: str, meeting_id: Any = "", title: Any = "", recurring: Any = False,
-               now_iso: Optional[str] = None) -> Dict[str, Any]:
+               now_iso: Optional[str] = None, choice_id: Any = "", back_of: Any = "",
+               back_at: Any = "") -> Dict[str, Any]:
     """A WRITER. `action` "skip" adds the meeting's rule, "unskip" takes it
-    away (the Undo). Answers `{outcome, line, key}`."""
+    away (the Undo). Answers `{outcome, line, key}`.
+
+    cr1#2078: "skip" stamps the press that wrote the rule (`choice_id`). An
+    Undo names what it was drawn from: `back_of`, the skip press the page
+    holds, or `back_at`, the rule's `added_at` the feed published as
+    `nodraft_at`. It takes away only that rule; when a rule set since stands
+    instead, it is refused with the take-back's changed-since line and
+    nothing is written. An older page's Undo with neither keeps today's
+    path (every matching rule)."""
     key = skip_key(meeting_id, title, recurring)
     if not key or action not in ("skip", "unskip"):
         return {"outcome": "refused", "line": SKIP_BAD_LINE, "key": key}
@@ -264,15 +273,31 @@ def apply_skip(workspace_root, *, action: str, meeting_id: Any = "", title: Any 
         if have:
             return {"outcome": "already", "line": SKIP_ADDED_LINE, "key": key}
         at = now_iso or _dt.datetime.now(_dt.timezone.utc).isoformat()
-        rules.append({"key": key, "title": str(title or "")[:SUBJECT_CAP], "added_at": at})
+        rule = {"key": key, "title": str(title or "")[:SUBJECT_CAP], "added_at": at}
+        if str(choice_id or "").strip():
+            rule["choice_id"] = str(choice_id).strip()[:80]
+        rules.append(rule)
         _write_rules(workspace_root, rules)
         return {"outcome": "applied", "line": SKIP_ADDED_LINE, "key": key}
     # part D fix check: the Undo takes away every rule `_skipped` matches, by id AND by title, so a Skip
     # pressed before the row carried `recurring` (keyed by title) is undone by a press now keyed by id
     drop = {skip_key(meeting_id, "", True), skip_key("", title, False), key}
     drop.discard("")
-    if not any(str(r.get("key")) in drop for r in rules):
+    matching = [r for r in rules if str(r.get("key")) in drop]
+    if not matching:
         return {"outcome": "already", "line": SKIP_REMOVED_LINE, "key": key}
+    by_press, by_time = str(back_of or "").strip()[:80], str(back_at or "").strip()[:40]
+    if by_press or by_time:
+        target = [r for r in matching if (by_press and str(r.get("choice_id") or "") == by_press)
+                  or (by_time and str(r.get("added_at") or "") == by_time)]
+        if not target:
+            import hub_takeback
+
+            return {"outcome": "refused", "reason": "changed_since", "line": hub_takeback.LINE_CHANGED_SINCE,
+                    "key": key}
+        gone = {id(r) for r in target}
+        _write_rules(workspace_root, [r for r in rules if id(r) not in gone])
+        return {"outcome": "applied", "line": SKIP_REMOVED_LINE, "key": key}
     _write_rules(workspace_root, [r for r in rules if str(r.get("key")) not in drop])
     return {"outcome": "applied", "line": SKIP_REMOVED_LINE, "key": key}
 
@@ -435,7 +460,7 @@ def _record_names(rec: Dict[str, Any]) -> List[str]:
             if str(v or "").strip()]
 
 
-def hidden_words(workspace_root) -> Optional[Dict[str, Any]]:
+def hidden_words(workspace_root, *, off_unread_ok: bool = False) -> Optional[Dict[str, Any]]:
     """Every way a hidden person is written (`hub_work.hidden_people`: full
     name, first name, aliases), their last names (cr1#1846, rule L) and
     their addresses, for screening a draft's words. None when who is hidden
@@ -456,7 +481,9 @@ def hidden_words(workspace_root) -> Optional[Dict[str, Any]]:
     try:
         import hub_work
 
-        hp = hub_work.hidden_people(root)
+        # 158nj (ruling 205): `off_unread_ok` only for the page's add-only `hidden_degraded` (the personal
+        # side alone, with the off-limits list unread); every draft screen keeps the default and holds
+        hp = hub_work.hidden_people(root, off_unread_ok=off_unread_ok)
         if not isinstance(hp, dict) or hp.get("unread"):
             return None
         from entities_io import entities_collection, read_entities_json
@@ -469,7 +496,7 @@ def hidden_words(workspace_root) -> Optional[Dict[str, Any]]:
         # eighth check of #1814: an off-limits rule's own address, with no person on file, is screened too
         from account_scope_gate import off_limits_readable, off_limits_senders
 
-        if not off_limits_readable(root):
+        if not off_limits_readable(root) and not off_unread_ok:
             return None
         mails |= {_plain(m).strip().casefold() for m in off_limits_senders(root) if str(m).strip()}
         rule = last_name_rule([p for p in people if isinstance(p, dict)], ids, _owner(root))
@@ -795,6 +822,19 @@ def _skipped(rules: List[Dict[str, Any]], meeting_id: Any, titles: List[Any], re
     keys = {skip_key(meeting_id, "", True)} | {skip_key("", t, False) for t in titles}
     keys.discard("")
     return any(str(r.get("key")) in keys for r in rules)
+
+
+def skipped_at(workspace_root, meeting_id: Any, title: Any = "") -> Optional[str]:
+    """READ. cr1#2078: the `added_at` of the newest skip rule matching the
+    meeting (the wrap-up's `nodraft_at`, which the page's Undo carries back),
+    "" when none matches, None when the rules cannot be read."""
+    rules = skip_rules(workspace_root)
+    if rules is None:
+        return None
+    keys = {skip_key(meeting_id, "", True), skip_key("", title, False)}
+    keys.discard("")
+    hits = sorted(str(r.get("added_at") or "") for r in rules if str(r.get("key")) in keys)
+    return hits[-1] if hits else ""
 
 
 def is_skipped(workspace_root, meeting_id: Any, title: Any = "") -> Optional[bool]:

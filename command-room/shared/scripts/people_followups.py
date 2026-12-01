@@ -75,7 +75,7 @@ ROWS_CAP = 50
 #: A key relationship's Open prep looks this far ahead (the issue's "in the next day").
 PREP_AHEAD_HOURS = 24
 STATE_WORDS = {"moving": "moving", "quiet": "quiet this week", "no_signal": "no signal"}
-UNREAD_LINE = "Your follow-ups could not be listed just now: who is off limits could not be read. The next refresh tries again."
+UNREAD_LINE = "Your follow-ups could not be listed just now. The next refresh tries again."
 #: review 4 of #1814 (should-fix): the follow-up choices could not be read, which is not the off-limits list
 #: review 5 of #1814: no retry is promised (an unreadable file is set aside, not read again)
 PLANS_UNREAD_LINE = "Your follow-ups could not be listed just now: your follow-up choices could not be read."

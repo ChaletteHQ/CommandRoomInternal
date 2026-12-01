@@ -101,8 +101,7 @@ WALLED_LINE = ("Not attached: its name or address names someone you keep off lim
                "Nothing was written.")
 UNREAD_LINE = ("The Hub cannot tell right now who this names, so it was not attached; nothing was written. "
                "Try again later.")
-READ_UNREAD_LINE = ("The attachments could not be checked against the people you keep off limits, "
-                    "so none are listed.")
+READ_UNREAD_LINE = "The attachments are not listed just now."
 
 
 # ---------------------------------------------------------------------------

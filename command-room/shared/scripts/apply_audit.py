@@ -477,6 +477,31 @@ _SAID_FAILED = frozenset({"error", "refused"})
 _REASON_CAP = 120
 
 
+#: S1-P13a (review S7): the only keys an audit entry's `undo` may keep, and
+#: the longest string each may be. A per-press batch id is `cockpit:<stamp>:`
+#: plus a press id, so 200 fits it.
+AUDIT_UNDO_KEYS = ("commitment_id", "route", "seq", "wait_batch", "prior_due", "batch_id", "kind")
+AUDIT_UNDO_STR_MAX = 200
+
+
+def audit_undo(undo) -> dict:
+    """The part of a write's undo handle an audit entry keeps: whitelisted
+    keys only, each a short string, a whole number or null; anything else is
+    left out. `{}` when nothing is left. Pure."""
+    if not isinstance(undo, dict):
+        return {}
+    out = {}
+    for k in AUDIT_UNDO_KEYS:
+        if k not in undo:
+            continue
+        v = undo[k]
+        if v is None or (isinstance(v, int) and not isinstance(v, bool)):
+            out[k] = v
+        elif isinstance(v, str):
+            out[k] = v[:AUDIT_UNDO_STR_MAX]
+    return out
+
+
 def build_apply_choices_applied_event(*, source: str, actions: List[dict]) -> dict:
     """Build the ONE `apply_choices_applied` audit event for a batch. Each
     entry in `actions` is {n, action, handler_result} (+ optional
@@ -530,6 +555,18 @@ def build_apply_choices_applied_event(*, source: str, actions: List[dict]) -> di
             row["seq"] = a["seq"]
         if a.get("thread_id"):
             row["thread_id"] = str(a["thread_id"])[:80]
+        # S1-P13a: a take-back's entry names the press it takes back, and a
+        # press's entry may carry what reverses it: a whitelist of ids, dates
+        # and seqs only, so no title or line can ride (`audit_undo`).
+        if a.get("back_of"):
+            row["back_of"] = str(a["back_of"])[:160]
+            if a.get("fence") is True:
+                # review of 3a95752c4 M1: a case-D take-back marked its original
+                # over a refused reversal; the named-original fence reads it
+                row["fence"] = True
+        undo = audit_undo(a.get("undo"))
+        if undo:
+            row["undo"] = undo
         rows.append(row)
     return {
         "type": "apply_choices_applied",
@@ -544,4 +581,4 @@ def build_apply_choices_applied_event(*, source: str, actions: List[dict]) -> di
     }
 
 
-__all__ = ["derive_outcome", "build_apply_choices_applied_event"]
+__all__ = ["derive_outcome", "build_apply_choices_applied_event", "audit_undo", "AUDIT_UNDO_KEYS"]

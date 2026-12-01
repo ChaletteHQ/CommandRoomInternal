@@ -56,15 +56,13 @@ MAX_MARK_RUNS = 8
 
 NOTE_HELD_LINE = ("That note names someone you keep off limits or personal, so it was not added; "
                   "nothing was written.")
-NOTE_HELD_UNREAD_LINE = ("Who is off limits or personal cannot be read right now, so the note was not "
-                         "added; nothing was written.")
+NOTE_HELD_UNREAD_LINE = "The note was not added just now; nothing was written."
 NOTE_HELD_MARKS_LINE = ("That note has more hidden characters than can be checked, so it was not added; "
                         "nothing was written.")
 #: 158cg M3: a note paired with an action. The action was saved; the note was not.
 NOTE_HELD_PAIRED_LINE = ("That note names someone you keep off limits or personal, so it was not saved; "
                          "the rest of what you chose was saved.")
-NOTE_HELD_PAIRED_UNREAD_LINE = ("Who is off limits or personal cannot be read right now, so the note was "
-                                "not saved; the rest of what you chose was saved.")
+NOTE_HELD_PAIRED_UNREAD_LINE = "The note was not saved just now; the rest of what you chose was saved."
 NOTE_HELD_PAIRED_MARKS_LINE = ("That note has more hidden characters than can be checked, so it was not "
                                "saved; the rest of what you chose was saved.")
 

@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.17 (2026-12-01)
+
+Today on a phone puts your calendar first and opens what you tap at the top of the screen, Week moves, cancels and answers meetings next week too, the Inbox keeps working calmly when the off-limits list cannot be read, and Undo still works after the Update has started on a press. People and Record are hidden for now. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.16 (2026-11-30)
 
 A second fix for the faster hourly Update: it now reads its own first step's answer, so it runs as one checked script instead of falling back to the slower written Update. Sends, drafts and Missed something? still go the way they do today. After updating, press Finish update on the Hub and reload the Hub tab.
