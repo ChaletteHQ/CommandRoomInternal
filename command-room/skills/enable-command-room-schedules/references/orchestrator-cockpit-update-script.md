@@ -22,9 +22,9 @@ After T5 there is no fallback: a step that fails goes to **The error path** at t
 
 **Every container command** starts with this prefix, in one line, so the writer's identity rides every line the door renders even when no earlier export survived:
 
-`cd "$PLUGIN_ROOT" && CR_FIRED_VIA=scheduled CR_RUNNER=cloud CR_DEVICE_WORKSPACE="<WORKSPACE_ABSOLUTE_PATH>" CR_WRITER_ID=<CR_WRITER_ID> CR_WRITER_DERIVATION=<CR_WRITER_DERIVATION>`
+`cd "$PLUGIN_ROOT" && CR_FIRED_VIA=scheduled CR_RUNNER=cloud CR_DEVICE_WORKSPACE="<WORKSPACE_ABSOLUTE_PATH>" CR_WRITER_ID=<CR_WRITER_ID> CR_WRITER_DERIVATION=<CR_WRITER_DERIVATION> CR_STAGED_ROOT="<runtime root>"`
 
-Below it is written **PREFIX**. `$PLUGIN_ROOT` is the folder the stub found; if a shell has lost it, find it again with the stub's own loop.
+Below it is written **PREFIX**. `$PLUGIN_ROOT` is the folder the stub found; if a shell has lost it, find it again with the stub's own loop. `<runtime root>` is the `staged_root` Step 0's discovery printed, put in exactly as it came: the folder the runtime sits in on the computer. A fresh computer shell defines no variable for it, so every line the door renders for the computer must name it in full (cr1#2157).
 
 **A `DEVICE_LINE`** is a line a container command printed for the computer: paste it into `mcp__remote-devices__device_bash` unchanged. A `DEVICE_REFUSED` instead of it means the door would not render it: before T5 that is the fallback; after T5, the error path.
 
@@ -36,7 +36,13 @@ Below it is written **PREFIX**. `$PLUGIN_ROOT` is the folder the stub found; if 
 
 1. One ToolSearch loads the page's database tool (`ArtifactData`) and the device tools: `select:ArtifactData,mcp__remote-devices__device_bash,mcp__remote-devices__device_commit_files,mcp__remote-devices__get_device_info,mcp__remote-devices__device_request_folder_access`. A tool named only in the deferred list IS present: load it. If any of the five is not found at all: fallback.
 2. Call `get_device_info`. When its `connectedFolders` does not hold `<WORKSPACE_ABSOLUTE_PATH>`, call `device_request_folder_access(paths=["<WORKSPACE_ABSOLUTE_PATH>"], reason="Command Room's <CHAT_DISPLAY_NAME> needs its workspace folder")` once. Refused, or no grant: fallback.
-3. In the same turn, in the container: `PREFIX python3 shared/scripts/hub_update.py reads-dir`. Its answer is one JSON line; keep its `reads` as `<reads>`: the folder every page read of this run is saved under, made in the container's temp folder, where `--reads` must be. Not `ok: true`: fallback.
+3. In the same turn, run this discovery on the computer: paste it into `device_bash` exactly as it stands. It prints ONE JSON line. Keep its `staged_root` as `<runtime root>`. Not one JSON line, `runtime_present` not `true`, or no `staged_root`: fallback (the whole bootloader stages the runtime).
+
+```bash
+<DISCOVER_BLOCK>
+```
+
+4. Then, in the container: `PREFIX python3 shared/scripts/hub_update.py reads-dir`. Its answer is one JSON line; keep its `reads` as `<reads>`: the folder every page read of this run is saved under, made in the container's temp folder, where `--reads` must be. Not `ok: true`: fallback.
 
 ## T3: the reads and `boot`, in one turn
 
@@ -51,7 +57,7 @@ Make these eight page reads on `<CR_PAGE>`, each with `out_dir` set to `<reads>`
 7. `query` on `choices`: `where: [["applied", "==", true], ["created_at", "<", "<OLD_APPLIED_CUTOFF>"]]`, `limit: 50`
 8. `query` on `choices`: `where: [["kind", "==", "job"], ["done", "==", true], ["created_at", "<", "<OLD_APPLIED_CUTOFF>"]]`, `limit: 50`
 
-In the same turn, run `boot` on the computer: in the container, `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update boot`, then paste the ONE line it prints into `device_bash`. The tool saves the long answer to a file; keep that file's path as `<boot file>`. A refused render, or a `boot` answer that is not one JSON line with `"verb":"boot"`: fallback.
+In the same turn, run `boot` on the computer: in the container, `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update boot`, then paste the ONE line it prints into `device_bash`. That line names `<runtime root>` in full; a line that names `$RT` was rendered without it: fallback. The tool saves the long answer to a file; keep that file's path as `<boot file>`. A refused render, or a `boot` answer that is not one JSON line with `"verb":"boot"`: fallback.
 
 ## T4: `c1`
 

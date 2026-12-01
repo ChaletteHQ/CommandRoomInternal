@@ -959,6 +959,9 @@ def compose_turn_list(facts: dict, *, plugin_root=None, now: Optional[_dt.dateti
     }
     for k, v in values.items():
         body = body.replace(k, v)
+    # cr1#2157: Step 0's discovery, the installed plugin's own block (as the
+    # whole bootloader carries it), last, so nothing above reads inside it
+    body = body.replace("<DISCOVER_BLOCK>", default_discover_block())
     left = sorted(set(re.findall(r"<[A-Z][A-Z_]{2,}>", body)))
     if left:
         raise ValueError(f"turn list left placeholders {left}")

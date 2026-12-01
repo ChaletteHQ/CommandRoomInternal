@@ -402,6 +402,7 @@ DOOR_CODES = frozenset({
     "refused_runtime_cache", "refused_lock_file", "refused_append_only",
     "refused_protected", "not_registered_jsonl", "not_in_manifest",
     "not_allowed_helper", "not_allowed_writer", "not_allowed_script",
+    "no_runtime_root",  # cr1#2157: `plan script` with no runtime root named
     "writer_identity_required",
     "stale_read", "timeout", "missing_parent", "not_found", "invalid_json",
     "binary_unsupported", "helper_failed", "bad_args", "write_unverified",

@@ -1,0 +1,5 @@
+{
+  "version": "6.12.15",
+  "headline": "A fix for the faster hourly Update: it now finds where the plugin is on the computer, so it runs as one checked script instead of falling back every time. Sends, drafts and Missed something? still go the way they do today. After updating, press Finish update on the Hub and reload the Hub tab.",
+  "items": []
+}

@@ -4271,6 +4271,10 @@ RUNNER_ENV = "CR_RUNNER"
 RUNNER_VALUES = ("cloud", "local", "app")
 
 R_NOT_ALLOWED_SCRIPT = "not_allowed_script"
+#: cr1#2157: the script form names no runtime root (neither the context nor
+#: `CR_STAGED_ROOT`). Refused, never rendered with the bare `$RT`: a fresh
+#: device shell does not define it, so the line could not run.
+R_NO_RUNTIME_ROOT = "no_runtime_root"
 
 #: Every value pattern is matched WHOLE (`_script_token`, `fullmatch`): a
 #: `$` anchor also matches before a final newline, which would split the
@@ -4606,8 +4610,9 @@ def plan_script(name: str, verb: str, args_json: str = "{}",
     the writer crossing to the device is the one every other rendered line
     names. No shell feature the caller supplies appears on the line: no pipe,
     no redirect, no substitution, no newline, every path inside one pair of
-    double quotes. The runtime root is checked too (`_script_root`); the one
-    shell word is the `$RT` fallback for it when nothing names it. A verb that writes is refused here with no
+    double quotes. The runtime root is checked too (`_script_root`), and a
+    render that names none is refused `no_runtime_root` (cr1#2157): this form
+    never prints the bare `$RT`. A verb that writes is refused here with no
     writer to name (`_script_identity_refusal`), and the path fences are
     render checks: the script must apply them itself.
     """
@@ -4626,6 +4631,13 @@ def plan_script(name: str, verb: str, args_json: str = "{}",
         if refusal is not None:
             raise refusal
     root = _script_root(ctx, env)
+    if root is None:
+        # cr1#2157: the bare `$RT` reached a fresh device shell, where nothing
+        # defines it, and every Update fell back. Refuse with the reason
+        # instead, so the run falls back saying why.
+        raise ScriptRefused(R_NO_RUNTIME_ROOT, "CR_STAGED_ROOT: no runtime root "
+                                               "is named (run the discovery "
+                                               "first)", "CR_STAGED_ROOT")
     if not _script_in_runtime(form["rel"], ctx):
         raise ScriptRefused(R_NOT_IN_MANIFEST, f"{form['rel']}: not on the "
                                                "runtime's file list")
@@ -4694,8 +4706,7 @@ def plan_script(name: str, verb: str, args_json: str = "{}",
             raise ScriptRefused(R_BAD_ARGS, f"{RUNNER_ENV}: one of "
                                             + ", ".join(RUNNER_VALUES), RUNNER_ENV)
         prefix += f"{RUNNER_ENV}={runner} "
-    staged = root or "$RT"
-    return f'{prefix}python3 "{staged}/{form["rel"]}" ' + " ".join(parts)
+    return f'{prefix}python3 "{root}/{form["rel"]}" ' + " ".join(parts)
 
 
 #: BRIDGE3 (Train 2b §5 MUST 2, F-T2-9) - the keys a runtime check adds to a

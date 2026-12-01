@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.15 (2026-11-30)
+
+A fix for the faster hourly Update: it now finds where the plugin is on the computer, so it runs as one checked script instead of falling back every time. Sends, drafts and Missed something? still go the way they do today. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.14 (2026-11-30)
 
 The hourly Update can run as one checked script: a short list of steps instead of the long written run, with each press checked against the page before it is saved, and today's full Update as the fallback. Sends, drafts and Missed something? still go the way they do today. After updating, press Finish update on the Hub and reload the Hub tab.
