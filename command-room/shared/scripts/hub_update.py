@@ -1434,17 +1434,56 @@ class Cont:
         return self.ch._saved_docs(reads, coll)
 
 
-def _read_boot(path: str) -> Optional[Dict[str, Any]]:
-    """The device's `boot` answer, as the cloud tool saved it (padded)."""
+def _saved_texts(raw: str) -> List[str]:
+    """The texts a device answer the cloud tool saved may be in. cr1#2178: a
+    long answer from an MCP tool (`device_bash`) is saved as a JSON list of
+    text content blocks, each with type text and the answer in text (or an
+    envelope with a `content` list of them), so its first line is `[`. Each
+    text block is read in order. Anything else, a list of plain writes
+    included, is the answer as plain text, as before."""
     try:
-        first = Path(path).read_text(encoding="utf-8", errors="replace").lstrip().splitlines()[0]
-        val = json.loads(first)
-    except (OSError, IndexError, ValueError):
+        val = json.loads(raw)
+    except ValueError:
+        return [raw]
+    if isinstance(val, dict) and isinstance(val.get("content"), list):
+        val = val["content"]
+    if not (isinstance(val, list) and val and all(isinstance(b, dict) and "type" in b for b in val)):
+        return [raw]
+    return [b["text"] for b in val if b.get("type") == "text" and isinstance(b.get("text"), str)]
+
+
+def _read_step3(raw: str) -> Any:
+    """STEP3's writes from the file the turn names with `--vetted`: the JSON
+    after `STEP3`, as vet printed it, or (cr1#2178) the whole saved answer,
+    in which the STEP3 line is found. Raises ValueError when there is none."""
+    for text in _saved_texts(raw):
+        t = text.strip()
+        lines = [ln.strip() for ln in t.splitlines()]
+        tagged = [ln[len("STEP3"):].strip() for ln in lines if ln.startswith("STEP3")]
+        for cand in tagged or [t]:
+            try:
+                return json.loads(cand)
+            except ValueError:
+                continue
+    raise ValueError("no STEP3")
+
+
+def _read_boot(path: str) -> Optional[Dict[str, Any]]:
+    """The device's `boot` answer, as the cloud tool saved it (padded): plain
+    text, or the content blocks an MCP tool's long answer is saved as."""
+    try:
+        raw = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
         return None
     need = ("nonce", "runtime", "manifest_sha", "page", "land_dir", "guards")
-    if not isinstance(val, dict) or val.get("verb") != "boot" or any(k not in val for k in need):
-        return None
-    return val
+    for text in _saved_texts(raw):
+        try:
+            val = json.loads(text.lstrip().splitlines()[0])
+        except (IndexError, ValueError):
+            continue
+        if isinstance(val, dict) and val.get("verb") == "boot" and all(k in val for k in need):
+            return val
+    return None
 
 
 def _plugin_root() -> Path:
@@ -1810,10 +1849,7 @@ def _vetted_results(c: Cont, rid: str, state: Dict[str, Any], path: str) -> Opti
     if not results:
         return results
     try:
-        text = Path(path).read_text(encoding="utf-8").strip() if path else ""
-        if text.startswith("STEP3"):
-            text = text[len("STEP3"):].strip()
-        step3 = json.loads(text)
+        step3 = _read_step3(Path(path).read_text(encoding="utf-8") if path else "")
     except (OSError, ValueError):
         return None
     if not _step3_whole(step3, results, pins):

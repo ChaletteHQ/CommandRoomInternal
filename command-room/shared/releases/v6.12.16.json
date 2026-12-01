@@ -1,0 +1,5 @@
+{
+  "version": "6.12.16",
+  "headline": "A second fix for the faster hourly Update: it now reads its own first step's answer, so it runs as one checked script instead of falling back to the slower written Update. Sends, drafts and Missed something? still go the way they do today. After updating, press Finish update on the Hub and reload the Hub tab.",
+  "items": []
+}
