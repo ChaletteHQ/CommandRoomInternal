@@ -157,15 +157,24 @@ def build_meeting_event(
     calendar_rel: Optional[str] = None,
     calendar_event_id: Optional[str] = None,
     calendar_fire: str = "maintenance",
+    calendar_title: Optional[str] = None,
 ) -> dict:
     """The one sanctioned constructor for a `meeting` event (BUG-8244).
+
+    cr1#1921: `calendar_title` is the calendar event's own title, as the
+    calendar read gave it, stamped as `data.calendar_title` beside the
+    descriptive title meeting-notes writes. The Hub's wrap-up claim compares
+    it when the row carries no calendar binding. Leave it out when the
+    meeting matches no calendar event.
 
     cr1#1745: `calendar` is the calendar the meeting's event is on, as the
     calendar read named it: "business" or "personal" (`MEETING_CALENDARS`),
     stamped as `data.calendar`. Leave it out when the meeting matches no
     calendar event. It is what `followup_draft.record_draft` reads: only a
     row that says "business" gets a follow-up drafted, so a row without it
-    gets none. Any other value is refused rather than written.
+    gets none. Any other value is dropped, not written, and the row still
+    built with no calendar and `data.calendar_dropped` set (cr1#1775: a bad
+    value used to raise, and the meeting row was lost).
 
     CAPTUREONCE1 — hand it `workspace_root` and it REFUSES to build a second
     `meeting` row for a source_ref that already carries a `meeting_processed`
@@ -273,14 +282,18 @@ def build_meeting_event(
             workspace_root, source_ref=source_ref, title=title, start=ts, attendees=attendees,
             calendar_event_id=calendar_event_id, calendar_rel=calendar_rel, fire=calendar_fire)
         calendar = data["calendar_binding"]["calendar"] or None
+    if calendar_title is not None and str(calendar_title).strip():
+        data["calendar_title"] = str(calendar_title).strip()[:240]
     if calendar is not None and str(calendar).strip():
         cal = str(calendar).strip().lower()
-        if cal not in MEETING_CALENDARS:
-            raise ValueError(
-                f"meeting event calendar {calendar!r} is not one of "
-                f"{sorted(MEETING_CALENDARS)} — pass the calendar the read "
-                f"named, or leave it out")
-        data["calendar"] = cal
+        # cr1#1775 item 3: a value the read never gives ("work", or the placeholder copied as is) is dropped, never
+        # written and never a raise: the meeting is still recorded, with no calendar, so no follow-up is drafted for
+        # it (fail closed). #2090 review S1: the row says a value came and was dropped (`calendar_dropped`), so the
+        # follow-up writer can say why (followup_draft.CALENDAR_DROPPED_LINE)
+        if cal in MEETING_CALENDARS:
+            data["calendar"] = cal
+        else:
+            data["calendar_dropped"] = True
 
     ev: dict = {
         "type": "meeting",

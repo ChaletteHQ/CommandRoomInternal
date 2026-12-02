@@ -932,7 +932,7 @@ def late_signals(workspace_root, task_ids=None) -> dict[str, dict]:
     def _slot(tid: str) -> dict:
         return out.setdefault(tid, {
             "receipt_dt": None, "fired_via": None, "late_tier": None,
-            "late_fire": None,
+            "late_fire": None, "failed": False,
         })
 
     for ev in _iter_events(workspace_root):
@@ -972,6 +972,10 @@ def late_signals(workspace_root, task_ids=None) -> dict[str, dict]:
             s["receipt_dt"] = dt
             s["fired_via"] = _normalize_fired_via(data.get("fired_via"))
             s["late_tier"] = _get_late_tier(data)
+            # cr1#1466 F-1: the newest receipt says its surface failed (the
+            # type, or the older pack_run spelling's status). It still counts
+            # as a run; this only lets the health check say so.
+            s["failed"] = "surface_failed" in (ev.get("type"), data.get("status"))
     return out
 
 
@@ -2303,8 +2307,26 @@ def check_tasks(
             # computer (`device_absence`); None on every quiet seat.
             "stop": stop,
             "absent": absent,
+            # cr1#1466 F-1: `{at}` when the run that counts as the newest one
+            # is a `surface_failed` receipt (the brief was refused or timed
+            # out); None otherwise. The run count does not move.
+            "surface_failed": _surface_failed_run(status, sig, last_fired,
+                                                  raw_receipts.get(tid)),
         })
     return reports
+
+
+def _surface_failed_run(status, sig: dict, last_fired, raw_dt) -> Optional[dict]:
+    """cr1#1466 F-1: the newest counted run's receipt is a `surface_failed`
+    one, so the task reads on schedule while nothing reached the owner.
+    Only on an `ok` row: a late or missing task already has its own line."""
+    if status != "ok" or not (sig or {}).get("failed") or last_fired is None:
+        return None
+    rdt = sig.get("receipt_dt")
+    if rdt is None or abs(rdt - last_fired) > _FIRE_GRACE:
+        return None
+    return {"at": (raw_dt or last_fired).isoformat(),
+            "at_local": last_fired.isoformat()}
 
 
 def check_maintenance_jobs(workspace_root, *, now=None) -> list[dict]:
@@ -2488,13 +2510,9 @@ def _maintenance_job_problems(workspace_root, reports, *, now=None):
         _quiet = frozenset()
     _quiet = frozenset(_quiet) | nothing_stamped_jobs()
     _left_due = honestly_due_jobs(workspace_root)
-    # cr1#1489 (owner ruling 2026-11-22, "Yes, hide it"): a pass that cannot
-    # read for want of a reader the app does not have is a fault the seat
-    # cannot fix by itself, so it is never a line here; its receipts keep it.
-    _hidden = operator_only_jobs(workspace_root)
     problems, lines = [], []
     for f in findings:
-        if f["job"] in _quiet or f["job"] in _left_due or f["job"] in _hidden:
+        if f["job"] in _quiet or f["job"] in _left_due:
             continue
         flag = False
         if f["status"] == "stale":
@@ -2539,10 +2557,7 @@ def _maintenance_job_problems(workspace_root, reports, *, now=None):
                                 workspace_path=workspace_root)
         runs = "its last run" if n == 1 else f"its last {n} runs"
         since_phrase = f", since {since}" if since and n > 1 else ""
-        # cr1#1489: a missing-reader skip is scored due, never failed, so a
-        # pass filed as failed is a real failure and is named. While its own
-        # newest record is that skip, the record is not quoted.
-        reason = None if job in _hidden else job_receipt_reason(workspace_root, job)
+        reason = job_receipt_reason(workspace_root, job)
         lines.append(
             f"Your Maintenance task is running, but its {name} pass failed on "
             f"{runs}{since_phrase} — "
@@ -2935,47 +2950,6 @@ def honestly_due_jobs(workspace_root) -> frozenset:
 
     left = _ids("jobs_due") - _ids("jobs_completed") - _ids("jobs_failed")
     return frozenset(left & set(_ruled))
-
-
-#: cr1#1489: the pass whose cannot-read state is operator-only. The chat
-#: capture (`session-sweep`) reads past chats through a session-transcript
-#: tool the current Claude app does not have, typed or scheduled.
-CHAT_CAPTURE_JOB = "session-sweep"
-
-
-def operator_only_jobs(workspace_root) -> frozenset:
-    """cr1#1489 (owner ruling 2026-11-22, "Yes, hide it"): the passes the
-    health check never names to the owner right now: the chat capture while
-    its newest record is a skip for want of a chat reader
-    (`session_sweep.reader_missing`), and (cr1#1844) any job the newest fire
-    named as not runnable on this seat whose own newest record is not an
-    error (a read that errored is said as before). Nothing the seat can do
-    fixes that,
-    so it reaches Chalette through the receipts instead. Any other state of the
-    pass (a read that errored, a run that read) is said as before. Never
-    raises: an unreadable answer hides nothing."""
-    hidden: set = set()
-    try:
-        from session_sweep import reader_missing
-
-        if reader_missing(workspace_root):
-            hidden.add(CHAT_CAPTURE_JOB)
-    except Exception:  # noqa: BLE001 - a health read never breaks a surface
-        pass
-    try:
-        # cr1#1844: a job the newest fire named as not runnable on this seat
-        # (`maintenance_dispatcher.NOT_ON_SEAT_FIELD`) has no new receipt by
-        # design, so its age is never a line to the owner either, but only
-        # while its OWN newest record is not an error (review of 776c112c5:
-        # the #1489 ruling says an errored read as before)
-        from maintenance_dispatcher import (JOB_ERROR_STATUSES, job_newest_status,
-                                            jobs_not_on_this_seat)
-
-        hidden |= {job for job in jobs_not_on_this_seat(workspace_root)
-                   if job_newest_status(workspace_root, job) not in JOB_ERROR_STATUSES}
-    except Exception:  # noqa: BLE001
-        pass
-    return frozenset(hidden)
 
 
 def honestly_due_line(workspace_root) -> str:
@@ -3764,6 +3738,59 @@ def scheduled_writer_lines(workspace_root, env=None) -> list:
     return [held_by_line(held.get("device"), words)]
 
 
+#: cr1#2061: the weekly scheduled-output self-audit (cleanup layer 3, R10)
+#: reads each fired chat's transcript. The readers it knows, as pairs of tool
+#: operations that must both be in the run: the old session-info pair, and
+#: the desktop app's own (the one cr1#1489 option B adds to the chat capture).
+OUTPUT_AUDIT_READERS = (("list_sessions", "read_transcript"), ("list_sessions", "list_events"))
+#: The Monday-note line when no reader is in the run: never a silent pass.
+OUTPUT_AUDIT_UNREAD_LINE = ("This week's check that each scheduled chat both showed its result and saved "
+                            "its work did not run: this run has no way to read chats.")
+
+
+def output_audit_reader(tools) -> dict:
+    """cr1#2061: which chat reader the scheduled-output self-audit can use in
+    this run, from the run's tool names (bare or `mcp__server__op`). Answers
+    `{"read": True, "reader": "list_sessions+read_transcript"}` when a known
+    pair is present, else `{"read": False, "reason": "no_chat_reader", "line":
+    OUTPUT_AUDIT_UNREAD_LINE}`. The answer is the cleanup receipt's
+    `output_audit` as it stands (add `n_audited` when the audit ran), so the
+    record says which reader ran, or that none did and why. PURE; never
+    raises."""
+    try:
+        ops = {str(x).split("__")[-1].strip().lower() for x in (tools or []) if str(x).strip()}
+    except Exception:  # noqa: BLE001
+        ops = set()
+    for pair in OUTPUT_AUDIT_READERS:
+        if all(p in ops for p in pair):
+            return {"read": True, "reader": "+".join(pair)}
+    return {"read": False, "reason": "no_chat_reader", "line": OUTPUT_AUDIT_UNREAD_LINE}
+
+
+def output_audit_note(workspace_root, current) -> str:
+    """Review S1 of #2295: the Monday-note line for this week's self-audit
+    record `current` (an `output_audit_reader` answer), said only when it
+    CHANGES. A run with no reader is every cloud run, so the line would
+    otherwise repeat every week. It is said when this week could not read
+    and the newest earlier `cleanup_run` receipt that carries an
+    `output_audit` could read, or there is none. Otherwise "". The receipt
+    still carries every week's record. Read only; never raises."""
+    try:
+        if not isinstance(current, dict) or current.get("read") is not False:
+            return ""
+        import events_io
+        prev = None
+        for ev in events_io.iter_events(workspace_root):
+            if not isinstance(ev, dict) or ev.get("type") != "cleanup_run":
+                continue
+            data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            if isinstance(data.get("output_audit"), dict):
+                prev = data["output_audit"]
+        if prev is None or prev.get("read") is not False:
+            return str(current.get("line") or OUTPUT_AUDIT_UNREAD_LINE)
+        return ""
+    except Exception:  # noqa: BLE001 - when unsure, say it
+        return OUTPUT_AUDIT_UNREAD_LINE
 #: cr1#1559: the folder's writer record names an account that does not hold
 #: the schedules (an older run from another account rewrote it).
 WRITER_RECORD_DISAGREES_LINE = ("This folder's writer record names a different account from the one that "
@@ -3874,7 +3901,9 @@ def report_is_problem(r: dict) -> bool:
                                 "platform_declined", "switched_off")
             or bool(r.get("receipt_gap"))
             # cr1#1464 P2: a stopped fire, or a schedule holder that is absent
-            or bool(r.get("stop")) or bool(r.get("absent")))
+            or bool(r.get("stop")) or bool(r.get("absent"))
+            # cr1#1466 F-1: the newest run's surface failed
+            or bool(r.get("surface_failed")))
 
 
 def health_verdict(workspace_root, *, task_records=None, now=None,
@@ -4471,6 +4500,17 @@ def plain_english_lines(reports, *, binding=None, include_ok: bool = False,
             lines.append(HUB_MISSING_LINE.format(name=name))
         elif r["status"] == "not_registered" and r["first_install"]:
             lines.append(missing_task_line(name, workspace_path, backend=backend))
+        elif r.get("surface_failed"):
+            # cr1#1466 F-1: the run happened and counts, but its surface was
+            # refused or timed out, so nothing reached the owner. Say the day.
+            _sf = r["surface_failed"]
+            _day = _since_display(_sf.get("at"), _sf.get("at_local"),
+                                  workspace_path=workspace_path)
+            lines.append(
+                f"Your {name} task ran{f' on {_day}' if _day else ''}, but it "
+                f"stopped before it finished, so nothing reached you — "
+                f"{typed_action(r['task'])} to run it again."
+            )
         elif r["receipt_gap"] and r["status"] == "ok":
             lines.append(
                 f"Your {name} task ran but didn't record its work — "
@@ -4494,8 +4534,6 @@ __all__ = [
     "app_last_run",
     "foreign_switched_off_line",
     "nothing_stamped_jobs",
-    "CHAT_CAPTURE_JOB",
-    "operator_only_jobs",
     "registered_after_slot",
     "schedule_created_times",
     "pick_task_records",

@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.20 (2026-12-02)
+
+A send you can undo for ten seconds, a calmer Inbox with Forward, one guided clean-up of a big backlog, and fixes underneath. After updating, choose Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.19 (2026-12-01)
 
 Version 1's last Today pieces: open a Focus item to finish it, a Remind clock beside the bolt, and To confirm rows that only confirm; Work opens on Work streams, Week shows each day's free time, the Inbox gets a Focus card for mail and tells you what it filtered, and many fixes underneath. After updating, press Finish update on the Hub and reload the Hub tab.

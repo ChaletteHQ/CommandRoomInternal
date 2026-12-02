@@ -221,8 +221,21 @@ def build_tree(
     last_activity = _compute_last_activity(events)
     alias_map = _collect_aliases(aliases_data)
 
+    # cr1#953: orgs go through the same unwrapping as projects, so a nested
+    # `{"entities": {"orgs": ..., "threads": ...}}` file groups projects under
+    # their companies. Never-brick: the helper is optional, the flat read stays.
+    try:
+        shared_dir = Path(__file__).resolve().parents[2] / "shared" / "scripts"
+        if str(shared_dir) not in sys.path:
+            sys.path.insert(0, str(shared_dir))
+        from entities_io import entities_collection as _entities_collection
+
+        orgs_source = _entities_collection(entities, "orgs")
+    except Exception:
+        orgs_source = (entities.get("entities") or entities).get("orgs") or []
+
     orgs_by_id: dict[str, OrgNode] = {}
-    for org in entities.get("orgs", []):
+    for org in orgs_source:
         oid = org.get("id")
         if not oid:
             continue

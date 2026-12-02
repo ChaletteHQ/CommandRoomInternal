@@ -1075,7 +1075,8 @@ ev = build_meeting_event(
     source_had_attendees=<True when the invite/transcript listed ANY participants>,
     transcript_class=routed["transcript_class"],                  # ATTRIB1-A — from Step 5e's return
     working_session=routed["summary"]["working_session"],         # True only for a dictated session
-    calendar="<business|personal>",                               # cr1#1745 — as the calendar read named this meeting's event; leave the argument out when it matches no calendar event
+    calendar="<business|personal>",                               # cr1#1745, cr1#1775 — from WHICH calendar read found this meeting's event, the rule Maintenance applies in code (meeting_binding.READ_MARKS): the seat's business calendar connector → "business"; the owner's personal calendar → "personal". Found by neither, by both, or any doubt: leave the argument out (no draft is made; fail closed). Never guess it from the title or the attendees
+    calendar_title="<the calendar event's own title, as the read gave it>",  # cr1#1921 — beside the descriptive title above, so the Hub's wrap-up finds this meeting; leave it out when it matches no calendar event
 )
 append_event("<WORKSPACE>/_hq/data/events.jsonl", [ev], holder="meeting-notes.meeting")
 ```
@@ -1121,7 +1122,7 @@ ev = build_meeting_processed_event(..., capture_summary=routed, appended=written
 **On a merged seat, Steps 9a1 and 9a2 run through the doors (cr1#1005).** Nothing is imported into a shell here. Each row is built by the read door, then landed by the append door, which runs the same event gate and chokepoint:
 
 ```bash
-cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"calendar": "<business or personal, as the calendar read named the event of this meeting; leave the key out when it matches no calendar event>", "person_ids": ["<resolved attendee ids>"], "source_ref": "granola:<meeting_id>", "summary": "<1-2 sentence factual summary>", "title": "<meeting title>", "ts": "<meeting start ISO>", "workspace_root": "<WS>"}, "name": "meeting_capture:build_meeting_event"}'
+cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"calendar": "<business or personal: which calendar read found the event of this meeting (the business calendar connector, or the personal calendar), as Maintenance marks it in code; found by neither, by both, or any doubt: leave the key out>", "calendar_title": "<the title the calendar read gave the event of this meeting; leave the key out when it matches no calendar event>", "person_ids": ["<resolved attendee ids>"], "source_ref": "granola:<meeting_id>", "summary": "<1-2 sentence factual summary>", "title": "<meeting title>", "ts": "<meeting start ISO>", "workspace_root": "<WS>"}, "name": "meeting_capture:build_meeting_event"}'
 cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan append_jsonl --json '{"holder": "meeting-notes.meeting", "rel": "_hq/data/events.jsonl", "rows": [<the result above>]}'
 cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan run_helper --json '{"args": {"appended": <the stamped rows the Step 5e append answered>, "brief_path": "<workspace-relative BRIEF_PATH>", "capture_summary": <the Step 5e route answer>, "meeting_id": "<granola meeting_id>", "source_ref": "granola:<meeting_id>", "workspace_root": "<WS>"}, "name": "meeting_capture:build_meeting_processed_event"}'
 cd "$PLUGIN_ROOT" && python3 shared/scripts/workspace_access.py plan append_jsonl --json '{"holder": "meeting-notes.receipt", "rel": "_hq/data/events.jsonl", "rows": [<the result above>]}'

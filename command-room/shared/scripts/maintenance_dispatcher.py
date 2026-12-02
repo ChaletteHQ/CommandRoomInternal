@@ -42,7 +42,7 @@ ORDER IS THE CONTRACT
 ---------------------
 `MAINTENANCE_JOBS` insertion order is execution order and is load-bearing.
 CAPTURES BEFORE CLOSES (cr1#663, the cr1#609 ruling of 2026-11-03): the
-legs that open commitments (`meeting-capture`, `session-sweep`) run before
+legs that open commitments (`meeting-capture`, `tasks-capture`) run before
 every leg that closes them (`reconcile-sent`, `reconcile-chat`,
 `calendar-close`, `exit-doors`), so a fire over a two-day gap never closes
 something it has not yet opened. `JOB_KIND` names each row's kind and
@@ -279,14 +279,9 @@ MAINTENANCE_JOBS: dict[str, dict] = {
         "description": ("capture the day's meetings as they land, so the "
                         "evening close reconciles instead of fetching"),
     },
-    # Nominal midnight daily -> due once per day, served at the FIRST fire of
-    # the day (6:45). Evening chats sweep the next morning, still BEFORE the
-    # 7:00 brief, so the brief sees them. The second capture leg (cr1#663).
-    "session-sweep": {
-        "skill": "session-sweep",
-        "nominal_cron": "0 0 * * *",
-        "description": "promote unlogged commitments and decisions from ad-hoc chats",
-    },
+    # cr1#2186 (the owner, 2026-12-01): the second capture leg, the nightly
+    # chat capture (`session-sweep`), is out of the product: no Claude chat
+    # can read other chats. A seat config that still names it plans nothing.
     # cr1#668 (lane 6 of cr1#609): THE TASKS CAPTURE, the third capture leg.
     # A declared `tasks` connector is read for the owner's open items with a
     # due date, inside its include list: assigned to the owner -> the
@@ -501,7 +496,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # ABOUT rows. A drain that reaches a duplicate before the merge does
     # judges one promise twice in one fire. It is NOT first of the daily legs
     # and should not be: the CAPTURE legs above it (`meeting-capture`,
-    # `session-sweep`) run earlier, so a duplicate captured in this same fire
+    # `tasks-capture`) run earlier, so a duplicate captured in this same fire
     # is stamped before this leg reaches it. The pinned ordering contract of the legs that follow
     # (review-expiry -> question-expiry -> calendar-close -> exit-doors ->
     # binding-gauge) is unchanged; this row sits in front of all of it.
@@ -536,7 +531,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # every substrate-writing leg above it, and the order is the contract for
     # a specific reason: this job argues FROM SILENCE, so it must read the
     # substrate the rest of the fire has already finished writing. A row that
-    # a reconcile leg or the session sweep touched twenty seconds earlier has
+    # a reconcile leg or a capture leg touched twenty seconds earlier has
     # moved, and moving is exactly what should keep it out of a lapse.
     #
     # DAILY since UNCONFEXP1 (M's ruling, 2026-08-30: an unconfirmed
@@ -1015,7 +1010,6 @@ JOB_KINDS: tuple = (KIND_CAPTURE, KIND_CLOSE, KIND_JUDGE, KIND_WEEKLY,
                     KIND_MONTHLY, KIND_OTHER)
 JOB_KIND: dict[str, str] = {
     "meeting-capture": KIND_CAPTURE,
-    "session-sweep": KIND_CAPTURE,
     "tasks-capture": KIND_CAPTURE,  # cr1#668: opens from the task boards
     # cr1#664: opens and closes; filed as a close (it is on the closure
     # roster) and placed after every capture and before every other close.
@@ -1919,113 +1913,6 @@ def _plan_root_check(workspace_root, *, machine: Optional[str] = None) -> dict:
             "reason": verdict.get("reason")}
 
 
-#: cr1#1844 (coordinator decision on the issue, option A): the jobs a cloud
-#: fire can never run, whatever the app ships. The session sweep reads the
-#: Claude app's own past chats through a session-transcript tool that exists
-#: only inside the desktop app, if at all (cr1#1489); a scheduled fire on a
-#: merged seat runs in the cloud, and its device shell reaches the computer's
-#: shell, not the app's chats. On such a fire the job is not counted as due:
-#: no writer call and no skip receipt, so its cursor stays where it is.
-CLOUD_UNRUNNABLE_JOBS = frozenset({"session-sweep"})
-#: The plan's key and the `maintenance_run` field naming them, the receipt's
-#: as `[{job, last_read}]` (the day of the job's last read that happened, or
-#: None). Chalette's record only: no client surface reads it (the owner
-#: ruling of 2026-11-22 on cr1#1489 stands), and the health check never
-#: names a job listed here (`task_watchdog.operator_only_jobs`).
-NOT_ON_SEAT_FIELD = "not_on_this_seat"
-
-
-def _cloud_fire_now(fired_via=None) -> bool:
-    """cr1#1844: this plan or receipt is a cloud fire's: the session sweep's
-    own rule (`session_sweep._cloud_fire`: a merged seat and not a person's
-    typed run; `manual` is a typed run). An unreadable answer is not one, so
-    a seat that cannot be told keeps today's behaviour."""
-    try:
-        from session_sweep import _cloud_fire
-
-        return bool(_cloud_fire(fired_via=fired_via))
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _last_read_day(workspace_root, job_id: str) -> Optional[str]:
-    """The day of `job_id`'s last read that happened (the session sweep's
-    receipts), or None. Never raises."""
-    if job_id != "session-sweep":
-        return None
-    try:
-        import session_sweep as _ss
-
-        days = [when for when, data in _ss._sweep_receipts(workspace_root, _ss.RECEIPT_SWEEP)
-                if _ss._read_happened(data)]
-        return max(days).date().isoformat() if days else None
-    except Exception:  # noqa: BLE001
-        return None
-
-
-#: cr1#1844 (review of 776c112c5): a job's own record that says its read
-#: errored. The #1489 ruling hides the chat capture only while it cannot read;
-#: an error is still said to the owner, whatever the newest fire named.
-JOB_ERROR_STATUSES = frozenset({"blocked", "failed", "error"})
-
-
-def job_newest_status(workspace_root, job_id: str) -> Optional[str]:
-    """The status of `job_id`'s own newest receipt, or None with none.
-    Never raises: unreadable is None."""
-    try:
-        from receipts import iter_receipts
-
-        newest = None
-        for r in iter_receipts(workspace_root, task_ids=[job_id]):
-            if r.get("dt") is None:
-                continue
-            if newest is None or r["dt"] >= newest["dt"]:
-                newest = r
-        if newest is None:
-            return None
-        data = (newest.get("raw") or {}).get("data") or {}
-        return str(data.get("status") or newest.get("status") or "").strip().lower() or None
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def _not_on_seat_entry(workspace_root, job_id: str) -> dict:
-    """`{job, last_read, days_since_read}`: the day of the job's last read
-    that happened and how many whole days ago that is, both null with none."""
-    day = _last_read_day(workspace_root, job_id)
-    days = None
-    if day:
-        try:
-            days = (_dt.date.today() - _dt.date.fromisoformat(day)).days
-        except ValueError:
-            days = None
-    return {"job": job_id, "last_read": day, "days_since_read": days}
-
-
-def jobs_not_on_this_seat(workspace_root) -> frozenset:
-    """READ ONLY (cr1#1844): the jobs the newest `maintenance_run` named as
-    not runnable on this seat, for the health check. A fire that stood down
-    behind another ran nothing and is read past. Never raises: unreadable is
-    the empty set."""
-    try:
-        from receipts import iter_receipts
-
-        newest = None
-        for r in iter_receipts(workspace_root, task_ids=[MAINTENANCE_TASK_ID]):
-            if r.get("type") != RECEIPT_EVENT_TYPE or _stood_down(r) or r.get("dt") is None:
-                continue
-            if newest is None or r["dt"] >= newest["dt"]:
-                newest = r
-        if newest is None:
-            return frozenset()
-        data = (newest.get("raw") or {}).get("data") or {}
-        rows = data.get(NOT_ON_SEAT_FIELD)
-        return frozenset(str(x.get("job")) for x in rows if isinstance(x, dict) and x.get("job")) \
-            if isinstance(rows, list) else frozenset()
-    except Exception:  # noqa: BLE001
-        return frozenset()
-
-
 def dispatch_plan(workspace_root, now: Optional[_dt.datetime] = None,
                   *, machine: Optional[str] = None,
                   fired_via: Optional[str] = None,
@@ -2329,23 +2216,10 @@ def dispatch_plan(workspace_root, now: Optional[_dt.datetime] = None,
         due = kept
         if refused_container:
             refused_line = CONTAINER_REFUSAL_LINE
-    # cr1#1844: a job a cloud fire can never run is not owed by this fire.
-    # It is named on the plan (and on the run's receipt), never counted due,
-    # and its writer is not called, so its cursor holds for a seat that can.
-    not_on_seat: list[str] = []
-    if _cloud_fire_now(fired_via):
-        kept = []
-        for d in due:
-            if d["job_id"] in CLOUD_UNRUNNABLE_JOBS:
-                not_on_seat.append(d["job_id"])
-            else:
-                kept.append(d)
-        due = kept
     return {
         "now": now.isoformat(),
         "fire_id": fire_id,
         "due": due,
-        NOT_ON_SEAT_FIELD: not_on_seat,
         "skipped_disabled": skipped_disabled,
         "root_repair": root_repair,
         "min_gap": min_gap,
@@ -2943,7 +2817,7 @@ def apply_class_jobs(jobs: Optional[dict] = None) -> frozenset:
     FIX ROUND 1, REVIEW M-1 — THIS IS NOT "EVERY JOB THAT WRITES", AND THE
     NAME NOW SAYS SO. It was called `write_class_jobs` and its docstring
     claimed every writer was refused in the container. That was wider than
-    the code by a long way: `cleanup`, `session-sweep`, `reconcile-sent`,
+    the code by a long way: `cleanup`, `reconcile-sent`,
     `reconcile-chat`, `meeting-capture`, `weekly-insights`, `learning`,
     `deal-signals` and `schedule-realign` all write at minimum their own
     substrate receipt — `job_counts_as_complete` REQUIRES one — and every
@@ -4503,41 +4377,6 @@ def _capture_steps(pair: str, fire: str = MAINT_FIRE) -> str:
     )
 
 
-def _sweep_steps(pair: str) -> str:
-    """M2's session-sweep sub-steps (MAINTJOBS1 MUST 2)."""
-    return (
-        "    session-sweep - PLAN:\n"
-        + _m_line(pair, "run_helper",
-                  '{"args": {"workspace_root": "<WS>"}, "name": '
-                  '"session_sweep:plan_sweep"}') +
-        "      CONNECTOR (here): when this run has a session-transcript tool, "
-        "list the sessions active after the plan's `after`, read each, and "
-        "extract only what never became an event (skills/session-sweep/"
-        "SKILL.md Step 3), one item per survivor with the plan's "
-        "`item_fields`. With no such tool, `items` is empty, "
-        "`sessions_scanned` is 0 and `skip_reason` says so in plain words "
-        "(`no session-transcript tool in this run`): the receipt lands "
-        "skipped, nothing failed. With a tool that errored, the same, but "
-        "`fetch_blocked` says why instead: the receipt lands blocked. Either "
-        "way the same window is read next time (cr1#740). A run that read "
-        "with the tool names it in `transcript_tool`, even when no session "
-        "was active: an empty read that names no tool lands skipped "
-        "(cr1#1489: a cloud run has no such tool, and its empty read used to "
-        "move the window past chats it never opened). "
-        "WRITE (the items in a JSON file in this session's own scratch):\n"
-        + _m_line(pair, "run_writer",
-                  '{"args": {"workspace_root": "<WS>"}, "args_file": "<your '
-                  'scratch>/cr_session_sweep.json", "name": '
-                  '"session_sweep:sweep_and_receipt"}') +
-        "      the file holds {\"fetch_blocked\": <null, or why the session "
-        "read errored>, \"items\": [...], \"maintenance_window\": "
-        "<the plan's>, \"sessions_scanned\": <n>, \"skip_reason\": <null, or "
-        "why this run has no session tool>, \"transcript_tool\": <the name of "
-        "the session tool this run read with, or null>, \"window_desc\": <the "
-        "plan's>}. Score it with score_door_job (SCORE below).\n"
-    )
-
-
 def _realign_steps(pair: str) -> str:
     """M2's schedule-realign sub-steps (MAINTJOBS1 SHOULD 6)."""
     return (
@@ -4753,12 +4592,6 @@ DOOR_JOBS: dict = {
                     "schedule_backend:record_trigger_map"),
         "validator": None,
         "steps": _realign_steps,
-    },
-    "session-sweep": {
-        "plan": "session_sweep:plan_sweep",
-        "writer": "session_sweep:sweep_and_receipt",
-        "validator": "session_sweep:validate_sweep_ran",
-        "steps": _sweep_steps,
     },
     "meeting-capture": {
         "plan": "eod_helpers:catchup_window",
@@ -5261,7 +5094,15 @@ def merged_branch_steps(writer_id: Optional[str] = None,
         "'{\"args\": {\"surface\": \"maintenance\", \"workspace_root\": "
         "\"<WS>\"}, \"name\": \"maintenance_dispatcher:catch_up_plan\"}'\n"
         "    `reason` root_blocked -> step 1's registration sentence, no "
-        "receipt, STOP. Otherwise ONE field decides, `verdict`: `skip_served` "
+        "maintenance receipt; write this fire's one stop record (cr1#1466 "
+        "F-8), then "
+        "STOP:\n"
+        f"    {pair}{_PLAN_HEAD} run_writer --json "
+        "'{\"args\": {\"abort_code\": \"root_blocked\", \"task_id\": "
+        "\"maintenance\", \"workspace_root\": \"<WS>\"}, \"name\": "
+        "\"receipts:log_fire_stopped\"}'\n"
+        "    If this write is refused, STOP anyway.\n"
+        "    Otherwise ONE field decides, `verdict`: `skip_served` "
         "-> this slot was already served or another fire holds it: run M3 "
         "with empty lists and \"skipped_min_gap\": true, then exit silently. "
         "`nothing_due` -> run M3 with empty lists and \"skipped_min_gap\": "
@@ -5397,8 +5238,13 @@ def _baked_branch_text(pair: str) -> str:
         "    `skip_served` -> this slot was already served or another fire "
         "holds it: run M3 with empty "
         "lists and \"skipped_min_gap\": true, then end.\n"
-        "    `root_blocked` -> write nothing, run nothing, end (the next "
-        "surface the customer opens names it).\n"
+        "    `root_blocked` -> run nothing; write this fire's one stop record "
+        "(cr1#1466 F-8: system health then names the reason, not only that "
+        "the task is late), then end:\n"
+        + _m_line(pair, "run_writer",
+                  '{"args": {"abort_code": "root_blocked", "task_id": '
+                  '"maintenance", "workspace_root": "<WS>"}, "name": '
+                  '"receipts:log_fire_stopped"}') +
         "    `nothing_due` or `run` -> when `fire_marker.held` is true, land "
         "this fire's start marker first, carrying the plan's `fire_id` (a "
         "repeat of M1 by this same fire carries it too, as \"fire_id\" in "
@@ -6956,14 +6802,6 @@ def maintenance_receipt(
     extra_data.update(_connector_fields(workspace_root, connectors_unreachable, env,
                                         listed=listed, done_ids=done_ids, own=own,
                                         refused_jobs=[r["job"] for r in refused]))
-    if _cloud_fire_now(via):
-        # cr1#1844: named once on the run's own receipt, with the day of the
-        # job's last read; Chalette's record, never a line to the owner
-        # (review of 776c112c5, SHOULD 2: how old the last read is, in days)
-        extra_data[NOT_ON_SEAT_FIELD] = [
-            _not_on_seat_entry(workspace_root, j)
-            for j in sorted(CLOUD_UNRUNNABLE_JOBS)
-            if j in MAINTENANCE_JOBS and j not in set(listed)]
     gap_unread = _fire_gap_unread(workspace_root, own)
     if gap_unread:
         extra_data[GAP_UNREAD_FIELD] = gap_unread

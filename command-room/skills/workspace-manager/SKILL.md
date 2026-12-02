@@ -2151,6 +2151,8 @@ print(json.dumps(load_day_intent('<workspace_root>', 'tomorrow')))
 
 The catch-all owns this by charter. **In the moment, and later in the same chat, do NOT use this handler** — the narrating surface (the brief's CHANGED line, the staff meeting's "what I did on my own", the past-meetings digest) advertises its own batch ref, and bare `undo` routes to `brain_undo.undo_batch` with THAT ref (D5, unchanged). This handler is for the other case: a fresh chat next Monday, where the narration is gone and `undo` had no route at all — the affordance the whole auto tier's safety rests on, vanishing with the conversation.
 
+**A bare `undo` right after a chat priority add in this chat (cr1#1930)** → say that add's `undo_line` (the answer `cockpit_helpers:add_chat_priority` gave) and nothing else, and write nothing: no listing, no reversal, no drop. An add has no undo; the listing below would offer older automatic runs, and picking one would take back something the owner did not mean.
+
 On a bare `undo` / "undo that" / "reverse that" with no batch in context — and on `undo all` / `undo <group>` / `undo <run>` (POLICY1-B DD-5), which are the same handler with the choice already made:
 
 ```bash
@@ -2292,7 +2294,7 @@ print(post(receipt, surface="undo", workspace=workspace_root,
 
 Hand `post` the receipt as `relayed` so the composer's lines are relayed byte-exact rather than reworded, and hand it the REFS of the rows this undo reversed as `customer_rows` — never their titles as text. The titles are the customer's own words and the door goes and reads them off those rows itself; a title it cannot find on the book is not a title. **The door's internal id and the event type never print at all** — the receipt names the door by its phrase and each row by its title, which is what the reader recognises.
 
-**On a merged seat, the whole undo runs as ONE form (cr1#1147; the form is cr1#1005 part 3's).** Through the workspace door each helper runs in its own process, and `brain_undo` and `post` are on neither door list, so none of the blocks above can run there: not the listing, not the resolving, not the reversal. Do not call them separately there. Render the combined form with `plan run_writer` and run what it prints: the `undo` surface lists, resolves, reverses through `undo_batch` and composes the receipt in one process, and hands the rows it put back to `post` itself. Three shapes, one per turn:
+**On a merged seat, the whole undo runs as ONE form (cr1#1147; the form is cr1#1005 part 3's).** Through the workspace door each helper runs in its own process, and `post` and most of `brain_undo` (`undo_batch`, the resolving and the reversal helpers) are on neither door list (only the two pure listing and receipt composers, and `undo_note_batch`, one note's take-back, are), so none of the blocks above can run there: not the listing, not the resolving, not the reversal. Do not call them separately there. Render the combined form with `plan run_writer` and run what it prints: the `undo` surface lists, resolves, reverses through `undo_batch` and composes the receipt in one process, and hands the rows it put back to `post` itself. Three shapes, one per turn:
 
 - **A bare `undo`** → the listing (or the plain line that there is nothing to reverse). Hand no composer argument.
 - **A number (`undo 1`, `undo 1a`, `undo all`)** → `composer_args` `{"choice": "<the token>", "undone_by": "<user person_id>"}`. A number that names nothing re-shows the list and reverses nothing.
@@ -2642,13 +2644,13 @@ Capture and update everything. This is the save button — nothing persists with
 **Step 2: Capture session work**
 4. Review what was worked on this session
 5. For each project touched:
-   - **Reconcile check (SPEC SESSSTORY1, 2026-08-27) — run BEFORE writing the block.** The nightly session-sweep may already have composed tonight's (or an earlier, still-open) session's notes block while this session was still running — end session is a reconcile now, not the only capture path. Call `session_narrative.already_composed(workspace_root, session_id)`: **True** → the sweep got there first — SKIP the fresh append below entirely (do not duplicate it) and note in the Step 9 summary that tonight's notes were already caught by the sweep. **False** → proceed with the normal append below, then — immediately after it lands — call `session_narrative.mark_composed(workspace_root, session_id, origin="ritual", source_skill="workspace-manager", thread_id=<this project's thread id>)` so a later sweep run recognizes this session as covered and skips it in turn (same dedup marker, either direction — see `shared/EVENT_TYPES.md` "Session chapter lane").
+   - **Reconcile check (SPEC SESSSTORY1, 2026-08-27) — run BEFORE writing the block.** An earlier pass may already have composed this session's notes block (an earlier `end session`, or, before cr1#2186 retired it, the nightly chat capture) — so end session reconciles. Call `session_narrative.already_composed(workspace_root, session_id)`: **True** → an earlier pass got there first — SKIP the fresh append below entirely (do not duplicate it) and note in the Step 9 summary that this session's notes were already written. **False** → proceed with the normal append below, then — immediately after it lands — call `session_narrative.mark_composed(workspace_root, session_id, origin="ritual", source_skill="workspace-manager", thread_id=<this project's thread id>)` so a later sweep run recognizes this session as covered and skips it in turn (same dedup marker, either direction — see `shared/EVENT_TYPES.md` "Session chapter lane").
 
      ```python
      import sys; sys.path.insert(0, "shared/scripts")
      import session_narrative
      if session_narrative.already_composed("<workspace_root>", "<this session/receipt id>"):
-         pass  # sweep already composed this session's block — skip the append below
+         pass  # already composed this session's block — skip the append below
      else:
          # ... normal SESSION_NOTES append below happens here ...
          session_narrative.mark_composed("<workspace_root>", "<this session/receipt id>",
@@ -3062,6 +3064,23 @@ same way:
 
 > *"That button is from an older dashboard and no longer closes anything. Say `triage my commitments` to close it from your list, or tell me what you finished."*
 
+Two more were retired on the owner's ruling of 2026-12-01 (cr1#2186), the
+same way: the nightly chat capture (`session-sweep`) and its 60-day catch-up
+(`session-backfill`). No Claude chat can read other chats, scheduled or
+typed, so nothing replaces them.
+
+- Any chat-capture phrase (`sweep my chats`, `run session sweep`, `sweep my
+  sessions`, `catch up my chat history`, `backfill my history`, `sweep the
+  last 60 days`) → `retired_skill_lines.CHAT_CAPTURE_RETIRED`, and nothing
+  else: no chat, file or history is read, nothing is written, no other way to
+  capture chats is offered.
+
+> *"Reading past chats is not available in this version of the Claude app."*
+
+  `end session` stays this skill's own (it still writes the session notes),
+  and `process the last call` (meeting-notes), `reconcile my sent mail`
+  (reconcile-sent) and `weekly cleanup` (cleanup) are not these phrases.
+
 ---
 
 ### Connector & account management (connector-agnostic-v1 — C1 runtime mutation verbs)
@@ -3381,6 +3400,7 @@ The complete trigger family and fences for this skill, relocated verbatim from t
 > Also owns org money & fact statements via the loose-input catch-all (SPEC HIST1 Part A, D8 ruled DEFER: these live HERE, not in the budget-frozen description; the runtime router reaches them through "loose input naming a tracked entity"): '[Org] is a $[N] account', '[Org] is a $[N]/yr account', 'remember [fact] about [Org]' when the name resolves to a tracked ORG, and loose org-news statements (a note-that phrasing whose name resolves to an ORG, e.g. a Series A announcement about Acme Co) route here; a PERSON hit is people-crm's fact verb, which owns the note-that stem. Machine-matchable stems for the mechanical matcher: 'is a [amount] account', 'is a [amount]/yr account'. Money is confirm-only through org_writer.set_org_money: never estimated, never auto. Behavior in the body's "Org money & facts" section.
 > Also answers the phrases of two retired skills with one sentence each (cr1#552, the owner's ruling 2026-11-06; body section "Retired phrases"): Balance: 'balance check', "how's my white space", 'my white space', 'am I making time for family', 'plan a date night', 'tune balance', 'show balance settings', 'reset balance to defaults'; the board pack: 'build the board pack', 'assemble the board pack', 'prep the board pack', 'board pack for', 'board package', 'build board deck', "generate this month's board update", 'tune board-pack-assembler', 'tune the board pack', 'show board-pack-assembler settings', 'reset board-pack-assembler to defaults', 'customize board-pack-assembler', 'customize board pack', 'show board-pack-assembler customizations', 'reset board-pack-assembler customizations'. DOES NOT fire on 'board update' (memo-writer), 'one-pager' (one-pager-composer) or 'prep me for the board meeting' (call-prep).
 > Also answers the phrases of two more retired skills with one sentence each (cr1#1102, the owner's ruling 2026-11-14; body section "Retired phrases"): the sidebar dashboards: 'level up command room', 'level up my command room', 'level me up', 'show me dashboards', 'what dashboards can I install', 'show me what I can enable', 'add more dashboards', 'install workspace map', 'enable workspace map', 're-install workspace map', 'rebuild workspace map', 'install orgs map', 'enable orgs map', 'rebuild orgs map', 'install quick commands', 'enable quick commands', 'rebuild quick commands', 'install my commitments', 'enable my commitments', 'rebuild my commitments dashboard', 'my commitments dashboard'; an old dashboard's click: 'log resolved:'. DOES NOT fire on 'install my dashboards' or 'update command room' (command-room-update-bridge), 'install command room' (command-room-onboarding) or 'triage my commitments' (commitment-triage).
+> Also answers the phrases of the retired chat capture with one sentence (cr1#2186, the owner's ruling 2026-12-01; body section "Retired phrases"): 'sweep my chats', 'run session sweep', 'sweep my sessions', 'catch up my chat history', 'backfill my history', 'sweep the last 60 days'. Reads and writes nothing; ending a session keeps its own session notes. DOES NOT fire on 'process the last call' (meeting-notes), 'reconcile my sent mail' (reconcile-sent) or 'weekly cleanup' (cleanup).
 > Also owns the WORKSPACE PROFILE and the two coaching doors (SPEC_SURFACES2 PROFILE1, absorbing SPEC_LEARN2 — the primary stems are front-loaded in the description per STYLEROUTE1; the rest live here and the runtime router reaches them through the catch-all): 'my profile', 'what do you know about me', 'what have you learned about me', 'what do you know about how I work', "show what you've learned", 'how have you adapted to me', 'what have you changed on your own', 'export my profile', 'reset [section]' said about a section of the page, a learned line deleted by saying so ('forget that' / 'that one's wrong' said about a line on the page), 'turn on coaching', 'turn off coaching', and the assessment door ('here are my scores', 'load my assessment'). Machine-matchable stems for the mechanical matcher: 'my profile', 'what do you know about me', 'what have you learned about me', 'export my profile', 'turn on coaching', 'turn off coaching'. ABSORBS 'show my style' — the phrase stays live and now renders as the profile's How you like it section, so nothing a customer already says stops working. Every write goes to the settings store through `skill_config_writer` and the coaching object through `coaching_doors` — NEVER a CLAUDE.md edit; the profile lines inside the workspace instructions are REGENERATED by `render_claude_md` on the persona precedent, which is the whole point. DOES NOT fire on 'who is Sam' (people-crm). DOES NOT fire on 'tell me about Sam' (people-crm). DOES NOT fire on 'what did you change' (system-health). DOES NOT fire on the bare two-word coaching ask with no label after it (command-room-coach - the coaching conversation itself; this skill owns the doors that turn it on and off, and the `on a label` form of that ask, which IS the earned door's yes).
 ## Narration leak scan (LEAK2 — MANDATORY on every composed line)
 

@@ -328,8 +328,10 @@ TASKS: Dict[str, Dict[str, Any]] = {
         "opener": ("maintenance_dispatcher:catch_up_plan", None), "lead": (),
         "closers": [("morning_brief_helpers:plan_maintenance_receipt", None)],
         "phases": [
+            # cr1#1466 F-8: a root_blocked plan writes the fire's one stop
+            # record and ends there, so it is a plan step.
             ("plan", ("maintenance_dispatcher:catch_up_plan", "maintenance_dispatcher:mark_fire_start",
-                      "maintenance_dispatcher:chats_state")),
+                      "maintenance_dispatcher:chats_state", "receipts:log_fire_stopped")),
             ("jobs", ("maintenance_dispatcher:run_job",)),
             ("scoring", ("maintenance_dispatcher:score_door_job",)),
             # Review round 2 of #1613: every door step the dispatcher names,
@@ -360,7 +362,6 @@ TASKS: Dict[str, Dict[str, Any]] = {
                             "skill_jobs_door:plan_weekly_insights", "skill_jobs_door:insights_and_receipt",
                             "skill_jobs_door:plan_monthly_report",
                             "skill_jobs_door:monthly_report_and_receipt",
-                            "session_sweep:plan_sweep", "session_sweep:sweep_and_receipt",
                             "tasks_leg:plan_tasks_capture", "tasks_leg:capture_tasks_and_receipt",
                             "tasks_leg:plan_tasks_close", "tasks_leg:close_tasks_and_receipt",
                             "connector_proposals:plan_connector_proposals",

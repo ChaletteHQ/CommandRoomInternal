@@ -198,6 +198,8 @@ Target length by type:
 - **Position paper:** 500-900 words
 - **Project update memo:** 250-500 words
 
+**A memo shorter than the floor is never padded (cr1#1519).** A memo runs 250 words (about a page) at the least, because the output contract refuses less. When the owner asks for less ("half a page", "a few lines", "keep it short" with a size under about 250 words), do not pad it to the floor and do not retry the gate: say one plain sentence, *"A memo runs about a page at the least, so I'd do this as a one-pager or a short email; which one?"*, and hand the ask to `one-pager-composer` or `email-writer` on the answer. A "short memo" with no size is written at the floor of its type, with no sentence.
+
 Memos use prose in paragraphs, NOT bullets-everywhere. The CEO's voice should carry the argument. Bullets appear only where lists are genuinely appropriate (success criteria, open questions, named items).
 
 #### Step 2 — Critique

@@ -244,6 +244,10 @@
   .thread .msgbody { white-space: pre-wrap; font-size: 13px; max-height: 220px; overflow: auto; }
   .rfields { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 6px; font-size: 13px; color: var(--ink-2, var(--ink)); }
   .rfields input { width: 100%; box-sizing: border-box; font: 13px var(--font-sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 4px 6px; }
+  /* cr1#2219: Forward from the reader: the fields as a reply's, a note, then the forwarded message, read only */
+  .fwdbox { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--rule); }
+  .fwdbox textarea.fwdnote { width: 100%; box-sizing: border-box; min-height: 56px; margin-top: 6px; font: 13px var(--font-sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px; }
+  .fwdbox .fwdmsg { margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--rule); }
   textarea.draft { width: 100%; min-height: 110px; font: 14px var(--font-sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 8px; margin-top: 6px; }
   .search { width: 100%; font: 14px var(--font-sans); padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--sheet); color: var(--ink); margin: 6px 0 10px; }
   a { color: var(--olive); }
@@ -994,6 +998,14 @@
   a.join:hover { box-shadow: 0 0 0 1px var(--go); }
   a.act { display: inline-block; border: 1px solid var(--rule); border-radius: var(--radius); padding: 6px 12px; font: 600 13px var(--font-sans); color: var(--ink); text-decoration: none; }
   a.act.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  /* R3c-9b (S3c 5.9; decision 158kz): on Today, the meeting page and the Prep page (all inside #tab-today) every
+     action is the olive link, outlined on hover, "Show N more" included; nothing is filled. Exactly six main actions
+     carry .main and are outlined: Urgent's Accept and Chase, Ask, the meeting page's Send, Apply and Done. A row
+     builder gets the link without opting in. Tokens only. */
+  #tab-today button.act, #tab-today a.act, #tab-today button.xmore { background: none; border: 1px solid transparent; color: var(--go-text); padding: 2px 6px; border-radius: var(--radius); font-weight: 600; filter: none; text-decoration: none; }
+  #tab-today button.act:hover, #tab-today a.act:hover, #tab-today button.xmore:hover, #tab-today button.act:focus-visible, #tab-today a.act:focus-visible, #tab-today button.xmore:focus-visible { border-color: var(--go); background: none; filter: none; }
+  #tab-today button.act.main, #tab-today a.act.main { border-color: var(--ink); color: var(--ink); padding: 6px 12px; }
+  #tab-today button.act:disabled, #tab-today button.act.main:disabled { background: none; color: var(--ink-soft); border-color: transparent; filter: none; cursor: default; }
   .calacts { margin-top: 14px; }
   .caltools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .calnote { font-size: 12.5px; color: var(--ink-soft); margin: 6px 0; }
@@ -1132,6 +1144,14 @@
   .ibfocus h3 { font-size: 13px; margin: 0 0 4px; }
   .ibfocus .ibfh { font-size: 12px; color: var(--ink-soft); margin: 6px 0 2px; }
   .ibfocus .ibfr { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+  /* g50 (S5 5.11, 128n): a suggestion's Not now shows on hover or keyboard focus with a pointer, always on a phone or a
+     touch screen, and its target is at least 28 px there; it is never removed from the page, so the keyboard reaches it.
+     The query names the phone width last, so the page's own phone block stays the first one that opens with that width. */
+  .ibfocus .ibfr button[data-ibf="notnow"] { opacity: 0; }
+  .ibfocus .ibfr:hover button[data-ibf="notnow"], .ibfocus .ibfr:focus-within button[data-ibf="notnow"] { opacity: 1; }
+  @media (hover: none), (pointer: coarse), (max-width: 740px) {
+    .ibfocus .ibfr button[data-ibf="notnow"] { opacity: 1; min-height: 28px; min-width: 28px; padding: 4px 10px; }
+  }
   .ibfocus .ibfr .ibfp { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* cr1#1591: the filtered groups and the mail rules, each one line until opened. */
   details.ifold { margin: 6px 0 0; }
@@ -1142,6 +1162,14 @@
   .inbar button.chip { font-size: 13px; padding: 4px 12px; border-radius: var(--pill); border: 1px solid var(--line); background: transparent; color: var(--ink-soft); cursor: pointer; }
   .inbar button.chip[aria-pressed="true"] { background: var(--raise); color: var(--ink); border-color: var(--ink-soft); font-weight: 600; }
   .inbar button.chip .n { font-weight: 400; }
+  /* g32 (S5 5.6, 5.16): the funnel opens Show and Type; "N to answer" is the tab number, and its press lists replies and meeting requests */
+  .inbar .ifunnel { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; padding: 4px 6px; }
+  .inbar .ifunnel svg { width: 14px; height: 14px; }
+  .inbar .itoanswer { font: 600 14px var(--font-sans); color: var(--ink); padding: 4px 6px; }
+  .inbar .ifpanel { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .inbar .ifpanel[hidden] { display: none; }
+  .inbar .ifpanel .ifcol { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .inbar .ifpanel .ifh { font-size: 12px; color: var(--ink-soft); margin-right: 2px; }
   #clearline[hidden], #loadOlder[hidden] { display: none; }
   .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px; align-items: start; margin-bottom: 26px; }
   .split > * { min-width: 0; }
@@ -1378,7 +1406,7 @@
   <!-- cr1#1636 item 7: Today's own line sits in the headline's icon (renderSentence), beside
        Today's heading, never alone under the top bar; each section's line sits beside its heading. -->
   <!-- cr1#1784 part A: the header across the three columns (#1784-B draws it; hidden until it does) -->
-  <div class="hubhead" id="hubhead" hidden><div class="hhbrand" id="hhbrand"></div><div id="hubclock"></div><div id="hubgreet"></div><div class="hubaskrow"><input id="hubask" type="text" autocomplete="off" maxlength="600"><a class="act" id="hubaskGo" href="#" target="_blank" rel="noopener">Ask</a></div><div class="quiet" id="hhasknote" role="status" aria-live="polite"></div><div class="hhwrong"><a class="quiet" id="missSave" href="#" target="_blank" rel="noopener" title="Say in the box what is wrong, and open a chat about it">Something is wrong</a></div></div>
+  <div class="hubhead" id="hubhead" hidden><div class="hhbrand" id="hhbrand"></div><div id="hubclock"></div><div id="hubgreet"></div><div class="hubaskrow"><input id="hubask" type="text" autocomplete="off" maxlength="600"><a class="act main" id="hubaskGo" href="#" target="_blank" rel="noopener">Ask</a></div><div class="quiet" id="hhasknote" role="status" aria-live="polite"></div><div class="hhwrong"><a class="quiet" id="missSave" href="#" target="_blank" rel="noopener" title="Say in the box what is wrong, and open a chat about it">Something is wrong</a></div></div>
   <div class="aidid" id="aidid-today" hidden></div>
   <div class="today3">
   <!-- the calendar: the next meetings as a short list, then the meetings already over, folded (cr1#1591; the day grid is on Week) -->
@@ -1823,7 +1851,7 @@
   var SEQ = { startedAt: null, risen: {}, counted: {}, bandShown: null, readyLine: "", settled: false, confirmRestart: false, starting: false, full: false };
   // cr1#1538: the Inbox's list and reader, and what the page lists itself
   // while it is open (the functions are with the page's other blocks, below).
-  var IFILTERS = [["all", "All"], ["needs", "Needs you"], ["people", "My people"], ["other", "Other"], ["calendar", "Calendar"], ["chat", "Chat"], ["cleared", "Cleared"]];
+  var IFILTERS = [["all", "All"], ["needs", "Needs you"], ["people", "My people"], ["other", "Other"], ["calendar", "Calendar"], ["chat", "Chat"], ["cleared", "Done here"]];
   var INBOX_PAGE = 50, LIVE_EVERY_MS = 60000, LIVE_AWAY_MS = 5 * 60 * 1000, LIVE_WALL_MAX_MS = 24 * 60 * 60 * 1000, LIVE_KEEP = 400;
   var READ_BATCH = 12, READ_BACKOFF_MS = 10 * 60 * 1000, SNIPPET_CAP = 300, READ_WAIT_MS = 1000;
   var CHAT = CFG.chat;
@@ -1842,6 +1870,7 @@
   // leave without asking; null where this view has none.
   var perms = null;
   S.ifilter = "all"; S.isel = ""; S.ishown = INBOX_PAGE;
+  S.iftype = {}; S.ifunnel = false;   // g32: the Type picks (any of them) and whether the funnel is open
   // Who is off limits reaches the page as hashes; HASHES holds the hash of each
   // value this page has compared, by the value.
   var HASHES = {};
@@ -1878,7 +1907,8 @@
   var LIVE_SIDE_HELD_LINE = "Live mail is held: the list of people kept out of the Inbox could not be read. The next Update tries again.";
   var LIVE_NO_HASH_LINE = "This view cannot check who is off limits, so new mail and messages are not listed here.";
   var LIVE_CHAT_NOADDR_LINE = "Chat messages that do not say which address wrote them are not listed while anyone is off limits.";
-  var LIVE_THREAD_LINE = "The thread could not be checked against who is off limits, so it is not shown here.";
+  // ruling 215 (review S1 of #2023): no line names the list or says a check could not be made
+  var LIVE_THREAD_LINE = "This thread cannot be shown here just now. Open it in your mail.";
   var LIVE_SEND_UNREAD_LINE = "Could not check this thread for newer mail, so nothing was sent. Press Send again.";
   var LIVE_DRAFT_UNREAD_LINE = "Could not check this thread for newer mail, so no draft was made. Press Draft again.";
   var db = null, mcp = null, server = null, triggers = [], wired = false, dbReady = false, dbMissing = false;
@@ -2015,6 +2045,28 @@
   var rid = function () { var s = ""; for (var i = 0; i < 20; i++) s += "abcdefghijklmnopqrstuvwxyz0123456789".charAt(Math.floor(Math.random() * 36)); return s; };
   var fmtTime = function (iso) { if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return ""; return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); };
   var fmtWhen = function (iso) { if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return ""; return d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); };
+  // cr1#1743: Today's meeting times on the workspace's clock (the today feed's week `tz`, else the
+  // board's), so a browser set to another zone reads the workspace's hours; the browser's own where no
+  // zone is named. Inbox, status lines and the Week grid keep fmtTime / fmtWhen (the grid places its
+  // blocks by this browser's hours, so its labels stay on the same clock).
+  function wsZone() {
+    var z = S && S.today && S.today.week ? S.today.week.tz : null;
+    if (!(typeof calZoneOk === "function" && calZoneOk(z))) z = S && S.board ? S.board.tz : null;
+    return typeof calZoneOk === "function" && calZoneOk(z) ? z : null;
+  }
+  function wsTime(iso) {
+    if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return "";
+    var z = wsZone(); return z ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: z }) : fmtTime(iso);
+  }
+  function wsWhen(iso) {
+    if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return "";
+    var z = wsZone(); return z ? d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: z }) : fmtWhen(iso);
+  }
+  // the workspace's zone named once, where this browser's clock reads otherwise; "" when they agree
+  function wsZoneNote() {
+    var z = wsZone(), me = typeof calViewerZone === "function" ? calViewerZone() : null;
+    return z && me && z !== me && typeof calZoneName === "function" ? "Times in " + calZoneName(z, Date.now()) : "";
+  }
   var fmtDay = function (d) { return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" }); };
   var dayKey = function (d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
   var after = function (iso, since) { if (!iso || !since) return false; var a = new Date(iso), b = new Date(since); return !isNaN(a) && !isNaN(b) && a.getTime() > b.getTime(); };
@@ -2361,7 +2413,7 @@
     var words = takebackOf(c, true) ? LINE_TAKING_BACK : (heldBook(c) ? LINE_BOOK_UNREAD : (claimed(c) ? "being saved" : text));
     return '<span class="tag wait">' + esc(words) + "</span>";
   }
-  function undoBtn(c, title) {
+  function undoBtn(c, title, label) {
     if (!c) return "";
     // S1-P13b: the Undo a press gets is undoRoute's; a waiting Undo says so, a press with none says why
     if (S.undoWait && S.undoWait[c.id]) return '<span class="quiet undowait">' + esc(LINE_UNDO_WAITS) + "</span>";
@@ -2370,7 +2422,7 @@
     var rt = c.applied ? (c.taken_back || claimed(c) ? { route: "none", line: "" } : { route: "delete" }) : undoRoute(c);
     if (rt.route === "none") return rt.line && !rt.banner ? '<span class="quiet undonone">' + esc(rt.line) + "</span>" : "";
     var t = rt.title || title;
-    return '<button class="act undo" data-undo="' + esc(c.id) + '"' + (t ? ' title="' + esc(t) + '"' : "") + ">Undo</button>";
+    return '<button class="act undo" data-undo="' + esc(c.id) + '"' + (t ? ' title="' + esc(t) + '"' : "") + ">" + esc(label || "Undo") + "</button>";
   }
   // ---- S1-P13b: Undo only when quiet (S1 5.8; paper_P13b revision 1.3) ----
   function isTakeback(c) { return !!c && String(c.action || "").trim().toLowerCase() === "takeback"; }
@@ -4408,7 +4460,8 @@
       // message itself: its id, its thread, else its sender and subject.
       // cr1#1635: a row the Inbox run marked as needing nothing is not one.
       var seen = {};
-      out.inbox = (S.inbox.items || []).filter(function (it) { return !it || it.needs !== false; }).map(function (it) {
+      // S5-A8 (S5-B4): nor is an old invitation filed closed; morning_message.needs_you skips the same
+      out.inbox = (S.inbox.items || []).filter(function (it) { return !it || (it.needs !== false && !(typeof ibInviteClosed === "function" && ibInviteClosed(it))); }).map(function (it) {
         var k = "m:" + (it.message_id || it.thread_id || (String(it.name || "") + "|" + String(it.subject || "")));
         seen[k] = (seen[k] || 0) + 1;
         return { id: seen[k] > 1 ? k + "#" + seen[k] : k, title: it.subject || it.name, acted: pressed("inbox", it.n) };
@@ -4608,7 +4661,7 @@
     }
     if (s.need) out.push({ part: "need", text: s.need.n ? s.need.n + (s.need.n === 1 ? " thing needs you" : " things need you") : "nothing needs you" });
     if (s.clash) out.push({ part: "clash", text: s.clash.kind === "overlap"
-      ? showTitle(s.clash.a.title, { kind: "meeting", empty: "" }) + " overlaps " + showTitle(s.clash.b.title, { kind: "meeting", empty: "" }) + " at " + fmtTime(s.clash.b.start)
+      ? showTitle(s.clash.a.title, { kind: "meeting", empty: "" }) + " overlaps " + showTitle(s.clash.b.title, { kind: "meeting", empty: "" }) + " at " + wsTime(s.clash.b.start)
       : showTitle(s.clash.row.title, { empty: "" }) + " is due on a day of " + s.clash.meetings.length + " meetings" });
     if (s.goal) out.push({ part: "goal", text: s.goal.n === 1 ? showTitle(s.goal.rows[0].statement, { empty: "" }) + " has nothing open" : s.goal.n + " priorities have nothing open" });
     if (out.length) out[0].text = cap(out[0].text);
@@ -4622,16 +4675,16 @@
         .concat(["You have not said what today is about; ranked by your priorities, starred people and how soon each is due."]);
       if (s.about.focus) return s.about.focus.map(function (r) { return showTitle(r.title); }).concat(["You have not said what today is about; this is the first thing to move."]);
       return s.about.meetings.concat(s.about.blocks || []).sort(function (a, b) { return new Date(a.start) - new Date(b.start); })
-        .map(function (m) { return (m.all_day ? "All day" : fmtTime(m.start)) + " · " + showTitle(m.title, { kind: "meeting" }) + (isBlock(m) ? " (blocked)" : ""); });
+        .map(function (m) { return (m.all_day ? "All day" : wsTime(m.start)) + " · " + showTitle(m.title, { kind: "meeting" }) + (isBlock(m) ? " (blocked)" : ""); });
     }
     if (part === "need" && s.need) {
       if (!s.need.n) return [s.need.total ? "Everything this morning is handled." : "Nothing came in for you this morning."];
       return s.need.left.map(function (x) { return showTitle(x.title, { kind: /^m:/.test(String(x.id)) ? "mail" : "item" }); });
     }
     if (part === "clash" && s.clash) {
-      if (s.clash.kind === "overlap") return [s.clash.a, s.clash.b].map(function (m) { return fmtTime(m.start) + " to " + fmtTime(m.end) + " · " + showTitle(m.title, { kind: "meeting" }); });
+      if (s.clash.kind === "overlap") return [s.clash.a, s.clash.b].map(function (m) { return wsTime(m.start) + " to " + wsTime(m.end) + " · " + showTitle(m.title, { kind: "meeting" }); });
       return ["Due today: " + showTitle(s.clash.row.title) + (s.clash.more ? " and " + s.clash.more + " more" : "")]
-        .concat(s.clash.meetings.map(function (m) { return fmtTime(m.start) + " · " + showTitle(m.title, { kind: "meeting" }); }));
+        .concat(s.clash.meetings.map(function (m) { return wsTime(m.start) + " · " + showTitle(m.title, { kind: "meeting" }); }));
     }
     if (part === "goal" && s.goal) {
       var more = s.goal.n - s.goal.rows.length;
@@ -4716,7 +4769,7 @@
     if (t && t.meetings && t.meetings.length) {
       var endedAt = SEQ.endedAt = justEnded(t.meetings, Date.now());
       t.meetings.forEach(function (m, i) {
-        if (typeof toOff === "function" && toOff(m)) { h += '<div class="row off held-title"><div class="main">' + toLine(m.all_day ? "All day" : fmtTime(m.start), m.calendar === "personal") + "</div></div>"; return; }   // cr1#1833
+        if (typeof toOff === "function" && toOff(m)) { h += '<div class="row off held-title"><div class="main">' + toLine(m.all_day ? "All day" : wsTime(m.start), m.calendar === "personal") + "</div></div>"; return; }   // cr1#1833
         var held = m.prep_shown_until && new Date(m.prep_shown_until) > new Date();
         var pk = (m.start || "") + "|" + (m.title || ""), open = !!S.prepOpen[pk];
         // cr1#655: the brief opens in place; a page cannot open a file on the computer.
@@ -4724,7 +4777,7 @@
         // cr1#1283: the prep state reads in words on every row, before any press.
         // A block of the owner's own time (cr1#1293's `solo`) is time, not a meeting: no prep state.
         var prep = isBlock(m) ? '<span class="tag">Time blocked</span>' : (m.prep && held) ? '<span class="tag ok">Prep ready</span>' + (m.prep_text && !m.prep_parts ? '<button class="act" data-prep="' + i + '" data-prepkey="' + esc(pk) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide prep" : "Open prep") + "</button>" : "") : '<span class="tag">No prep yet</span>';
-        var when = m.all_day ? "All day" : fmtWhen(m.start);
+        var when = m.all_day ? "All day" : wsWhen(m.start);
         var ended = i === endedAt;
         // cr1#1758: what the live calendar says of this row. A meeting it no
         // longer holds is struck through with its word and its prep is not
@@ -4734,7 +4787,7 @@
         if (off) prep = '<span class="tag">' + esc(live) + "</span>";
         else if (live && m.live === "new" && !isBlock(m)) prep = '<span class="tag">New</span>' + prepOneHtml(m);
         else if (live && m.live === "moved") prep = '<span class="tag">' + esc(tlMovedLine(m) || live) + "</span>" + prep;
-        h += '<div class="row' + (ended ? " ended" : "") + (off ? " off" : "") + riseClass("m" + (m.start || "") + m.title) + '" style="animation-delay:' + (i * 90) + 'ms"><span class="tm">' + esc(m.all_day ? "All day" : fmtTime(m.start)) + '</span><div class="main"><div class="title">' + (ended ? "Just ended: " : "") + esc(showTitle(m.title, { kind: "meeting" })) + (m.calendar === "personal" ? '<span class="tag">personal</span>' : "") + calendarTag(m) + '</div><div class="sub">' + esc(when) + (m.place ? " · " + esc(m.place) : "") + (who ? "" : meetingWith(m)) + "</div></div>" + (who ? '<div class="lwho">' + who + "</div>" : "") + "<div class=\"acts\">" + prep + (off ? "" : calendarActs(m, ended)) + "</div></div>"
+        h += '<div class="row' + (ended ? " ended" : "") + (off ? " off" : "") + riseClass("m" + (m.start || "") + m.title) + '" style="animation-delay:' + (i * 90) + 'ms"><span class="tm">' + esc(m.all_day ? "All day" : wsTime(m.start)) + '</span><div class="main"><div class="title">' + (ended ? "Just ended: " : "") + esc(showTitle(m.title, { kind: "meeting" })) + (m.calendar === "personal" ? '<span class="tag">personal</span>' : "") + calendarTag(m) + '</div><div class="sub">' + esc(when) + (m.place ? " · " + esc(m.place) : "") + (who ? "" : meetingWith(m)) + "</div></div>" + (who ? '<div class="lwho">' + who + "</div>" : "") + "<div class=\"acts\">" + prep + (off ? "" : calendarActs(m, ended)) + "</div></div>"
           + (m.prep_text && held && !off ? '<div class="prepbox' + (open ? " on" : "") + '" id="prep-' + i + '">' + prepHtml(m.prep_text) + "</div>" : "");
       });
     } else if (!t && isRunning("prep")) h = skeletons(3);
@@ -6758,6 +6811,16 @@
   function reSubj(s) { s = String(s || "").trim(); return !s ? "" : /^re\s*:/i.test(s) ? s : "Re: " + s; }
   // A live line's Cc is the newest message's other people, read with its thread (liveReplyCc), once known.
   function ibPrefill(it) { var d = (it && it.draft) || {}; return { to: String(d.to || (it && !it.live && !it.draft && it.sender) || ""), cc: it && it.live ? ((S.liveCc || {})[ikey(it)] || []).join(", ") : String(d.cc || ""), subject: String(d.subject || "").trim() || reSubj(it && it.subject) }; }
+  // cr1#2345: while the reply box has focus the Inbox pane is kept as drawn (paneBusy), so a Send that a late
+  // Cc disarms redraws only its own button, and the untouched Cc field, in place; the typing is not lost
+  function ibSendRedraw(it, k) {
+    if (typeof document === "undefined" || !it) return;
+    var q = function (sel) { return document.querySelector("#inboxpane " + sel); }, n = String(it.n).replace(/"/g, '\\"'), ek = String(k).replace(/"/g, '\\"');
+    var b = q('button[data-lact="send"][data-n="' + n + '"]');
+    if (b) { b.textContent = "Send"; if (b.classList) { b.classList.remove("warn"); b.classList.add("primary"); } }
+    var c = q('input[data-rf="cc"][data-ikey="' + ek + '"]');
+    if (c && c !== document.activeElement && !(S.rcpt || {})[k]) c.value = ibPrefill(it).cc;
+  }
   function ibFields(it) { var f = (S.rcpt || {})[ikey(it)]; return f || ibPrefill(it); }
   function rcptNorm(s) { return addrList(s).map(function (a) { return a.toLowerCase(); }).sort().join(","); }
   function ibEdited(it, f) {
@@ -6907,6 +6970,265 @@
     return best;
   }
   var SEND_CONFIRM_MIN_MS = 600;
+  // cr1#2224 (g12, g39): after the second press a send waits SEND_HOLD_MS, counting down beside an
+  // Undo, before it goes. The second press stays the confirmation (ruling 239): the hold comes after
+  // it and never replaces it. Undo sends nothing and keeps the text; an edit to the reply during the
+  // hold takes it back the same way, so what goes is what was confirmed. The hold lives in this page
+  // only: a reload or a closed page sends nothing, and the next load says so (SEND_HOLD_STORE marks
+  // a hold under way in this tab's session storage, so another tab never reads it; nothing of the email
+  // is stored there).
+  // Review of #2315 (M1): a hold is keyed by the thread (holdKeyOf), never the row number or the read, and
+  // when it ends the row is found again by that thread (holdRow), screened again, and sent only if it is
+  // still the message that was confirmed: a new Inbox read during the hold renumbers the list, and the
+  // confirmed reply must never go into another thread.
+  var SEND_HOLD_MS = 10000;
+  var SEND_HOLD_UNDONE_LINE = "Not sent. Your text is kept.";
+  var SEND_HOLD_EDITED_LINE = "Not sent: you changed the reply. Press Send again to send it.";
+  var SEND_HOLD_RELOAD_LINE = "The page reloaded while a send was waiting, so nothing was sent. Press Send again to send it.";
+  var SEND_HOLD_REREAD_LINE = "The inbox refreshed while the send waited, so nothing was sent. Press Send again.";
+  var SEND_HOLD_STORE = "hub.sendhold." + String((typeof CFG !== "undefined" && CFG && CFG.basename) || ""), SEND_HOLD_MARK_MAX_MS = 24 * 3600000;
+  function holdMarks() {
+    try { var o = JSON.parse(sessionStorage.getItem(SEND_HOLD_STORE) || "null"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+    catch (e) { return {}; }
+  }
+  function holdMarksPut(o) {
+    try { if (Object.keys(o).length) sessionStorage.setItem(SEND_HOLD_STORE, JSON.stringify(o)); else if (sessionStorage.removeItem) sessionStorage.removeItem(SEND_HOLD_STORE); else sessionStorage.setItem(SEND_HOLD_STORE, "{}"); } catch (e) {}
+  }
+  function holdMark(k, on) { var o = holdMarks(); if (on) o[k] = Date.now(); else delete o[k]; holdMarksPut(o); }
+  function sendHeld(k) { return !!(S.sendHold && S.sendHold[k]); }
+  // an Inbox reply's hold key: its thread, which a new read never changes (a row with none keeps its press key)
+  function holdKeyOf(it) { return it && it.thread_id ? "T:" + String(it.thread_id) : (it ? ikey(it) : ""); }
+  // the confirmed row, found again by its thread in the read as it stands (items, then items_unread); a row
+  // with no thread only by its own press key. null: gone, or no longer the message that was confirmed.
+  function holdRow(it, k0) {
+    var ib = S.inbox || {}, pool = (ib.items || []).concat(ib.items_unread instanceof Array ? ib.items_unread : []), now = null;
+    for (var i = 0; i < pool.length && !now; i++) {
+      var r = pool[i]; if (!r) continue;
+      if (it.thread_id ? String(r.thread_id || "") === String(it.thread_id) : ikey(r) === k0) now = r;
+    }
+    if (!now) return null;
+    // a newer message in the thread since the press: what was confirmed answered the older one
+    if (String(now.message_ts || "") !== String(it.message_ts || "")) return null;
+    return now;
+  }
+  function holdLeft(k) { var h = S.sendHold && S.sendHold[k]; return h ? Math.max(1, Math.ceil((h.until - Date.now()) / 1000)) : 0; }
+  // go() is the send as it was confirmed; redraw() draws the countdown and, after Undo, the Send again
+  function sendHold(k, go, redraw) {
+    S.sendHold = S.sendHold || {};
+    if (S.sendHold[k]) return false;
+    var h = { until: Date.now() + SEND_HOLD_MS, redraw: redraw };
+    S.sendHold[k] = h; holdMark(k, true);
+    function beat() {
+      if (S.sendHold[k] !== h) return;   // taken back
+      var left = h.until - Date.now();
+      if (left > 0) { redraw(); h.timer = setTimeout(beat, Math.min(1000, left)); return; }
+      delete S.sendHold[k]; holdMark(k, false); go();
+    }
+    h.timer = setTimeout(beat, Math.min(1000, SEND_HOLD_MS));
+    redraw(); return true;
+  }
+  function sendUnhold(k, line) {
+    var h = S.sendHold && S.sendHold[k]; if (!h) return false;
+    clearTimeout(h.timer); delete S.sendHold[k]; holdMark(k, false); h.redraw();
+    banner(line || SEND_HOLD_UNDONE_LINE);
+    return true;
+  }
+  function holdHtml(k) {
+    return '<span class="tag wait" data-holdn="' + esc(k) + '">' + esc("Sending in " + holdLeft(k)) + "</span>" +
+      '<button class="act undo" type="button" data-sendundo="' + esc(k) + '" title="Stop this send; nothing goes">Undo</button>';
+  }
+  // ---- cr1#2219: Forward from the reader (route A, Coord M30 2026-12-02) ----------------------------
+  // Forward beside Reply forwards the message through the connector's own forward tool (MAIL.forward, with
+  // its argument names in MAIL.forward_plan), so the message and its formatting go as the mailbox sends them;
+  // attachments are not asked for. Where the seat's connector has no forward tool the press says so plainly
+  // (FWD_NONE_LINE) and nothing else happens. The press reads the thread first: every address and name on
+  // every message in it is screened against off limits, the personal side and the walled mailboxes, and a
+  // read that fails, or a list that cannot be read, forwards nothing (fails closed). To and Cc start empty;
+  // what is typed is screened the same way at each press. Send is the same two presses as a reply, the
+  // confirm names who it goes to, and the confirmed forward waits SEND_HOLD_MS with Undo (cr1#2224). A
+  // forward is not a reply: it is never kept in the book's records (only sends and drafts are,
+  // PAGE_RECORD_VERBS), and its choices row says what happened on the page.
+  var FWD_NONE_LINE = "Forward is not set up for this mail account yet.";
+  var FWD_READING_LINE = "Reading the message to forward.";
+  var FWD_READ_LINE = "The Hub could not read this message, so it cannot be forwarded from here. Forward it from your mailbox.";
+  var FWD_HELD_LINE = "This message cannot be forwarded from the Hub. Forward it from your mailbox.";
+  var FWD_UNCHECKED_LINE = "The Hub cannot check who is on this message just now, so nothing was forwarded. Try again in a moment.";
+  var FWD_TO_LINE = "Add who it goes to. Nothing was forwarded.";
+  var FWD_BAD_LINE = "Check the To and Cc addresses. Nothing was forwarded.";
+  var FWD_RCPT_HELD_LINE = "Someone you are forwarding to cannot be written to from the Hub, so nothing was forwarded.";
+  var FWD_NEWER_LINE = "A newer message has come in since this one. Open it from the Inbox list again to forward the newest one.";
+  var FWD_NOTE_LINE = "Forward from here cannot add a note on this mail account. Nothing was forwarded.";
+  var FWD_DONE_LINE = "Forwarded.";
+  var FWD_FAIL_LINE = "The forward did not go. Nothing was forwarded; try it from your mailbox.";
+  function fwdKey(it) { return "F:" + holdKeyOf(it); }
+  function fwdSt(it) { S.fwd = S.fwd || {}; return S.fwd[ikey(it)] || null; }
+  // the seat's connector forwards when its plan names the tool and the arguments the page fills
+  function canForward(it) {
+    var fp = MAIL && MAIL.forward_plan;
+    if (!MAIL || !MAIL.forward || !fp || typeof fp !== "object" || !mcp || !db || !it) return false;
+    if (!fp.message_key || !fp.to_key) return false;
+    return !!(it.message_id && it.message_ts && (it.thread_id || MAIL.provider === "outlook"));
+  }
+  function fwdBtn(it) {
+    if (!it || it.src === "chat" || it.kind && it.kind !== "email_reply") return "";
+    var st = fwdSt(it); if (st && st.open) return "";
+    return '<button class="act" type="button" data-fwd="open" data-n="' + esc(it.n) + '">Forward</button>';
+  }
+  // every address and name on every message the read carries, from, to and cc, unfiltered; null when the read
+  // cannot be screened whole (review M1 of #2219, fails closed as #2022's threadMsgShown): a payload in a shape
+  // the page does not know, no message, or a message with no sender address whoOf can read
+  function fwdPeople(p) {
+    var msgs = MAIL.provider === "outlook" ? (p && typeof p === "object" && !Array.isArray(p) ? [p] : null)
+      : (p && typeof p === "object" && Array.isArray(p.messages) ? p.messages : null), out = [];
+    if (!msgs || !msgs.length) return null;
+    function list(v) { if (v == null) return []; if (Array.isArray(v)) return v; return typeof v === "string" ? v.split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/) : [v]; }
+    for (var i = 0; i < msgs.length; i++) {
+      var m = msgs[i]; if (!m || typeof m !== "object") return null;
+      if (!whoOf(m.from || m.sender).addr) return null;
+      [].concat(list(m.from), list(m.sender), list(m.to), list(m.cc), list(m.toRecipients), list(m.ccRecipients),
+        list(m.recipients && m.recipients.to), list(m.recipients && m.recipients.cc)).forEach(function (v) {
+        var w = whoOf(v); if (w.addr || w.name) out.push(w);
+      });
+    }
+    return out.length ? out : null;
+  }
+  // the message's people and its quoted text against the wall as it is now (review N2: run again at each press)
+  function fwdMsgHeld(st) {
+    var w = liveWallOpen(); if (!w || !w.ok || w.unread) return true;
+    if ((st.ppl || []).some(function (x) { return (x.addr && !HASHES[normOf(x.addr)]) || liveInboxHidden(x.addr, x.name) || (!!x.addr && liveWalled(x.addr)); })) return true;
+    return typeof toTitleWalled === "function" ? toTitleWalled(st.text || "") : true;
+  }
+  function fwdTyped(st) { return editedPlan({ to: (st && st.to) || "", cc: (st && st.cc) || "" }); }
+  // "" when the message and the people typed may go; else the line that says why not
+  function fwdRefusal(it, st) {
+    if (!ibPressClear(it)) return FWD_HELD_LINE;
+    if (!st || st.state !== "ok") return st && st.state === "held" ? FWD_HELD_LINE : st && st.state === "newer" ? FWD_NEWER_LINE : FWD_READ_LINE;
+    if (fwdMsgHeld(st)) return FWD_HELD_LINE;
+    if (!String(st.to || "").trim()) return FWD_TO_LINE;
+    var plan = fwdTyped(st); if (!plan) return FWD_BAD_LINE;
+    var held = fieldsHeld(plan);
+    if (held === "unchecked") { hashAll(fieldsAddrs(plan)).then(function () {}, function () {}); return FWD_UNCHECKED_LINE; }
+    return held ? FWD_RCPT_HELD_LINE : "";
+  }
+  function fwdOpen(it) {
+    var k = ikey(it); S.fwd = S.fwd || {};
+    if (!canForward(it)) { S.fwd[k] = { open: true, state: "none" }; renderInbox(); return; }
+    if (!ibPressClear(it)) { banner(ibPressLine(it) || FWD_HELD_LINE, true); renderInbox(); return; }
+    var st = S.fwd[k] = { open: true, state: "reading", to: "", cc: "", note: "" }; renderInbox();
+    // review S1: the whole thread, not the reader's five newest, so every message a forward quotes is screened
+    var ti = threadInput(it); if (ti && "message_limit" in ti) delete ti.message_limit;
+    mcp.callTool(MAIL.server, MAIL.thread || MAIL.read, ti, { cache: false }).then(function (r) {
+      var p = r && r.payload != null ? r.payload : r, ppl = fwdPeople(p), msgs = threadMsgs(p, true), vals = [];
+      if (!ppl || !msgs.length) { if (S.fwd[k] === st) { st.state = "error"; renderInbox(); } return; }
+      // review S1: what is shown is what goes, so a newer message than the line's refuses
+      if (newerIn(p, it.message_ts) !== false) { if (S.fwd[k] === st) { st.state = newerIn(p, it.message_ts) ? "newer" : "error"; renderInbox(); } return; }
+      var text = msgs.map(function (m) { return m.text; }).join("\n"), lk = typeof toLookups === "function" ? toLookups(text) : { names: [], addrs: [] };
+      ppl.forEach(function (w) { vals.push(w.addr, w.name); });
+      return hashAll(vals.concat(lk.names, lk.addrs)).then(function () {
+        if (S.fwd[k] !== st) return;
+        st.ppl = ppl; st.text = text;
+        if (fwdMsgHeld(st)) { st.state = "held"; renderInbox(); return; }
+        st.state = "ok"; st.msg = msgs[0];
+        renderInbox();
+      });
+    }).catch(function () { if (S.fwd[k] === st) { st.state = "error"; renderInbox(); } });
+  }
+  function fwdBox(it) {
+    var st = fwdSt(it); if (!st || !st.open) return "";
+    var k = ikey(it), fk = fwdKey(it), n = esc(it.n), close = '<button class="act" type="button" data-fwd="close" data-n="' + n + '">Close</button>';
+    if (st.state === "none") return '<div class="fwdbox"><div class="sub">' + esc(FWD_NONE_LINE) + "</div>" + close + "</div>";
+    if (st.state === "reading") return '<div class="fwdbox"><div class="sub">' + esc(FWD_READING_LINE) + "</div></div>";
+    if (st.state !== "ok") return '<div class="fwdbox"><div class="sub">' + esc(st.state === "held" ? FWD_HELD_LINE : st.state === "newer" ? FWD_NEWER_LINE : FWD_READ_LINE) + "</div>" + close + "</div>";
+    if (st.done) return '<div class="fwdbox"><div class="sub"><span class="tag">' + esc(FWD_DONE_LINE) + "</span></div></div>";
+    if ((S.fwdSending || {})[k]) return '<div class="fwdbox"><div class="sub"><span class="tag wait">Forwarding.</span></div></div>';
+    var subj = String(showTitle(it.subject, { kind: "mail", drop: [it.name] }) || "");
+    var one = function (name, label, v) { return '<span>' + label + '</span><input type="text" data-ff="' + name + '" data-n="' + n + '" data-ikey="' + esc(k) + '" aria-label="Forward ' + label + '" value="' + esc(v || "") + '">'; };
+    var m = st.msg || {}, plan = fwdTyped(st), pend = S.pendingFwd && S.pendingFwd[k], acts = "";
+    if (sendHeld(fk)) acts = holdHtml(fk);
+    else {
+      if (String(st.to || "").trim()) acts += '<button class="act ' + (pend ? "warn" : "primary") + '" type="button" data-fwd="send" data-n="' + n + '">'
+        + esc(pend && plan ? "Press again to forward to " + plan.to.concat(plan.cc).join(", ") : "Forward") + "</button>";
+      acts += close;
+    }
+    return '<div class="fwdbox"><div class="rfields">' + one("to", "To", st.to) + one("cc", "Cc", st.cc) + '<span>Subject</span><span class="sub">' + esc("Fwd: " + subj) + "</span></div>"
+      + '<textarea class="fwdnote" data-ffnote="' + esc(k) + '" data-n="' + n + '" aria-label="A note above the forwarded message" placeholder="Add a note (optional)">' + esc(st.note || "") + "</textarea>"
+      + '<div class="fwdmsg"><div class="sub">Forwarded message' + (m.from ? " · from " + esc(m.from) : "") + (m.when ? " · " + esc(fmtWhen(m.when)) : "") + "</div>"
+      + '<div class="pbody">' + esc(m.text || "") + "</div></div>"
+      + '<div class="acts">' + acts + "</div></div>";
+  }
+  // the connector's arguments, by the plan's names; null when the plan cannot carry this forward
+  function fwdArgs(it, st, plan) {
+    var fp = MAIL.forward_plan || {}, a = {}, list = fp.list_form === "string" ? function (x) { return x.join(", "); } : function (x) { return x.slice(); };
+    a[fp.message_key] = it.message_id;
+    if (fp.thread_key) a[fp.thread_key] = it.thread_id;
+    a[fp.to_key] = list(plan.to);
+    if (plan.cc.length) { if (!fp.cc_key) return null; a[fp.cc_key] = list(plan.cc); }
+    var note = String(st.note || "").trim();
+    if (note) { if (!fp.note_key) return FWD_NOTE_LINE; a[fp.note_key] = note; }
+    if (fp.account_key && it.live && it.mailbox) a[fp.account_key] = it.mailbox;
+    return a;
+  }
+  function fwdGo(it, st, plan) {
+    var k = ikey(it), args = fwdArgs(it, st, plan);
+    if (!args || typeof args === "string") { banner(args || FWD_BAD_LINE, true); renderInbox(); return; }
+    var row = { id: rid(), created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: MAIL.provider,
+      kind: "inbox", action: "forward", n: it.n, title: "A forward from the Inbox", thread_id: it.thread_id || null, message_ts: it.message_ts || null,
+      draft: { to: plan.to.join(", "), cc: plan.cc.join(", "), subject: "", body: "" } };
+    S.fwdSending = S.fwdSending || {}; S.fwdSending[k] = true; renderInbox();
+    function land(outcome, line) {
+      row.result = { outcome: outcome, line: line }; delete S.fwdSending[k];
+      if (outcome === "applied") st.done = true;
+      db.collection("choices").doc(row.id).set(row).then(function () {}, function () {});
+      renderInbox(); if (outcome !== "applied") banner(line, true);
+    }
+    mcp.callTool(MAIL.server, MAIL.forward, args).then(function () { land("applied", FWD_DONE_LINE); }, function () { land("error", FWD_FAIL_LINE); });
+  }
+  function onFwd(b) {
+    var act = b.getAttribute("data-fwd"), it = inboxItem(b.getAttribute("data-n")); if (!it) return;
+    var k = ikey(it), st = fwdSt(it); S.pendingFwd = S.pendingFwd || {};
+    if (act === "open") { fwdOpen(it); return; }
+    if (act === "close") { if (st && sendHeld(fwdKey(it))) return; delete S.fwd[k]; delete S.pendingFwd[k]; renderInbox(); return; }
+    if (act !== "send" || !st || (S.fwdSending || {})[k] || sendHeld(fwdKey(it))) return;
+    var why = fwdRefusal(it, st);
+    if (why) { delete S.pendingFwd[k]; banner(why, true); renderInbox(); return; }
+    var first = S.pendingFwd[k];
+    if (!first) { S.pendingFwd[k] = Date.now(); renderInbox(); setTimeout(function () { if (S.pendingFwd[k]) { delete S.pendingFwd[k]; renderInbox(); } }, 20000); return; }
+    if (Date.now() - first < SEND_CONFIRM_MIN_MS) return;   // a double-click is one press (cr1#677)
+    delete S.pendingFwd[k];
+    var plan = fwdTyped(st), n0 = it.n;
+    sendHold(fwdKey(it), function () {
+      // checked again when the hold ends: the line, the message and the people may have changed
+      var it2 = inboxItem(n0) || it, st2 = fwdSt(it2), why2 = fwdRefusal(it2, st2);
+      if (why2 || st2 !== st) { banner(why2 || FWD_BAD_LINE, true); renderInbox(); return; }
+      fwdGo(it2, st2, plan);
+    }, renderInbox);
+  }
+  // To, Cc or the note typed: kept, hashed for the press, and an armed or held forward taken back
+  function onFwdInput(t) {
+    var it = inboxItem(t.getAttribute("data-n")); if (!it) return;
+    var st = fwdSt(it); if (!st || st.state !== "ok") return;
+    var k = ikey(it), fld = t.getAttribute("data-ff") || "note", hadTo = !!String(st.to || "").trim();
+    st[fld] = t.value;
+    var held = sendHeld(fwdKey(it)) && sendUnhold(fwdKey(it), SEND_HOLD_EDITED_LINE);
+    var plan = fwdTyped(st); if (plan) hashAll(fieldsAddrs(plan)).then(function () {}, function () {});
+    if ((S.pendingFwd && S.pendingFwd[k]) || held || (fld === "to" && hadTo !== !!String(st.to || "").trim())) {
+      if (S.pendingFwd) delete S.pendingFwd[k];
+      var pos = t.selectionStart, sel = fld === "note" ? 'textarea[data-ffnote]' : 'input[data-ff="' + fld + '"]';
+      renderInbox();
+      var again = document.querySelector("#inboxpane " + sel + '[data-n="' + String(it.n).replace(/"/g, '\\"') + '"]');
+      if (again && again.focus) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+    }
+  }
+  // a hold under way when the page went away sent nothing: said once, on the next load in this tab; the mark
+  // is cleared only once the line is up (review of #2315, N1), and tried again once the page has started
+  (function holdReloaded(again) {
+    var o = holdMarks(), now = Date.now(), fresh = Object.keys(o).filter(function (k) { return typeof o[k] === "number" && now - o[k] <= SEND_HOLD_MARK_MAX_MS; });
+    if (!Object.keys(o).length) return;
+    if (fresh.length) {
+      try { banner(SEND_HOLD_RELOAD_LINE); } catch (e) { if (!again) setTimeout(function () { holdReloaded(true); }, 0); return; }
+    }
+    holdMarksPut({});
+  })(false);
   function onInboxAct(btn) {
     S.ibfFrozen = true;   // cr1#2213
     var act = btn.getAttribute("data-iact"), n = btn.getAttribute("data-n"), it = inboxItem(n); if (!it) return;
@@ -6939,16 +7261,30 @@
         if (rap.unreadable) { banner(RECIPIENTS_LINE, true, ""); return; }
         if (rap.group && !canDirect(it)) { banner(GROUP_NOT_DIRECT_LINE, true, ""); return; }
       }
+      var hk = holdKeyOf(it);
+      if (sendHeld(hk)) return;   // cr1#2224: already confirmed and waiting
       var first = S.pendingSend[k];
       if (!first) { S.pendingSend[k] = Date.now(); renderInbox(); setTimeout(function () { if (S.pendingSend[k]) { delete S.pendingSend[k]; renderInbox(); } }, 20000); return; }
       // A double-click is one press, never the confirmation (cr1#677).
       if (Date.now() - first < SEND_CONFIRM_MIN_MS) return;
       delete S.pendingSend[k];
       base.action = "send"; base.confirmed = true; base.token = rid() + rid();
-      // The page sends itself through the seat's mail connector (cr1#710);
-      // a seat or a row it cannot send for keeps Send on the Apply run.
-      if (canDirect(it)) { sendDirect(base, it); return; }
-      saveChoice(base); return;
+      // cr1#2224: confirmed; it goes after the hold, unless Undo or an edit takes it back
+      sendHold(hk, function () {
+        // review of #2315 (M1): by the confirmed thread, never the row number a new read renumbers
+        var now = holdRow(it, k);
+        if (!now) { banner(SEND_HOLD_REREAD_LINE, true); renderInbox(); return; }
+        // cr1#2021: a line held or unscreened since the press is never answered (checked again at the send)
+        if (typeof ibPressClear !== "function" || !ibPressClear(now)) { var why2 = typeof ibPressLine === "function" ? ibPressLine(now) : IB_HELD_SEND_LINE; banner(why2 || SEND_HOLD_REREAD_LINE, true); renderInbox(); return; }
+        // The page sends itself through the seat's mail connector (cr1#710);
+        // a seat or a row it cannot send for keeps Send on the Apply run.
+        // the same message in a newer read: the press names that read's row, as a press made now would, on
+        // either path (a direct send that falls back to the Apply run saves it too; review of #2315, S1)
+        if (now !== it) { base.n = Number(now.n); base.fire_stamp = now.fire_stamp; }
+        if (canDirect(now)) { sendDirect(base, now); return; }
+        saveChoice(base); renderInbox();
+      }, renderInbox);
+      return;
     }
     // cr1#1464: Draft on a Microsoft 365 group reply is drafted here, the way
     // Send is (cr1#1250), when the page can draft this row itself; recipients
@@ -7693,20 +8029,33 @@
     if (code === "not_in_manifest" || code === "approval_required" || code === "consent_required") return "Allow " + name + " for this page when it asks, then open the thread again.";
     return "Could not read the thread from " + name + " just now. Open it again in a moment.";
   }
+  // cr1#2022 (S5-A3a): the one test a thread message passes to be shown, at read (liveThread) and
+  // at every draw (threadBox): a readable sender address, and nobody the Inbox hides by address or
+  // name (`liveInboxHidden`: off limits, or tied to the personal side, as main's live thread reads).
+  // Fails closed: no sound wall, or a sender not hashed yet, shows nothing.
+  function threadMsgShown(m) {
+    var w = whoOf(m && m.who);
+    return !!w.addr && !liveInboxHidden(w.addr, w.name);
+  }
   function threadBox(it) {
     if (!canThread(it)) return "";
     var k = ikey(it), on = !!S.threadOpen[k];
     var h = '<div class="thread"><button class="act link" data-thread="' + esc(it.n) + '" aria-expanded="' + (on ? "true" : "false") + '">' + (on ? "Hide thread" : "Show thread") + "</button>";
     if (on) {
       var t = S.threads[k];
+      // cr1#2022 (S5-A3a, review M1): a thread read earlier is checked again at every draw against
+      // the wall as it is now, so a sender put off limits after the read, or a wall that has since
+      // aged past its day (no sound wall: nothing shown), hides the message without a new read.
+      var shown = t && t.state === "ok" ? (t.msgs || []).filter(threadMsgShown) : [];
       if (!t || t.state === "loading") h += '<div class="sub">Reading the thread.</div>';
       else if (t.state === "error") h += '<div class="sub">' + esc(t.line) + "</div>";
-      else if (!t.msgs.length) h += '<div class="sub">No messages came back for this thread.</div>';
+      else if (!shown.length) h += '<div class="sub">Nothing in this thread can be shown here.</div>';   // review N1 of #2023: true whether none came back or none may show
       else {
-        // S5 (the reader): the latest message open, the earlier ones folded, and a line for the rest of a long thread
+        // S5 (the reader): the latest message open, the earlier ones folded, and a line for the rest of a long thread.
+        // cr1#2022: only the messages that pass the off-limits test at this draw (`shown`) are drawn.
         var one = function (m) { return '<div class="msg"><div class="sub">' + esc(m.from || "Unknown sender") + (m.when ? " · " + esc(fmtWhen(m.when)) : "") + '</div><div class="msgbody">' + esc(m.text) + "</div></div>"; };
-        h += one(t.msgs[0]);
-        var earlier = t.msgs.slice(1);
+        h += one(shown[0]);
+        var earlier = shown.slice(1);
         if (earlier.length) h += '<details class="earlier"><summary>' + esc("Earlier messages (" + earlier.length + ")") + "</summary>" + earlier.map(one).join("") + "</details>";
         if (t.more) h += '<div class="sub">' + esc("Open it in " + ((MAIL && MAIL.server) || "your mail") + " for the rest.") + "</div>";
       }
@@ -7727,14 +8076,15 @@
     mcp.callTool(MAIL.server, MAIL.thread, threadInput(it), { cache: false }).then(function (r) {
       var p = r && r.payload != null ? r.payload : r;
       function show() { if (typeof renderInboxLive === "function") renderInboxLive(); else renderInbox(); }
-      if (!it.live) { var allm = threadMsgs(p, true); S.threads[k] = { state: "ok", msgs: allm.slice(0, 3), more: allm.length > 3 }; show(); return; }
-      // cr1#1538: a live line's thread is shown only after each message's
-      // sender was checked against off limits; one that cannot be checked is not shown.
-      // ruling 246(3): the reply's Cc from the same read, screened; it fails closed to no Cc
-      if (typeof liveReplyCc === "function") liveReplyCc(p, it).then(function (cc) {
+      // cr1#1538, cr1#2022 (S5-A3a): every line's thread, a landed line's as much as a live one's, is
+      // shown only after each message's sender was checked against off limits; one that cannot be
+      // checked is not shown. The thread is read live at this press, so a landed line's thread can
+      // hold a message that arrived after the Inbox run landed it.
+      // ruling 246(3): a live line's reply Cc from the same read, screened; it fails closed to no Cc
+      if (it.live && typeof liveReplyCc === "function") liveReplyCc(p, it).then(function (cc) {
         S.liveCc = S.liveCc || {}; var was = (S.liveCc[k] || []).join(","); S.liveCc[k] = cc;
         // review S1 of #2233: a Cc that arrives after the first press, with the fields untouched, disarms Send
-        if (was !== cc.join(",") && !(S.rcpt || {})[k] && S.pendingSend[k]) delete S.pendingSend[k];
+        if (was !== cc.join(",") && !(S.rcpt || {})[k] && S.pendingSend[k]) { delete S.pendingSend[k]; ibSendRedraw(it, k); }
         show(); }, function () {});
       return liveThread(p).then(function (msgs) { S.threads[k] = { state: "ok", msgs: msgs, more: !!msgs.more }; show(); },
         function () { S.threads[k] = { state: "error", line: LIVE_THREAD_LINE }; show(); });
@@ -10259,6 +10609,8 @@
       // the owner's card: with CAL_TWO_PRESS_ANSWERS on, the first press arms this answer and sends nothing
       if (CAL_TWO_PRESS_ANSWERS === true && !calArm("ans:" + cm.meeting_id + ":" + cb.getAttribute("data-cal"))) { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); return; }
       answerDirect(cm, cb.getAttribute("data-cal")); } return; }   // cr1#1539 P3: a Week row keeps the Week panel's own test
+    var sun = ev.target.closest("button[data-sendundo]"); if (sun) { sendUnhold(sun.getAttribute("data-sendundo")); return; }   // cr1#2224
+    var fwb = ev.target.closest("#inboxpane button[data-fwd]"); if (fwb) { onFwd(fwb); return; }   // cr1#2219
     var ibu = ev.target.closest("button[data-ibundo]"); if (ibu) { ibDraftUndo(ibu.getAttribute("data-ibundo")); return; }
     var fwk = ev.target.closest("button[data-filtweek]"); if (fwk) { onFiltWeek(); return; }   // cr1#2218
     var ibfb = ev.target.closest("button[data-ibf]"); if (ibfb) { onIbf(ibfb); return; }   // cr1#2213
@@ -10268,6 +10620,9 @@
     var ip = ev.target.closest("button[data-isel]"); if (ip) { onInboxPick(ip); return; }
     if (ev.target.closest("#inboxBack")) { inboxBackToList(); return; }   // cr1#1647 P2
     var ifb = ev.target.closest("button[data-ifilter]"); if (ifb) { S.ifilter = ifb.getAttribute("data-ifilter") || "all"; S.ishown = INBOX_PAGE; renderInboxList(false); return; }
+    var ift = ev.target.closest("button[data-iftype]"); if (ift) { onIfType(ift.getAttribute("data-iftype")); return; }   // g32
+    if (ev.target.closest("button[data-ifunnel]")) { S.ifunnel = !S.ifunnel; renderInboxList(false); var fz = $("ifunnelBtn"); if (fz && fz.focus) fz.focus(); return; }   // g32
+    if (ev.target.closest("button[data-itoanswer]")) { S.ifilter = "all"; S.iftype = { reply: true, meeting: true }; S.ishown = INBOX_PAGE; renderInboxList(false); return; }   // g32
     var lv = ev.target.closest("button[data-live]"); if (lv) { onLivePress(lv); return; }
     // cr1#1644: an Undo on a line set aside keeps the keyboard on that line (inboxBackFrom)
     var la = ev.target.closest("button[data-lact]"); if (la) { if (la.getAttribute("data-lact") === "unclear") inboxBackFrom(la); onLiveAct(la); return; }
@@ -10290,20 +10645,25 @@
       // empty, a blank filled in), so the row redraws when that changes.
       var dk = t.getAttribute("data-ikey"), before = S.drafts[dk];
       S.drafts[dk] = t.value;
+      // cr1#2224: an edit during the hold takes the confirmed send back; what goes is what was confirmed
+      var dhk = holdKeyOf(inboxItem(t.getAttribute("data-n")) || { thread_id: null, n: t.getAttribute("data-n") });
+      if (sendHeld(dhk)) { sendUnhold(dhk, SEND_HOLD_EDITED_LINE); var hp = t.selectionStart; var ha = document.querySelector('textarea.draft[data-ikey="' + dk.replace(/"/g, '\\"') + '"]'); if (ha && ha.focus) { ha.focus(); try { ha.setSelectionRange(hp, hp); } catch (e) {} } }
       if (typeof ibKeep === "function") ibKeep(inboxItem(t.getAttribute("data-n")), t.value);
       var had = before != null ? String(before).trim() && !blanksIn(before).length : null, has = String(t.value).trim() && !blanksIn(t.value).length;
       if (had === null || !had !== !has) { var pos = t.selectionStart; renderInbox(); var again = document.querySelector('textarea.draft[data-ikey="' + dk.replace(/"/g, '\\"') + '"]'); if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} } }
       return;
     }
     if (t.hasAttribute && t.hasAttribute("data-tkey")) { var tk = S.teach[t.getAttribute("data-tkey")]; if (tk) { var was = tk.mode || modeFromNote(tk.note); tk.note = t.value; if (!tk.mode && modeFromNote(tk.note) !== was) { var tp = t.selectionStart, tkk = t.getAttribute("data-tkey"); renderInbox(); var tt = document.querySelector('textarea[data-tkey="' + tkk.replace(/"/g, '\\"') + '"]'); if (tt) { tt.focus(); try { tt.setSelectionRange(tp, tp); } catch (e) {} } } } return; }
+    if (t.hasAttribute && (t.hasAttribute("data-ff") || t.hasAttribute("data-ffnote"))) { onFwdInput(t); return; }   // cr1#2219
     if (t.hasAttribute && t.hasAttribute("data-rf")) {
       // ruling 246(3): the reply's To, Cc or Subject edited; an armed Send is disarmed, so the second press confirms what is shown
       var rk = t.getAttribute("data-ikey"), rit = inboxItem(t.getAttribute("data-n")); if (!rit) return;
+      var wasHeld = sendHeld(holdKeyOf(rit)) && sendUnhold(holdKeyOf(rit), SEND_HOLD_EDITED_LINE);   // cr1#2224: as an edit to the text (focus kept below)
       S.rcpt = S.rcpt || {}; var rc = S.rcpt[rk] || ibPrefill(rit), nx = { to: rc.to, cc: rc.cc, subject: rc.subject };
       nx[t.getAttribute("data-rf")] = t.value; S.rcpt[rk] = nx;
       if (typeof ibKeep === "function") ibKeep(rit, S.drafts[rk]);   // kept across a reload with the text (gap 7)
       if (typeof fieldsHash === "function") fieldsHash(rit);   // review M1 of #2233
-      if (S.pendingSend[rk]) { delete S.pendingSend[rk]; var rf = t.getAttribute("data-rf"), rp = t.selectionStart; renderInbox(); var ri = document.querySelector('input[data-rf="' + rf + '"][data-ikey="' + rk.replace(/"/g, '\\"') + '"]'); if (ri) { ri.focus(); try { ri.setSelectionRange(rp, rp); } catch (e) {} } }
+      if (S.pendingSend[rk] || wasHeld) { delete S.pendingSend[rk]; var rf = t.getAttribute("data-rf"), rp = t.selectionStart; renderInbox(); var ri = document.querySelector('input[data-rf="' + rf + '"][data-ikey="' + rk.replace(/"/g, '\\"') + '"]'); if (ri) { ri.focus(); try { ri.setSelectionRange(rp, rp); } catch (e) {} } }
       return;
     }
     if (t.hasAttribute && t.hasAttribute("data-tmatch")) { var tm = S.teach[t.getAttribute("data-tmatch")]; if (tm) tm.match = t.value; return; }
@@ -12458,7 +12818,7 @@
     var m = it.m, b = cal1Base(it, nowMs);
     if (!b.top && !it.ended && !cal1Struck(m) && !m.all_day && !isBlock(m)) {
       var ov = cal1Overlap(m, nowMs);
-      if (ov) return { word: "Overlaps " + fmtTime(ov.start), late: true, btn: b.btn };
+      if (ov) return { word: "Overlaps " + wsTime(ov.start), late: true, btn: b.btn };
     }
     return b;
   }
@@ -12521,7 +12881,7 @@
     var m = it.m;
     if (m.all_day) return it.today ? "All day" : (fmtDate(railDay(m.start)).split(",")[0] || "") + " all day";
     if (!m.start || isNaN(new Date(m.start))) return "";
-    return it.today || it.ended ? fmtTime(m.start) : fmtWhen(m.start);
+    return it.today || it.ended ? wsTime(m.start) : wsWhen(m.start);
   }
   function nextRow(it, nowMs) {
     // the wall (#1771): a personal row shows its time and the personal tag only, never its title
@@ -12542,7 +12902,7 @@
   function cal1Dur(ms) { var m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60); return h ? h + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min"; }
   function cal1NowLine(t, nowMs) {
     var n = nextMeeting(t, nowMs), at = n ? new Date(n.start).getTime() : NaN;
-    var line = !n ? "Now · no more meetings today" : at <= nowMs ? "Now" : "Now · " + cal1Dur(at - nowMs) + " free until " + fmtTime(n.start);
+    var line = !n ? "Now · no more meetings today" : at <= nowMs ? "Now" : "Now · " + cal1Dur(at - nowMs) + " free until " + wsTime(n.start);
     if (n && wsDayOf(t, n.start) !== (wsDayNow(t) || hubDay()) && at > nowMs) line = "Now · no more meetings today";
     return '<div class="nxnow" data-cal1-now>' + esc(line) + "</div>";
   }
@@ -12571,6 +12931,8 @@
     var t = S.today, now = Date.now(), model = railModel(t, now), h = "";
     if (!t) h = '<div class="nxnone">No calendar read yet.</div>';   // the coordinator's H6: one plain line
     else {
+      // cr1#1743: the workspace's zone said once, when this browser's clock reads another
+      var zn = wsZoneNote(); if (zn) h += '<div class="railnote zonenote">' + esc(zn) + "</div>";
       var past = cal1PastToday(t, model), todays = model.all.filter(function (it) { return it.today; });
       if (!past.length && !todays.length) h = '<div class="nxnone">Nothing on your calendar today.</div>';
       else {
@@ -12640,7 +13002,7 @@
     rows.forEach(function (m) {
       var pers = comingPersonal(m), walled = typeof toOff === "function" && toOff(m), f = full[meetKey(m)] || null;
       var title = pers ? "" : walled ? TO_WORDS : esc(showTitle(m.title, { kind: "meeting" }));
-      var name = '<span class="tm">' + esc(fmtTime(m.start)) + '</span><span class="tt">' + title + "</span>" + (pers ? '<span class="tag">personal</span>' : "");
+      var name = '<span class="tm">' + esc(wsTime(m.start)) + '</span><span class="tt">' + title + "</span>" + (pers ? '<span class="tag">personal</span>' : "");
       var ready = !!(f && meetReady(f)), state = pers || walled ? "" : '<span class="tag' + (ready ? " ok" : "") + '">' + (ready ? "Prep ready" : "No prep yet") + "</span>";
       var main = f && !pers && !walled ? '<button class="pm" type="button" data-meet="' + esc(meetKey(f)) + '">' + name + "</button>" : '<div class="pm">' + name + "</div>";
       var prep = !pers && !walled && !ready ? tomPrepHtml(m) : "";
@@ -12685,7 +13047,7 @@
     rows.forEach(function (r) {
       if (r.day.date !== last) { last = r.day.date; h += '<div class="cap cday">' + esc(r.day.name || fmtDate(r.day.date)) + "</div>"; }
       var pers = comingPersonal(r.m), walled = comingWalled(r.m);
-      var name = '<span class="tm">' + esc(fmtTime(r.m.start)) + '</span><span class="tt">' + (walled ? "" : esc(showTitle(r.m.title, { kind: "meeting" }))) + "</span>" + (pers ? '<span class="tag">personal</span>' : "");
+      var name = '<span class="tm">' + esc(wsTime(r.m.start)) + '</span><span class="tt">' + (walled ? "" : esc(showTitle(r.m.title, { kind: "meeting" }))) + "</span>" + (pers ? '<span class="tag">personal</span>' : "");
       // a held row (cr1#1833) is never pressable, even when it is on today's list too (the planner's should-fix 1)
       var held = typeof toOff === "function" && toOff(r.m);
       h += !walled && !held && keys[meetKey(r.m)] ? '<div class="nx xrow"><button class="pm" type="button" data-meet="' + esc(meetKey(r.m)) + '">' + name + "</button></div>" : '<div class="nx xrow"><div class="pm">' + name + "</div></div>";
@@ -12701,6 +13063,8 @@
   // not show; today's are on the Calendar. Each row opens its meeting page.
   var PAST_WAITING = { unwritten: true, follow_up: true, follow_ready: true, held: true };   // review round 1, should e: held too
   var PAST_NONE = "Nothing waiting from earlier this week.";
+  // cr1#2108: the calendar could not be read, so today's write-ups are not matched to meetings yet (one calm line)
+  var UNCLAIMED_UNREAD_LINE = "Your calendar could not be read, so these are not matched to meetings yet.";
   function unclaimedLine(n) { return n === 1 ? "1 write-up from today is not tied to a meeting." : n + " write-ups from today are not tied to a meeting."; }
   function renderPast(model) {
     var el = $("pastmeetings"); if (!el) return;
@@ -12725,6 +13089,7 @@
     // not carry the count draws nothing (158ki)
     var un = t ? num(t.unclaimed_today) : 0;
     if (un > 0) h += '<div class="railnote unclaimed">' + esc(unclaimedLine(un)) + "</div>";
+    else if (t && num(t.unclaimed_unread) > 0) h += '<div class="railnote unclaimed">' + esc(UNCLAIMED_UNREAD_LINE) + "</div>";
     putHtml(el, (rows.length ? "" : '<div class="quiet">' + PAST_NONE + "</div>") + h);
     var pn = $("pastN"), pt = n ? " " + n : "";
     if (pn && pn.textContent !== pt) pn.textContent = pt;
@@ -12763,7 +13128,7 @@
     // cr1#1632 slice 1: a brief with parts opens as the live prep page; its prose box stays shut.
     if (m.prep_parts) for (var q = 0; q < kids.length; q++) if (kids[q].classList.contains("prepbox")) kids[q].hidden = true;
     renderMeetLive(m);
-    var when = m.all_day ? "All day" : fmtWhen(m.start) + (m.end ? " to " + fmtTime(m.end) : "");
+    var when = m.all_day ? "All day" : wsWhen(m.start) + (m.end ? " to " + wsTime(m.end) : "");
     $("meethead").innerHTML = '<div class="mt1">' + (at === SEQ.endedAt ? "Just ended: " : "") + esc(showTitle(m.title, { kind: "meeting" })) + (m.calendar === "personal" ? '<span class="tag">personal</span>' : "") + calendarTag(m) + '</div><div class="mwhen">' + esc(when) + (m.place ? " · " + esc(m.place) : "") + (typeof tlWord === "function" && m.live ? " · " + esc(tlMovedLine(m) || tlWord(m)) : "") + (typeof pxJoin === "function" ? pxJoin(m) : "") + meetingWith(m) + "</div>";
     // cr1#1658 change 8: To-do, Book a meeting and Remind me on the meeting
     var mm = $("meetmake"); if (mm) mm.innerHTML = meetMake(m);
@@ -13526,7 +13891,7 @@
     if (!m || !P) {
       // Upcoming with no brief: Brief me now, a new chat with the prep asked for.
       var later = m && !m.prep && !m.prep_text && !m.all_day && m.calendar !== "personal" && new Date(m.end || m.start).getTime() > Date.now();
-      putHtml(box, pxT + (later && typeof jumpLink === "function" ? '<div class="walk quiet">No brief yet.</div><div class="parts">' + jumpLink(jumpText("prep", m.title, fmtWhen(m.start)), "Brief me now", "primary") + "</div>" + meetAttached(m) : ""));
+      putHtml(box, pxT + (later && typeof jumpLink === "function" ? '<div class="walk quiet">No brief yet.</div><div class="parts">' + jumpLink(jumpText("prep", m.title, wsWhen(m.start)), "Brief me now", "primary") + "</div>" + meetAttached(m) : ""));
       if (pxCaret && typeof pxRefocus === "function") pxRefocus(box, pxCaret);
       if (typeof renderMeetAttach === "function") renderMeetAttach();   // cr1#1632 slice 2
       return;
@@ -13637,7 +14002,7 @@
   function titleNorm(t) { return String(t || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
   // one row of Past meetings: day and time, title, who was there, its state, one press into its wrap-up
   function pastRow(m, st, day) {
-    var when = sentDay(m.start) === day ? fmtTime(m.start) : fmtWhen(m.start);
+    var when = sentDay(m.start) === day ? wsTime(m.start) : wsWhen(m.start);
     var title = esc(showTitle(m.title, { kind: "meeting" })) + (m.calendar === "personal" ? '<span class="tag">personal</span>' : "");
     var tag = m.wrap ? '<span class="tag pst' + (st === "done" ? " ok" : "") + '">' + esc(PAST_STATES[st] || "") + "</span>" : "";
     var line = '<span class="tm">' + esc(when) + '</span><span class="tt">' + title + '<span class="pwho">' + meetingWith(m).replace(/^ · /, "") + "</span>" + tag + "</span>";
@@ -13662,7 +14027,8 @@
   // voice (email-writer's rules); the words wait in feed/followups, never in
   // the plate. Nothing reaches the mailbox until a press here: "Put in my
   // drafts" makes one mailbox draft and sends nothing; "Send" takes two
-  // presses and goes out at once, and a sent email cannot be taken back. A
+  // presses, then waits ten seconds with Undo (cr1#2224) and goes; a sent
+  // email cannot be taken back. A
   // draft's Undo takes the mailbox draft back where the connector can.
   var FU_SEND_GAP_MS = 600;
   // Send stays armed this long after its first press, then the next press arms it again
@@ -13743,9 +14109,11 @@
     if (st.editing === k) h += '<textarea class="fubody" data-fuedit="' + esc(k) + '" aria-label="The follow-up">' + esc(fuText(m, d)) + "</textarea>";
     else h += '<div class="fubody">' + esc(fuText(m, d)).replace(/\n/g, "<br>") + "</div>";
     if (sending) return h + '<div class="quiet">' + esc(sending === "send" ? "Sending." : "Putting it in your Drafts.") + "</div></div>";
+    // cr1#2224 (g12): a confirmed send counting down shows its time and Undo, and no other press
+    if (sendHeld("fu:" + k)) return h + '<div class="parts">' + holdHtml("fu:" + k) + "</div></div>";
     h += '<div class="parts">';
     if (fuCanDraft()) h += '<button class="act primary" type="button" data-fudraft="' + esc(k) + '" title="' + esc(FU_DRAFT_NOTE) + '">Put in my drafts</button>';
-    if (fuCanSend()) h += '<button class="act" type="button" data-fusend="' + esc(k) + '">' + (fuArmed(k) ? "Send now" : "Send") + "</button>";
+    if (fuCanSend()) h += '<button class="act main" type="button" data-fusend="' + esc(k) + '">' + (fuArmed(k) ? "Send now" : "Send") + "</button>";
     h += '<button class="act" type="button" data-fueditbtn="' + esc(k) + '">' + (st.editing === k ? "Done editing" : "Edit") + "</button></div>";
     h += '<div class="quiet">' + esc(fuArmed(k) ? FU_SEND_ARM_LINE : FU_DRAFT_NOTE) + "</div></div>";
     return h;
@@ -13830,6 +14198,7 @@
     if (ev.type !== "click") return false;
     var m = S.wrapOpen ? wrapMeeting(S.wrapOpen) : null;
     if ((b = t.closest("button[data-fuundo]"))) { fuUndo(b.getAttribute("data-fuundo")); return true; }
+    if ((b = t.closest("button[data-sendundo]"))) { sendUnhold(b.getAttribute("data-sendundo")); return true; }   // cr1#2224
     if (!m) return false;
     var st = fuState(), k, d;
     // part C: each block's buttons carry that draft's own key
@@ -13839,7 +14208,13 @@
       k = b.getAttribute("data-fusend"); d = fuDraftByKey(m, k); if (!d) return true;
       // two presses, apart, as the Inbox's Send takes
       var now = Date.now();
-      if (fuArmed(k) && now - st.armAt >= FU_SEND_GAP_MS) { fuGo(m, "send", d); return true; }
+      // cr1#2224 (g12): the second press confirms; the send goes after the hold, unless its Undo takes it back
+      if (sendHeld("fu:" + k)) return true;
+      if (fuArmed(k) && now - st.armAt >= FU_SEND_GAP_MS) {
+        st.arm = ""; clearTimeout(st.armTimer); if (st.editing === k) st.editing = "";
+        sendHold("fu:" + k, function () { fuGo(m, "send", fuDraftByKey(m, k) || d); }, renderWrapView);
+        return true;
+      }
       st.arm = k; st.armAt = now; renderWrapView();
       // the armed state ends on its own: the button reads Send again
       clearTimeout(st.armTimer);
@@ -13943,13 +14318,13 @@
     if (m && typeof toOff === "function" && toOff(m)) { S.wrapOpen = null; m = null; if (typeof toast === "function") toast(TO_HELD_LINE); }
     if (!m) { if (S.wrapOpen) S.wrapOpen = null; box.hidden = true; return; }
     box.hidden = false; if (mid) mid.hidden = true; if (meet) meet.hidden = true;
-    var W = m.wrap || {}, st = wrapState(m), when = fmtWhen(m.start) + (m.end ? " to " + fmtTime(m.end) : "");
+    var W = m.wrap || {}, st = wrapState(m), when = wsWhen(m.start) + (m.end ? " to " + wsTime(m.end) : "");
     var h = '<div class="meethead"><div class="frw">Wrap-up</div><div class="mt1">' + esc(showTitle(m.title, { kind: "meeting" })) + '</div><div class="mwhen">' + esc(when) + "</div></div>";
     if (!W.processed) {
       h += '<div class="walk quiet">The notes are not written yet.</div><div class="parts">'
         // part C, C3: Process only where the page's worker exists (behind its own guard); the v6.11 jump stays
         + (typeof mxProcess === "function" && m.jk && !m.title_off ? '<button type="button" class="act primary" data-mxproc="1">Process</button>' : "")
-        + (typeof jumpLink === "function" ? jumpLink(jumpText("wrap", m.title, fmtWhen(m.start)), "Write it up now", typeof mxProcess === "function" && m.jk ? "" : "primary") : "")
+        + (typeof jumpLink === "function" ? jumpLink(jumpText("wrap", m.title, wsWhen(m.start)), "Write it up now", typeof mxProcess === "function" && m.jk ? "" : "primary") : "")
         + '<button class="act" data-dowrap="none">Nothing to follow up</button></div>' + wrapAttached(m) + '<div class="mfoot">' + wrapFoot(m) + "</div>";
       h += typeof meetMake === "function" ? meetMake(m) : "";   // cr1#1658 change 8
       putHtml(body, h); if (typeof renderMeetAttach === "function") renderMeetAttach(); return;
@@ -13958,7 +14333,7 @@
     h += '<div class="chips wparts">' + wrapParts(m).map(function (x) { return '<span class="tag' + (x[2] ? " ok" : "") + '">' + (x[2] ? "&#10003; " : "") + esc(x[0] + ": " + x[1]) + "</span>"; }).join("") + "</div>";
     var fu = fuHtml(m), held = fuHeldHtml(m);
     h += '<div class="mlive"><div><div class="ph">Follow-up</div>' + held + (fu || '<div class="parts">'
-      + (typeof jumpLink === "function" ? jumpLink(jumpText("past", m.title, fmtWhen(m.start)), "Write the follow-up") : "") + "</div>")
+      + (typeof jumpLink === "function" ? jumpLink(jumpText("past", m.title, wsWhen(m.start)), "Write the follow-up") : "") + "</div>")
       + fpHtml(m)
       + '<div class="opts">'
       // cr1#1745: no draft for meetings like this one again, with its Undo
@@ -14333,7 +14708,7 @@
       : (gone === 1 ? MD_GONE_ONE : MD_GONE_N.replace("{n}", String(gone)))) + "</span>";
     else if (p && p.applied) tag = resultTag(p);
     var n = mdItems(m, rows).length + mdWrong(m).length;
-    return '<div class="parts mdapply">' + tag + '<button type="button" class="act primary" data-mdapply="1"' + (n ? "" : " disabled") + ">Apply</button></div>"
+    return '<div class="parts mdapply">' + tag + '<button type="button" class="act main" data-mdapply="1"' + (n ? "" : " disabled") + ">Apply</button></div>"
       + '<div class="quiet">' + esc(MD_APPLY_NOTE) + "</div>";
   }
   // the Done bar: what processing did, and the press that files the meeting away
@@ -14350,7 +14725,7 @@
     if (p && !p.applied) return waitTag(p, "done waiting") + undoBtn(p, "Take this back before it reaches your book");
     var said = p && p.applied && !edLanded(p) ? resultTag(p) : "";
     if (W.held) return said + '<div class="frw">' + esc(MD_HELD_DONE) + "</div>";
-    return said + '<div class="frw">' + esc(mdDid(m)) + '</div><button type="button" class="act primary" data-mddone="1">Done</button><div class="quiet">' + esc(MD_DONE_NOTE) + "</div>";
+    return said + '<div class="frw">' + esc(mdDid(m)) + '</div><button type="button" class="act main" data-mddone="1">Done</button><div class="quiet">' + esc(MD_DONE_NOTE) + "</div>";
   }
   function mdDoneInput(m) {
     var inp = wrapInput(m);
@@ -14414,7 +14789,7 @@
     h += '<div class="mtop mddonetop">' + mdDone(m) + "</div>";
     h += '<div class="mlive"><div><div class="ph">Follow-up</div>' + held
       + (!fu && !held && !fuSkipped(m) ? '<div class="quiet">' + esc(MD_NO_FU) + "</div>" : "")
-      + (fu || '<div class="parts">' + (typeof jumpLink === "function" ? jumpLink(jumpText("past", m.title, fmtWhen(m.start)), "Write the follow-up") : "") + "</div>")
+      + (fu || '<div class="parts">' + (typeof jumpLink === "function" ? jumpLink(jumpText("past", m.title, wsWhen(m.start)), "Write the follow-up") : "") + "</div>")
       + fpHtml(m) + '<div class="opts">' + fuSkipHtml(m) + "</div>";
     if ((W.decided || []).length) {
       // Not right: the owner's way to say the write-up got a decision wrong; it rides Apply (a correction only)
@@ -14640,11 +15015,21 @@
     return '<div class="xrow" data-ux-row="' + esc(r.id) + '" data-fx-drag="urgent:' + esc(String(r.id || "").replace(/^urgent:/, "")) + '" data-fx-title="' + esc(what) + '">' +
       '<div class="main"><div class="title">' + esc(what) + ' <span class="tag src">' + esc(r.source === "calendar" ? "Calendar" : "Mail") + '</span></div>' +
       (sub ? '<div class="sub">' + sub + "</div>" : "") + "</div>" +
-      '<div class="acts"><button class="act" type="button" data-ux-act="' + esc(r.action) + '" data-ux-id="' + esc(r.id) + '">' + label + "</button>" +
+      '<div class="acts"><button class="act' + (r.action === "accept" ? " main" : "") + '" type="button" data-ux-act="' + esc(r.action) + '" data-ux-id="' + esc(r.id) + '">' + label + "</button>" +
       // gap 10 (D49): "To-do" under More does what the drag into To do does, so a phone or a keyboard can do it;
       // once pressed for this row it is not offered again on this load (one press, one to-do)
       (S.ux.todoMade[String(r.id)] ? "" : '<details class="more uxmore"><summary>More</summary><div class="acts"><button class="act" type="button" data-ux-todo="' + esc(r.id) + '" data-fx-title="' + esc(what) + '">To-do</button></div></details>') +
       "</div></div>";
+  }
+  // g17: "Where this came from" on a waiting row, the info icon the commitment rows carry (originBox), from the
+  // row's own source line or the one Focus or the plate holds for it; nothing at all when no list carries one
+  function uxWaitFrom(c) {
+    // a held title holds its source line too (the plate drops it from Work's rows the same way)
+    var pr = typeof plateRowOf === "function" ? plateRowOf(c && c.id) : null;
+    if (!c || c.title_held === true || (pr && pr.title_held === true)) return "";
+    var o = typeof fxOriginOf === "function" ? fxOriginOf(c) : c.origin;
+    if (!o || typeof o !== "object" || !(o.line || o.source) || typeof originBox !== "function") return "";
+    return originBox({ origin: o });
   }
   function uxWaitHtml(c) {
     var due = c.late ? (c.days_late === 1 ? "a day late" : c.days_late + " days late") : "due today";
@@ -14652,11 +15037,11 @@
     // #1807's Look: a late row carries "late" (its bar)
     var title = showTitle(c.title);   // TITLES1: an open item's title, as every list shows one
     return '<div class="xrow' + (c.late ? " late" : "") + '" data-ux-wait="' + esc(c.id) + '" data-fx-drag="commitment:' + esc(c.id) + '" data-fx-title="' + esc(title) + '">' +
-      '<div class="main"><div class="title">' + esc(title) + '</div><div class="sub">' + [c.who, due].filter(Boolean).map(esc).join(" · ") + "</div></div>" +
-      // review round 1 of #1819: Chase only where the plate drafts one (a late item).
+      '<div class="main"><div class="title">' + esc(title) + uxWaitFrom(c) + '</div><div class="sub">' + [c.who, due].filter(Boolean).map(esc).join(" · ") + "</div></div>" +
+      // review round 1 of #1819: Chase only where the plate drafts one (a late item); R3c-9b (158kz): Chase is a main action.
       // PC3 (Q36, A4): the bolt on every row, the open item itself ("commitment:<id>"), as To do shows it
       '<div class="acts">' + (typeof boltBtn === "function" ? boltBtn({ kind: "commitment", id: c.id }) : "")
-      + (c.chase_draft ? '<button class="act" type="button" data-ux-chase="' + esc(c.id) + '">Chase</button>' : "") + "</div></div>";
+      + (c.chase_draft ? '<button class="act main" type="button" data-ux-chase="' + esc(c.id) + '">Chase</button>' : "") + "</div></div>";
   }
   function renderUrgent() {
     var el = $("urgent"); if (!el) return;
@@ -14770,14 +15155,14 @@
     // review round 1 of #1740 (the coordinator's call): with no meeting in the
     // feed's window (a day of time away only), one line names the next real
     // meeting on the week, so Today is never bare
-    if (!m) { var nx = laterMeeting(S.today, now); drawKeep(el, nx ? '<div class="quiet nextlater">Next meeting ' + esc(fmtWhen(nx.start)) + "</div>" : ""); return; }
+    if (!m) { var nx = laterMeeting(S.today, now); drawKeep(el, nx ? '<div class="quiet nextlater">Next meeting ' + esc(wsWhen(nx.start)) + "</div>" : ""); return; }
     var mins = Math.round((new Date(m.start).getTime() - now) / 60000), big, small;
-    if (mins <= 0) { big = "Now"; small = m.end ? "until " + fmtTime(m.end) : "under way"; }
+    if (mins <= 0) { big = "Now"; small = m.end ? "until " + wsTime(m.end) : "under way"; }
     // review round 2 of #1740: under 90 minutes is a countdown, even across midnight
-    else if (mins < 90) { big = String(mins); small = "min until " + fmtTime(m.start); }
-    else if (wsDayOf(S.today, m.start) !== (wsDayNow(S.today) || hubDay())) { big = new Date(m.start).toLocaleDateString([], { weekday: "short" }); small = fmtTime(m.start); }
+    else if (mins < 90) { big = String(mins); small = "min until " + wsTime(m.start); }
+    else if (wsDayOf(S.today, m.start) !== (wsDayNow(S.today) || hubDay())) { big = new Date(m.start).toLocaleDateString([], wsZone() ? { weekday: "short", timeZone: wsZone() } : { weekday: "short" }); small = wsTime(m.start); }
     // v1 visual check #12: never "2.0 hours": whole hours as a whole number, else to the half hour ("2.5")
-    else { var hrs = Math.round(mins / 30) / 2; big = String(hrs); small = (hrs === 1 ? "hour" : "hours") + " until " + fmtTime(m.start); }
+    else { var hrs = Math.round(mins / 30) / 2; big = String(hrs); small = (hrs === 1 ? "hour" : "hours") + " until " + wsTime(m.start); }
     // cr1#1833: a walled title offers nothing: its time and a tag, no title, no people, no press, no chat
     // cr1#1784 part B: a personal held meeting is marked personal on the card too (the owner's standing rule)
     if (typeof toOff === "function" && toOff(m)) { drawKeep(el, '<div class="nextcard"><div class="cnt"><b>' + esc(big) + "</b><span>" + esc(small) + '</span></div><div class="nmain"><div class="nk">Next</div>' + (m.calendar === "personal" ? '<span class="tag">personal</span>' : '<div class="nt">' + TO_WORDS + "</div>") + '<span class="tag">' + TO_TAG + "</span></div></div>"); return; }
@@ -18073,6 +18458,14 @@
   // mark, as markMorning reads its own. A run's claim that landed after this view's
   // last snapshot is never written over: the view takes it and the start stands down
   // (`busy`). A read that fails goes on with the snapshot (fail open, as the request read).
+  // cr1#2039: the read and the mark are still two calls. The page's store has no
+  // conditional or version-pinned write (set is last-writer-wins, no transactions),
+  // and `acquire` fences only callers that use it, which the run's claim does not.
+  // So a run's claim that lands in the one round trip between this get and the
+  // set below is written over by the mark: the window is that round trip, not
+  // the time since the view's last snapshot. What follows: the run's next pinned
+  // write fails, the version rule redoes it once over the mark, and the light ends
+  // on whichever writes last.
   function updateClaimLive(d) {
     if (!d || d.state !== "running" || d.by_page) return false;
     if (beatLimit(d)) return !lightDead(d);
@@ -18976,7 +19369,7 @@
   }
   function tlMovedLine(m) {
     var f = m && m.live === "moved" ? m.live_from : null; if (!f || !f.start) return "";
-    return "Moved from " + (sentDay(f.start) === sentDay(m.start) ? fmtTime(f.start) : fmtWhen(f.start));
+    return "Moved from " + (sentDay(f.start) === sentDay(m.start) ? wsTime(f.start) : wsWhen(f.start));
   }
   // Who is on a meeting the book does not hold yet: each person as the People
   // feed knows them, with how much is open with them.
@@ -19580,8 +19973,9 @@
     var all = threadMsgs(p, true), whos = all.map(function (m) { return whoOf(m.who); }), vals = [];
     whos.forEach(function (w) { vals.push(w.addr, w.name); });
     return hashAll(vals).then(function () {
-      // only messages that may be shown count toward "for the rest", so nothing tells of a held one
-      var ok = all.filter(function (m, i) { return !!whos[i].addr && !liveInboxHidden(whos[i].addr, whos[i].name); }), out = ok.slice(0, 3);
+      // cr1#2022: the same test threadBox runs at every draw; only messages that may be shown count
+      // toward "for the rest", so nothing tells of a held one
+      var ok = all.filter(threadMsgShown), out = ok.slice(0, 3);
       out.more = ok.length > 3;
       return out;
     });
@@ -19869,6 +20263,12 @@
   }
   function tomorrowMorning() { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(8, 0, 0, 0); return d.toISOString().replace(/\.\d{3}Z$/, "Z"); }
   var DONE_TITLE = "Done here. Your mailbox is not changed.";
+  // g33 (S5 rule 3, 5.6): a line marked Done is listed in "Done here" with Bring back for seven days: the page keeps
+  // an applied press for CHOICE_WINDOW_MS, and past it the press is no longer read. Hidden till morning keeps Undo.
+  function hubBackLabel(h) { return h && h.action !== "later" ? "Bring back" : "Undo"; }
+  function hubBack(h, n) {
+    return h.keys.length > 1 ? '<button class="act undo" data-lact="unclear" data-n="' + esc(n) + '" title="Put this line back">' + esc(hubBackLabel(h)) + "</button>" : undoBtn(h, "Put this line back", hubBackLabel(h));
+  }
   function hubLine(action, n) { return action === "later" ? "Hidden till morning." : (n > 1 ? "Cleared " + n + " lines." : "Cleared."); }
   // `lines` are `{key, ts}`: the line's key and its message's time, so a later
   // message is told apart. No text of any message is kept.
@@ -20118,6 +20518,8 @@
   }
   function landedLine(it, ib) {
     var calm = it.needs === false, hub = hubState(landedClearKey(it), it.message_ts), addr = senderOf(it);
+    var invite = typeof ibInviteClosed === "function" ? ibInviteClosed(it) : null;   // S5-A8: an old invitation filed closed needs nothing
+    if (invite) calm = true;
     if (!hub && typeof landedLiveKey === "function") { var lk = landedLiveKey(it); if (lk) hub = hubState(lk, it.message_ts); }
     // cr1#1644: a Drop or Snooze waiting to be saved has set the line aside: it
     // no longer needs the owner, so it leaves Needs you (and the tab's count)
@@ -20126,6 +20528,7 @@
     if (!said && typeof landedSince === "function") { var slept = inboxResult(it); slept = slept && slept.action === "snooze" ? landedSince(slept, S.inbox) : null; if (slept) { aside = slept; said = doneVerb(slept) + ", applied"; } }
     var ln = { key: "n:" + ikey(it), it: it, live: false, src: it.kind === "calendar_invite" ? "calendar" : "mail", who: senderName(it.name, addr), subject: showTitle(it.subject, { kind: "mail", drop: [it.name] }),
       ts: it.message_ts || (ib || {}).generated_at || "", addr: addr, read: null, hub: hub, cleared: !!hub, pressed: said, aside: said ? aside : null, needs: !calm && !said };
+    if (invite) ln.invite = invite;
     // cr1#2021 (S5-A2a): a landed line's name, subject, read and run draft are screened too
     // (`synth` and `rsum` once B1 writes them)
     return ibHold(ln, ibTexts([ln.who, it.name, it.subject, it.why, it.synth, it.rsum, it.draft && it.draft.body]), "N:" + ikey(it));
@@ -20187,6 +20590,26 @@
     if (f === "other") return l.src === "mail" && !onBook(l.addr);
     return true;
   }
+  // g32 (S5 5.6): the funnel's Type. With none picked every line passes; with some, a line passes when its need is
+  // one of them (OR within Type), and Show still applies (AND across). A line whose need is not known yet (held, or
+  // not read) passes Reply and Meeting request when it may need him, as "N to answer" counts it (5.16).
+  // a function, not a var: the Inbox can draw on boot (a remembered tab) before a var this far down is set
+  function ifTypes() { return ["reply", "meeting", "waiting", "fyi", "closed"]; }
+  function ifTypeOn() { return ifTypes().filter(function (k) { return S.iftype && S.iftype[k]; }); }
+  function typeIn(l, picks) {
+    if (!picks.length) return true;
+    var k = needOf(l);
+    if (k) return picks.indexOf(k) >= 0;
+    return !!(l.needs && !l.cleared) && (picks.indexOf("reply") >= 0 || picks.indexOf("meeting") >= 0);
+  }
+  function lineShown(l) { return lineIn(l, S.ifilter) && typeIn(l, ifTypeOn()); }
+  function onIfType(k) {
+    if (ifTypes().indexOf(k) < 0) return;
+    S.iftype = S.iftype || {};
+    if (S.iftype[k]) delete S.iftype[k]; else S.iftype[k] = true;
+    S.ishown = INBOX_PAGE; renderInboxList(false);
+  }
+  function ifFunnelSvg() { return '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 2.5h13L9.5 8.5v4.3l-3 1.7v-6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>'; }
   function inboxLines() {
     var all = landedLines().concat(liveLines());
     all.sort(function (a, b) { return (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0); });
@@ -20198,6 +20621,7 @@
   function readText(l) {
     if (l.held) return "";   // cr1#2021: a held line's read is not drawn
     if (l.hub) return (l.hub.result && l.hub.result.line) || "Cleared.";
+    if (!l.live && l.invite) return "No action needed: " + l.invite.synth;   // S5-A8: its one sentence
     if (!l.live) { var w = plainWhy(l.it.why); return l.needs ? (w ? "Needs you: " + w : "Needs you.") : (w ? "No action needed: " + w : "No action needed."); }
     var r = l.read;
     if (r && r.state === "ok") return (r.needs ? "Needs you: " : "No action needed: ") + plainWhy(r.why);
@@ -20224,6 +20648,7 @@
     if (!l || l.held || l.hub) return "";
     if (l.live) { var r = l.read; if (!r || r.state !== "ok") return ""; return needKind(r.need, r.needs) || (r.needs ? "reply" : "fyi"); }
     var it = l.it || {};
+    if (l.invite) return "closed";   // S5-A8: an old invitation filed closed
     return needKind(it.need, l.needs) || (it.kind === "calendar_invite" ? "meeting" : (l.needs ? "reply" : "fyi"));
   }
   function needSvg(k) { return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + NEED_KINDS[k][2] + "</svg>"; }
@@ -20252,6 +20677,84 @@
     return '<span class="isrc" data-src="' + k + '" role="img" title="' + esc(SRC_LOGOS[k][0]) + '" aria-label="' + esc(SRC_LOGOS[k][0]) + '"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' + SRC_LOGOS[k][1] + "</svg></span>";
   }
   var READ_WAIT_LINE = "Waiting for you to allow Claude.", READ_FAILED_LINE = "Could not read it. Press Check now to try again.";
+  // ---- invite closed (S5-A8a) ------------------------------------------------
+  // Old invitations filed closed (S5 5.14): the twin of shared/scripts/inbox_invites.py, held equal
+  // to it by INVITE1 on fixed and generated cases. ibInviteClosed draws it (S5-A8). Every time is
+  // UTC milliseconds parsed by hand from one ASCII shape, never Date.parse; ids are compared exactly.
+  var INVITE_STALE_DAYS = 5, INVITE_NEAR_HOURS = 48, INVITE_DAY_MS = 86400000, INVITE_HOUR_MS = 3600000;
+  var INVITE_PENDING = ["", "needsaction", "needs_action", "pending", "none", "noresponse", "no_response", "notresponded", "not_responded"];
+  var INVITE_ANSWERED = ["accepted", "declined", "tentative", "tentativelyaccepted", "organizer"];
+  var INVITE_MEETING_ANSWERED = ["accepted", "declined", "tentative"];
+  var INVITE_CLOSED_WORDS = { past: "This meeting has passed.", answered: "You already answered this.", stale: "An older invitation." };
+  var INVITE_INSTANT_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\.([0-9]{1,9}))?)?(Z|([+-])([0-9]{2}):([0-9]{2}))$/;
+  var INVITE_MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  function inviteLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+  function inviteDays(y, m, d) {
+    y -= m <= 2 ? 1 : 0;
+    var era = Math.floor((y >= 0 ? y : y - 399) / 400), yoe = y - era * 400;
+    var doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    var doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    return era * 146097 + doe - 719468;
+  }
+  function inviteInstant(v) {
+    if (typeof v !== "string") return null;
+    var m = INVITE_INSTANT_RE.exec(v); if (!m) return null;
+    var y = +m[1], mo = +m[2], d = +m[3], hh = +m[4], mi = +m[5], ss = m[6] != null ? +m[6] : 0, frac = +((m[7] || "") + "000").slice(0, 3);
+    if (!(y >= 1 && y <= 9999 && mo >= 1 && mo <= 12 && hh <= 23 && mi <= 59 && ss <= 59)) return null;
+    var last = mo === 2 && inviteLeap(y) ? 29 : INVITE_MONTH_DAYS[mo - 1];
+    if (!(d >= 1 && d <= last)) return null;
+    var off = 0;
+    if (m[8] !== "Z") {
+      var oh = +m[10], om = +m[11];
+      if (!(oh <= 23 && om <= 59)) return null;
+      off = (oh * 60 + om) * 60000 * (m[9] === "+" ? 1 : -1);
+    }
+    return ((inviteDays(y, mo, d) * 24 + hh) * 60 + mi) * 60000 + ss * 1000 + frac - off;
+  }
+  function inviteNormResponse(v) {
+    if (typeof v !== "string") return "";
+    return v.replace(/[ \t-]/g, "").replace(/[A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 32); });
+  }
+  function inviteIsObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+  function inviteId(v) { return typeof v === "string" ? v : ""; }
+  function inviteAnswered(line, meetings) {
+    if (!inviteIsObj(line)) return false;
+    if (line.answered_by_owner === true || line.owner_newest === true) return true;
+    var resp = line.response;
+    if (!(typeof resp === "string" && resp)) resp = line.rsvp;
+    if (INVITE_ANSWERED.indexOf(inviteNormResponse(resp)) >= 0) return true;
+    var rows = Array.isArray(meetings) ? meetings.filter(inviteIsObj) : [];
+    var eid = inviteId(line.event_id);
+    if (eid && rows.some(function (m) { return inviteId(m.event_id) === eid && INVITE_MEETING_ANSWERED.indexOf(inviteId(m.answer)) >= 0; })) return true;
+    var sk = inviteId(line.series_key);
+    if (sk) {
+      // one instance's answer never closes a series: every listed one must be answered
+      var same = rows.filter(function (m) { return inviteId(m.sk) === sk; });
+      if (same.length && same.every(function (m) { return INVITE_MEETING_ANSWERED.indexOf(inviteId(m.answer)) >= 0; })) return true;
+    }
+    return false;
+  }
+  function inviteClosed(line, meetings, nowMs) {
+    if (!inviteIsObj(line) || line.kind !== "calendar_invite") return null;
+    if (typeof nowMs !== "number" || !isFinite(nowMs) || Math.floor(nowMs) !== nowMs) return null;
+    var start = inviteInstant(line.event_start), why = null;
+    if (start !== null && start <= nowMs) why = "past";
+    else if (inviteAnswered(line, meetings)) why = "answered";
+    else {
+      var sent = inviteInstant(line.message_ts);
+      if (sent !== null && nowMs - sent >= INVITE_STALE_DAYS * INVITE_DAY_MS && (start === null || start - nowMs > INVITE_NEAR_HOURS * INVITE_HOUR_MS)) why = "stale";
+    }
+    return why === null ? null : { need: "closed", why: why, synth: INVITE_CLOSED_WORDS[why] };
+  }
+  // ---- end invite closed
+  // S5-A8 (g45): the rule drawn. A landed invitation it files closed needs nothing: the Closed loop need and its one
+  // sentence, and it is not counted, suggested or listed for the morning (S5 5.14). The meetings it reads for an
+  // answer (140f) are feed/today's. The run writes event_start and event_id on an invitation (S5-B4), so "past" and
+  // "answered" by the matched meeting fire too; the morning list skips the same lines as morning_message.needs_you.
+  function ibInviteClosed(it) {
+    if (!it || it.kind !== "calendar_invite" || typeof inviteClosed !== "function") return null;
+    return inviteClosed(it, (S.today && Array.isArray(S.today.meetings)) ? S.today.meetings : [], Date.now());
+  }
   function dayLabel(ts) {
     var d = new Date(ts); if (!ts || isNaN(d)) return "Earlier";
     var t = new Date(), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(t.getFullYear(), t.getMonth(), t.getDate());
@@ -20283,7 +20786,7 @@
     var head = '<div class="pmeta">' + srcLogo(ln) + esc(it.kind === "calendar_invite" ? "Calendar" : "Mail") + (it.message_ts ? " · " + esc(fmtWhen(it.message_ts)) : "") + '</div><h3 class="title">' + esc(showTitle(it.subject, { kind: "mail", drop: [it.name], empty: it.name }));
     var from = '<div class="pfrom">' + esc(ln.who) + (ln.addr && ln.addr !== lowerOf(ln.who) ? " · " + esc(ln.addr) : "") + "</div>" + needTag(ln) + '<div class="pread ' + (mustAct(ln) ? "need" : "calm") + '">' + readHtml(ln) + "</div>";
     // cr1#1635: a row cleared with Clear them is put back from here.
-    if (ln.hub) return head + "</h3>" + from + '<div class="acts">' + (ln.hub.keys.length > 1 ? '<button class="act undo" data-lact="unclear" data-n="' + esc(it.n) + '" title="Put this line back">Undo</button>' : undoBtn(ln.hub, "Put this line back")) + "</div>";
+    if (ln.hub) return head + "</h3>" + from + '<div class="acts">' + hubBack(ln.hub, it.n) + "</div>";
     var w = inboxChoice(it), res = inboxResult(it), pend = S.pendingSend[ikey(it)];
     var sending = S.sending[ikey(it)];
     var k = ikey(it), typed = ibKept(it, !!ln.held, inboxResults(it).some(function (c) { return c.action === "send" && c.result && (c.result.outcome === "applied" || c.result.outcome === "sending"); }));
@@ -20311,15 +20814,17 @@
     // An untouched draft keeps the blanks the inbox run found (cr1#653);
     // typed text is read again as it is typed.
     var blanks = typed == null && it.draft && it.draft.blanks ? it.draft.blanks : blanksIn(text);
-    var acts = "";
+    var acts = "", hk = holdKeyOf(it), held = sendHeld(hk);
     if (w) acts += undoBtn(w, "Take this back before it is applied");
     if (!w && typeof ibUndoBtns === "function") acts += ibUndoBtns(done);   // Undo on a draft this page made (suites run parts of the page alone)
-    if (!w && !sent) {
+    // cr1#2224: a confirmed send counting down shows its time and Undo, and no other press on the row
+    if (!w && !sent && held) acts += holdHtml(hk);
+    if (!w && !sent && !held) {
       if (boxOpen && String(text).trim() && !blanks.length) {
         acts += '<button class="act ' + (pend ? "warn" : "primary") + '" data-iact="send" data-n="' + esc(it.n) + '">' + (pend ? "Press again to send" : "Send") + "</button>";
         if (!drafted) acts += '<button class="act" data-iact="draft" data-n="' + esc(it.n) + '">Draft</button>';
       }
-      if (email && !boxOpen) acts += '<button class="act primary" data-iact="reply" data-n="' + esc(it.n) + '">Reply</button>';
+      if (email && !boxOpen) acts += '<button class="act primary" data-iact="reply" data-n="' + esc(it.n) + '">Reply</button>' + fwdBtn(it);   // cr1#2219
       // gap 13: an open box with nothing in it offers a draft in the owner's voice
       if (email && boxOpen && !String(text).trim()) acts += ibVoiceBtn(it, "data-iact");
       acts += '<button class="act" data-iact="snooze" data-n="' + esc(it.n) + '" title="Set this thread aside in your mailbox for three days">Later, 3 days</button>';
@@ -20327,14 +20832,15 @@
       if (email) acts += '<button class="act" data-iact="teach" data-n="' + esc(it.n) + '" aria-expanded="' + (S.teach[k] ? "true" : "false") + '">' + (S.teach[k] ? "Close" : "Teach") + "</button>";
     }
     // ruling 246(4) (gap 3): Done on every landed row, sent or not, Hub-only; Undo puts it back
-    if (!w) acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>';
+    if (!w && !held) acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>';
     if (typeof ibfBtn === "function") acts += ibfBtn(ln);   // cr1#2213: Focus on the reader
     var fill = (blanks.length && !w) ? '<div class="sub"><span class="tag wait">Fill in ' + esc(blanks.join(", ")) + ' before sending</span></div>' : "";
     // cr1#677: what the owner typed is kept by thread, never rebuilt from
     // the original draft on a redraw.
     var draft = (boxOpen && !w) ? fill + fieldsHtml(it, k) + "<textarea class=\"draft\" aria-label=\"Reply draft\" data-n=\"" + esc(it.n) + '" data-ikey="' + esc(k) + '"' + (it.draft && it.draft.body ? "" : ' placeholder="Write your reply"') + ">" + esc(text) + "</textarea>" : "";
-    var teach = (!w && !sent) ? teachBox(it) : "";
+    var teach = (!w && !sent && !held) ? teachBox(it) : "";
     draft += (!w && !sent) ? ibVoiceNote(it) : "";
+    draft += !w ? fwdBox(it) : "";   // cr1#2219
     // cr1#1658 change 4: To-do, Remind me and Waiting on them on the message, under its More
     var menuOk = typeof moveMenu === "function" && typeof mmMadeFor === "function";   // suites run parts of the page alone
     var made = menuOk && email && it.thread_id ? mmMadeFor(it.thread_id) : "";
@@ -20359,7 +20865,7 @@
     var h = '<div class="pmeta">' + srcLogo(l) + esc(meta) + (it.message_ts ? " · " + esc(fmtWhen(it.message_ts)) : "") + " · new since the last Inbox run</div>" +
       '<h3 class="title">' + esc(chat ? l.who : showTitle(it.subject, { kind: "mail", drop: [it.name] })) + "</h3>" + (chat ? "" : '<div class="pfrom">' + esc(l.who) + (it.addr && it.addr !== lowerOf(l.who) ? " · " + esc(it.addr) : "") + "</div>") +
       needTag(l) + '<div class="pread ' + cls + '">' + readHtml(l) + "</div>" + (it.snippet ? '<div class="pbody">' + esc(it.snippet) + "</div>" : "");
-    if (l.hub) return h + '<div class="acts">' + (l.hub.keys.length > 1 ? '<button class="act undo" data-lact="unclear" data-n="' + esc(it.n) + '" title="Put this line back">Undo</button>' : undoBtn(l.hub, "Put this line back")) + "</div>";
+    if (l.hub) return h + '<div class="acts">' + hubBack(l.hub, it.n) + "</div>";
     var acts = "", draft = "";
     if (!chat) {
       h += threadBox(it);
@@ -20376,15 +20882,17 @@
             fieldsHtml(it, k) + '<textarea class="draft" aria-label="Reply draft" data-n="' + esc(it.n) + '" data-ikey="' + esc(k) + '" placeholder="Write your reply">' + esc(text) + "</textarea>";
           if (!String(text).trim()) acts += ibVoiceBtn(it, "data-lact");   // gap 13
           draft += ibVoiceNote(it);
-          if (String(text).trim() && !blanks.length) {
+          if (sendHeld(holdKeyOf(it))) acts += holdHtml(holdKeyOf(it));   // cr1#2224: counting down, with Undo
+          else if (String(text).trim() && !blanks.length) {
             acts += '<button class="act ' + (pend ? "warn" : "primary") + '" data-lact="send" data-n="' + esc(it.n) + '">' + (pend ? "Press again to send" : "Send") + "</button>";
             if (!drafted && canDraftDirect(it)) acts += '<button class="act" data-lact="draft" data-n="' + esc(it.n) + '">Draft</button>';
           }
-        } else acts += '<button class="act primary" data-lact="reply" data-n="' + esc(it.n) + '">Reply</button>';
+        } else acts += '<button class="act primary" data-lact="reply" data-n="' + esc(it.n) + '">Reply</button>' + fwdBtn(it);   // cr1#2219
       }
+      if (!sent) draft += fwdBox(it);
     } else if (it.link) acts += '<a class="act" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open in ' + esc((CHAT && CHAT.server) || "chat") + "</a>";
     if (!chat && typeof ibfBtn === "function") acts += ibfBtn(l);   // cr1#2213: Focus on the reader
-    acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>' +
+    if (!sendHeld(holdKeyOf(it))) acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>' +
       '<button class="act" data-lact="later" data-n="' + esc(it.n) + '" title="Hide this line here until tomorrow morning; your mailbox is not changed">Hide till morning</button>';
     return h + draft + '<div class="acts">' + acts + "</div>" + (chat ? "" : '<div class="sub">Later for 3 days, Drop, Teach, To-do, Remind me and Waiting on them come once the next Inbox run lands this line.</div>');
   }
@@ -20752,13 +21260,33 @@
     // cr1#1635 (coordinator): one inbox number. The tab says what the list's
     // Needs you says, live arrivals included, so the two never differ.
     $("inboxCount").textContent = counts.needs;
-    var f = S.ifilter, lines = all.filter(function (l) { return lineIn(l, f); });
+    var f = S.ifilter, lines = all.filter(lineShown);
     // A filter at 0 is not drawn, unless it is the one picked; with nothing
     // listed at all, the list's own line stands in for the filters.
-    if (fb) fb.innerHTML = !counts.all ? "" : IFILTERS.filter(function (x) { return counts[x[0]] || x[0] === f; }).map(function (x) {
-      var n = counts[x[0]];
-      return '<button class="chip" data-ifilter="' + x[0] + '" aria-pressed="' + (x[0] === f ? "true" : "false") + '">' + esc(x[1] === "Chat" && CHAT && CHAT.server ? CHAT.server : x[1]) + ' <span class="n">' + n + "</span></button>";
+    // g32 (S5 5.6, 5.16): the funnel, then "N to answer" (the tab number), then Cleared; Show and Type sit in the
+    // funnel's panel, each option with its count (Type counted within what Show lists); a Type with none is left out
+    // unless it is picked
+    var chipHtml = function (x) {
+      // g33: "Done here (N)", the mockup's form, for the Done list
+      var n = x[0] === "cleared" ? "(" + counts[x[0]] + ")" : counts[x[0]];
+      return '<button class="chip" data-ifilter="' + x[0] + '" aria-pressed="' + (x[0] === f ? "true" : "false") + '"' + (x[0] === "cleared" ? ' title="What you marked Done in the last seven days. Bring back puts a line back."' : "") + ">" + esc(x[1] === "Chat" && CHAT && CHAT.server ? CHAT.server : x[1]) + ' <span class="n">' + n + "</span></button>";
+    };
+    var picks = ifTypeOn(), inShow = all.filter(function (l) { return lineIn(l, f); });
+    var typeHtml = ifTypes().map(function (k) {
+      var n = inShow.filter(function (l) { return typeIn(l, [k]); }).length, on = picks.indexOf(k) >= 0;
+      return n || on ? '<button class="chip" data-iftype="' + k + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(NEED_KINDS[k][0]) + ' <span class="n">' + n + "</span></button>" : "";
     }).join("");
+    var nOn = (f !== "all" && f !== "cleared" ? 1 : 0) + picks.length;
+    var drawn = IFILTERS.filter(function (x) { return counts[x[0]] || x[0] === f; });
+    var isCl = function (x) { return x[0] === "cleared"; }, notCl = function (x) { return !isCl(x); };
+    if (fb) fb.innerHTML = !counts.all ? "" :
+      '<button type="button" class="act link ifunnel" id="ifunnelBtn" data-ifunnel="1" aria-expanded="' + (S.ifunnel ? "true" : "false") + '" aria-controls="ifpanel">' + ifFunnelSvg() + "Filter" + (nOn ? " (" + nOn + " on)" : "") + "</button>"
+      + '<button type="button" class="act link itoanswer" data-itoanswer="1" title="List the replies and meeting requests">' + esc(String(counts.needs)) + " to answer</button>"
+      + drawn.filter(isCl).map(chipHtml).join("")
+      + '<div class="ifpanel" id="ifpanel" role="group" aria-label="Filter the list"' + (S.ifunnel ? "" : " hidden") + ">"
+      + '<div class="ifcol" role="group" aria-label="Show"><span class="ifh">Show</span>' + drawn.filter(notCl).map(chipHtml).join("") + "</div>"
+      + (typeHtml ? '<div class="ifcol" role="group" aria-label="Type"><span class="ifh">Type</span>' + typeHtml + "</div>" : "")
+      + "</div>";
     var shown = lines.slice(0, S.ishown);
     if (!shown.some(function (l) { return l.key === S.isel; })) S.isel = shown.length ? shown[0].key : "";
     var active = document.activeElement, refocus = active && active.getAttribute && active.closest && active.closest("#inboxrows") ? active.getAttribute("data-isel") : null;
@@ -20774,8 +21302,8 @@
       if (aside) {
         // a Snooze Apply already carried has no Undo here; it is in the mailbox's hands
         var landed = l.pressed && aside.applied;
-        var verb = l.pressed ? (landed ? doneVerb(aside) : pressVerb(aside)) : aside.action === "later" ? "Hidden till morning" : "Cleared", tail = l.pressed ? (landed ? "applied" : pressTail(aside)) : aside.action === "later" ? "until tomorrow" : "";
-        var back = landed ? "" : !l.pressed && aside.keys && aside.keys.length > 1 ? '<button class="act undo" data-lact="unclear" data-n="' + esc(l.it.n) + '" title="Put this line back">Undo</button>' : undoBtn(aside, "Put this line back");
+        var verb = l.pressed ? (landed ? doneVerb(aside) : pressVerb(aside)) : aside.action === "later" ? "Hidden till morning" : "Done", tail = l.pressed ? (landed ? "applied" : pressTail(aside)) : aside.action === "later" ? "until tomorrow" : "";
+        var back = landed ? "" : !l.pressed && aside.keys ? hubBack(aside, l.it.n) : undoBtn(aside, "Put this line back");
         h += '<div class="irc"><button class="ir chosen' + (l.cleared ? " cleared" : "") + picked + '<span class="cw">' + esc(verb) + '</span><span class="ct">' + esc([l.who, l.subject].filter(Boolean).join(" · ")) + "</span>"
           + (tail ? '<span class="cs">' + esc(tail) + "</span>" : "") + "</button>" + back + "</div>";
         return;
@@ -20792,7 +21320,7 @@
     if (!h) {
       if (!S.inbox && isRunning("inbox") && f === "all") h = skeletons(3);
       else if (f === "chat" && !(CHAT && CHAT.list)) h = '<div class="quiet">' + esc(NO_CHAT_LINE) + "</div>";
-      else h = '<div class="quiet">' + (f === "all" || f === "needs" ? "Nothing needs you." : "Nothing here.") + "</div>";
+      else h = '<div class="quiet">' + ((f === "all" || f === "needs") && !ifTypeOn().length ? "Nothing needs you." : "Nothing here.") + "</div>";
     }
     box.innerHTML = h;
     // cr1#1644: after an Undo (in the reader or on a folded line) the keyboard goes to the picked line, never the page
@@ -20982,7 +21510,7 @@
   // cr1#1644: the line after `key` in the list as it stands that still waits
   // on the owner (the one before it at the end of the list), else `key`.
   function inboxNext(key) {
-    var lines = inboxLines().filter(function (l) { return lineIn(l, S.ifilter); }).slice(0, S.ishown), at = -1;
+    var lines = inboxLines().filter(lineShown).slice(0, S.ishown), at = -1;
     lines.forEach(function (l, i) { if (l.key === key) at = i; });
     var open = function (l) { return l && l.key !== key && !l.pressed && !l.cleared; };
     for (var i = at + 1; at >= 0 && i < lines.length; i++) if (open(lines[i])) return lines[i].key;
@@ -21044,13 +21572,18 @@
       input: { body: body }, draft: { to: ld.to, cc: ld.cc, subject: ld.edited ? ld.subject : "", body: body } };
     if (ld.edited) base.draft.edited = true;
     if (act === "send") {
+      var lhk = holdKeyOf(it);
+      if (sendHeld(lhk)) return;   // cr1#2224: already confirmed and waiting
       var first = S.pendingSend[k];
       if (!first) { S.pendingSend[k] = Date.now(); renderInbox(); setTimeout(function () { if (S.pendingSend[k]) { delete S.pendingSend[k]; renderInbox(); } }, 20000); return; }
       // A double-click is one press, never the confirmation (cr1#677).
       if (Date.now() - first < SEND_CONFIRM_MIN_MS) return;
       delete S.pendingSend[k];
       base.action = "send"; base.confirmed = true; base.token = rid() + rid();
-      sendDirect(base, it); return;
+      // cr1#2224: confirmed; it goes after the hold (sendDirect checks the line again)
+      var ln0 = btn.getAttribute("data-n");
+      sendHold(lhk, function () { sendDirect(base, inboxItem(ln0) || it); }, renderInbox);
+      return;
     }
     if (act === "draft" && canDraftDirect(it)) { base.action = "draft"; draftDirect(base, it); }
   }

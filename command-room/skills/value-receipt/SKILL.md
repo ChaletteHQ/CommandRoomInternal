@@ -39,7 +39,6 @@ A `pack_run` event proves a scheduled task *fired* — it does not prove the bri
 
 - `compute_value_receipt` counts a morning briefing per calendar DAY, and prefers **render evidence** — the `briefing` event the brief actually emits when it surfaces — deduping a day's fires so a re-fire never double-counts. A bare `pack_run` with no matching render on that day is the weaker signal, not proof of delivery.
 - The **scheduled-output self-audit** (cleanup R10 + the watchdog's `receipt_gap` check in `shared/scripts/task_watchdog.py`) flags fires that rendered without writing or wrote without rendering — the phantom-delivery cases that would otherwise inflate the count.
-- The nightly **session-sweep** reads the actual session transcripts (the L1 episodic layer — see `references/HOW_COMMAND_ROOM_WORKS.md`), the ground truth of what surfaced. The receipt trusts that render/transcript evidence over a fire receipt.
 
 The number is still `compute_value_receipt`'s, in code. This section is *why* that number leans on what was delivered, not on what was merely scheduled.
 

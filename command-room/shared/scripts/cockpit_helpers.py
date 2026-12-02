@@ -309,10 +309,12 @@ PLAN_BATCH_PREFIX = "hubplan:"
 PLAN_ID_CAP = 60
 _PLAN_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,60}$")
 PLAN_UNREADABLE_LINE = "That plan could not be read, so nothing moved. Plan it again on the Week."
-#: cr1#1541 review round 1: a plan never moves an item's date when the item
-#: already has a later date of its own, and never lands on a time gone.
-PLAN_LATER_DUE_LINE = "{title} has its own later date, {due}, so it was not planned onto {day}; nothing moved."
+#: cr1#1541 review round 1: a plan never lands on a time gone. (cr1#2210: a
+#: plan no longer moves an item's date, so its later-date refusal is gone.)
 PLAN_PAST_LINE = "That planned time has passed, so nothing moved. Plan it again on the Week."
+#: cr1#2210: planned time is its own row; the item's date is not changed.
+PLAN_SAVED_LINE = "Planned for {day} at {at}. Its due date is not changed."  # day in words (review N2 of #2317)
+PLAN_ALREADY_LINE = "That time is already planned; nothing new was written."
 UNPARK_REASON = "Un-parked on the Command Room Hub"
 UNPARK_LINE = "Back on your working list."
 UNPARK_NOT_HUB_LINE = "That one was not parked from the Hub, so it was left as it is; nothing was written."
@@ -783,6 +785,23 @@ MAIL_DIRECT = {
                 "reply_all_draft": "outlook_create_reply_all_draft", "set_recipients": "outlook_update_draft",
                 "list": "outlook_email_search", "discard": "outlook_delete_draft"},
 }
+#: Forward from the Hub's reader (cr1#2219, route A): the connector's own
+#: forward tool per provider and the argument names the page fills.
+#: `message_key` names the message, `thread_key` its thread where the tool
+#: wants one, `to_key` / `cc_key` the people (`list_form` "array" or
+#: "string"), `note_key` the owner's note above the message, `account_key`
+#: the mailbox a live line was read from. Every entry is None until a seat
+#: signed in to that connector reads the tool's real name and schema, and
+#: an entry reaches the page only with `args_verified` True (the check is on
+#: notes/seat_checks); with none the
+#: page says "Forward is not set up for this mail account yet" and calls
+#: nothing. Attachments are not asked for.
+MAIL_FORWARD: Dict[str, Optional[Dict[str, Any]]] = {
+    "superhuman": None,
+    "gmail": None,
+    "outlook": None,
+}
+MAIL_FORWARD_ARGS_VERIFIED = False
 #: Live arrivals (cr1#1538, owner ruling 2026-11-21): how the page lists the
 #: newest inbox mail on each provider, read only. `args` is the first call's
 #: input; `account_key` names the argument that picks one of several linked
@@ -1538,6 +1557,17 @@ def mail_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
     if plan.get("list") and provider in MAIL_LIST:
         out["list"] = plan["list"]
         out["list_plan"] = json.loads(json.dumps(MAIL_LIST[provider]))
+    # cr1#2219: the forward tool and its argument names, only where both are known and were read from the
+    # connector's own schema on a seat (review S2: a guessed name could drop the Cc or the note unseen)
+    fwd = MAIL_FORWARD.get(provider)
+    if (isinstance(fwd, dict) and fwd.get("tool") and fwd.get("message_key") and fwd.get("to_key")
+            and fwd.get("args_verified") is True):
+        out["forward"] = str(fwd["tool"])
+        out["forward_plan"] = {k: fwd.get(k) for k in ("message_key", "thread_key", "to_key", "cc_key", "note_key",
+                                                      "account_key", "list_form")}
+        out["forward_plan"]["args_verified"] = True
+        if out["forward"] not in out["tools"]:
+            out["tools"].append(out["forward"])
     return out
 
 
@@ -2525,10 +2555,10 @@ def _maintenance_trouble(workspace_root) -> Dict[str, Any]:
     `left_unread` (cr1#979) is the due connector jobs the newest run left
     unread; `silent` (cr1#1007) the sources that usually bring items in and
     have read nothing on their last runs. `chats` is always `{}`: the chat
-    capture's "not being read" line (#1500) is never said to a client (owner
-    ruling 2026-11-22 on cr1#1489, "Yes, hide it"; `session_sweep.
-    chats_unread` is operator-only), and the field stays for the released
-    pages, which read it empty as no note. Answers `{failing, unread,
+    capture's "not being read" line (#1500) was never said to a client (owner
+    ruling 2026-11-22 on cr1#1489, "Yes, hide it") and the capture itself is
+    retired (cr1#2186); the field stays for the released pages, which read it
+    empty as no note. Answers `{failing, unread,
     left_unread, silent, chats, line}`; `line` is empty when there is
     nothing to say, and an unreadable read says nothing.
 
@@ -3741,15 +3771,16 @@ def _week_spans(today: _dt.date) -> tuple:
 def week_end(today: _dt.date) -> _dt.date:
     """THE last day of "this week" on the Hub (cr1#1657): one definition for
     the Week board and the Work tab's late pile (`hub_work.week_day`). A week
-    runs Monday to Sunday, as the plate reads one (`plate_view.horizon_of`).
-    On a Saturday or a Sunday that week has no working day left, so "this
-    week" is the one ahead, as far as the board's seven days reach: their
-    last day (Friday from a Saturday, Saturday from a Sunday). So the day is
-    always one of the board's days (`_week_dates`) and never today: a move
-    to the end of the week never lands on the day it was made."""
-    if today.weekday() >= 5:
-        return _week_dates(today)[-1]
-    return today + _dt.timedelta(days=6 - today.weekday())
+    runs Monday to Sunday. On a Saturday or a Sunday that week has no working
+    day left, so "this week" is the one ahead, as far as the board's seven
+    days reach: their last day (Friday from a Saturday, Saturday from a
+    Sunday). So the day is always one of the board's days (`_week_dates`) and
+    never today: a move to the end of the week never lands on the day it was
+    made. cr1#1678 (ruling A): the plate reads this same week, so the one
+    definition lives in `plate_view.week_end` and this is it."""
+    from plate_view import week_end as _week_end
+
+    return _week_end(today)
 
 
 def _day_name(d: _dt.date, today: _dt.date) -> str:
@@ -4283,10 +4314,15 @@ def _feed_board_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
             return d, False, d.isoformat()
         return (today, True, "") if d < today else (d, False, "")
 
+    # cr1#2210: every open row this board reads, by id, for a planned block
+    # on an item with no card this week (its date later, or none)
+    known: Dict[str, str] = {}
     for tid, v in opens.items():
         for direction in ("you_owe", "owed_to_you"):
             for r in v.get(direction) or []:
                 cid = str(r.get("id") or "")
+                if cid:
+                    known.setdefault(cid, str(r.get("title") or "")[:240])
                 if cid and tid:
                     on_threads.setdefault(cid, set()).add(str(tid))
                 due = str(r.get("due") or "")[:10]
@@ -4317,6 +4353,8 @@ def _feed_board_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
         cid = str(r.get("id") or "")
         direction = str(r.get("direction") or "")
         due = str(r.get("due") or "")[:10]
+        if cid and direction in ("you_owe", "owed_to_you") and "unconfirmed" not in (r.get("kinds") or []):
+            known.setdefault(cid, str(r.get("title") or "")[:240])
         if (not cid or cid in seen or not (due or back.get(cid)) or direction not in ("you_owe", "owed_to_you")
                 or "unconfirmed" in (r.get("kinds") or [])):
             continue
@@ -4353,9 +4391,21 @@ def _feed_board_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
         if ledger is None:
             raise ValueError("no ledger read")
         moves = _plan_moves(ledger)
-        planned = [{"id": c["id"], "title": c["title"], "date": c["due"], "at": moves[c["id"]]["at"],
-                    "minutes": moves[c["id"]]["minutes"], "plan": moves[c["id"]]["plan"]}
-                   for c in all_cards if not c["late"] and c["id"] in moves and moves[c["id"]]["due"] == c["due"]]
+        # cr1#2210: a plan made since is its own row, on its own day; the
+        # item keeps its date. A plan row stands in front of an older
+        # dated plan (cr1#1541's, still read so no block disappears).
+        import commitment_state as _cs
+
+        blocks = _cs.plan_blocks(ledger)
+        days_on = {d.isoformat() for d in dates}
+        planned = [{"id": cid, "title": known[cid], "date": b["day"], "at": b["at"], "minutes": b["minutes"],
+                    "plan": b["batch"][len(PLAN_BATCH_PREFIX):] if b["batch"].startswith(PLAN_BATCH_PREFIX) else ""}
+                   for cid, b in sorted(blocks.items(), key=lambda kv: (kv[1]["day"], kv[1]["at"], kv[0]))
+                   if cid in known and b["day"] in days_on]
+        planned += [{"id": c["id"], "title": c["title"], "date": c["due"], "at": moves[c["id"]]["at"],
+                     "minutes": moves[c["id"]]["minutes"], "plan": moves[c["id"]]["plan"]}
+                    for c in all_cards if not c["late"] and c["id"] in moves and c["id"] not in blocks
+                    and moves[c["id"]]["due"] == c["due"]]
         out["planned"] = planned[:PLANNED_CAP]
     except Exception:  # noqa: BLE001 - an unread log leaves the planned blocks off
         pass
@@ -4719,23 +4769,31 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
     # instead of showing nothing. Claimed over every ended meeting with an id (a personal or solo one too: a write-up
     # tied to one of those is tied to a meeting). Left out when the book cannot be read: the page then says nothing.
     unclaimed = None
+    unclaimed_unread = None   # cr1#2108: today's write-ups, counted when the run's calendar read failed
     try:
         # cr1#2108 (#2094 S1): with no calendar read (`meetings` None, or the run's read failed, `calendar_unread`)
         # no meeting can claim a write-up, so the count would call every one of today's "not tied to a meeting":
         # the page says nothing then, as for an unread book
-        if meetings is None or calendar_unread:   # cr1#2108
+        if meetings is None and not calendar_unread:   # cr1#2108: no read at all (not a failed one): nothing said
             raise LookupError("no calendar read")
         if not _evs:
             from events_io import load_events_owner_scoped
 
             _evs = load_events_owner_scoped(str(workspace_root))[0]
         _utz = hub_meeting._ws_tz(Path(str(workspace_root)))
+        if calendar_unread:
+            # cr1#2108 (Coord M30): the read failed, so no meeting can claim a write-up. Count today's, never name
+            # them, and the page says in one calm line that they are not matched yet (not "not tied to a meeting")
+            unclaimed_unread = hub_meeting.unclaimed_today(_evs, [], now.astimezone(_utz).date(), _utz)
+            raise LookupError("calendar unread")
         unclaimed = hub_meeting.unclaimed_today(
             _evs, sorted([r for r in past + rows if r.get("meeting_id") and r.get("start")
                           and r.get("end") and (_parse(r["end"]) or now) <= now], key=lambda r: r["start"]),
             now.astimezone(_utz).date(), _utz)
     except Exception:  # noqa: BLE001 - an unread book: no count, and the page says nothing
         unclaimed = None
+        if not isinstance(unclaimed_unread, int):
+            unclaimed_unread = None
     try:
         # The week keeps the read it always had: a meeting that ended more
         # than the hold ago is in `past`, and is no row and no clash here.
@@ -4789,6 +4847,8 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
             # cr1#2081: how many of today's write-ups no meeting claims, only when there are any (the page draws nothing
             # for 0 and for an unread book alike, so the feed carries neither and stays as it was in the usual case)
             **({"unclaimed_today": unclaimed} if isinstance(unclaimed, int) and unclaimed > 0 else {}),
+            # cr1#2108: the calendar could not be read and there are write-ups from today: the page says so in one line
+            **({"unclaimed_unread": unclaimed_unread} if isinstance(unclaimed_unread, int) and unclaimed_unread > 0 else {}),
             # review of #1669, note 12: how many older ones the cap left out
             "past_more": max(0, len(past) - PAST_MEETINGS_CAP),
             # review of #1669 round 7: the wrap-up meetings the cap leaves off the
@@ -6181,6 +6241,27 @@ def _review_chat_line(item: Dict[str, Any], verbs: List[str]) -> str:
     return REVIEW_CHAT_WHY.get(kind, REVIEW_CHAT_LINE)
 
 
+def _review_is_digest(it: Dict[str, Any]) -> bool:
+    """A digest row is never a question (the review's one rule; `review_questions` counts by it too)."""
+    return bool(it.get("digest_class")) or str(it.get("id") or "").startswith("digest:")
+
+
+def review_questions(workspace_root, *, now_iso=None) -> Optional[int]:
+    """READ. `feed/counts.work.questions` (S6 C19, "Questions for you (N)"): every open question the
+    review asks (`feed/review`'s `n_open`: the open queue less digests, the craft rows past the card's
+    five included) plus the board-versus-owner questions (`owner_questions`), counted by the review's own
+    rules from the same reads, so the number never waits for the review's part. None when the queue
+    cannot be read (the page then draws no number), as the review says it is unreadable."""
+    import brain_proposals as bp
+
+    try:
+        items = bp.load_open_proposals(str(workspace_root), "staff-meeting", now_iso=_iso(_now(now_iso)))
+    except Exception:  # noqa: BLE001 - unreadable: no number, never a zero
+        return None
+    n = sum(1 for it in items or [] if isinstance(it, dict) and not _review_is_digest(it))
+    return n + len(board_owner_questions(workspace_root) or [])
+
+
 def feed_review(workspace_root, *, now_iso=None) -> Dict[str, Any]:
     """READ. `_feed_review_build`, every item's words then held where they name someone hidden (cr1#1867,
     owner ruling 149a: `_hold_feed`)."""
@@ -6223,7 +6304,7 @@ def _feed_review_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
     by_seq = {ev.get("seq"): ev for ev in events if isinstance(ev, dict)}
     weighed = []
     for it in items:
-        if it.get("digest_class") or str(it.get("id") or "").startswith("digest:"):
+        if _review_is_digest(it):
             continue
         # A proposed close weighs what its commitment weighs (the review row
         # carries no due date and no counterparty), and what its own words say.
@@ -9440,7 +9521,109 @@ def _lead_rows(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str,
     return out[:LEAD_CAP]
 
 
-def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+#: S6-P12 (g52): `feed/counts.work`'s views and groups, in the page's keys
+#: (WK_LIST_COUNT_KEY, WKL_GROUPS).
+WORK_COUNT_VIEWS: Tuple[str, ...] = ("to_act_on", "you_owe", "owed_to_you", "all")
+WORK_COUNT_GROUPS: Tuple[str, ...] = ("late", "week", "later", "nodate")
+#: An undated item opened this many days ago is To act on (the page's TO_ACT_ON_UNDATED_DAYS).
+TO_ACT_ON_UNDATED_DAYS = 30
+
+
+def _wk_day(v: Any) -> str:
+    s = str("" if v is None else v)[:10]
+    return s if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s) else ""
+
+
+def _wk_days_between(a: str, b: str) -> int:
+    try:
+        return (_dt.date.fromisoformat(b) - _dt.date.fromisoformat(a)).days
+    except ValueError:
+        return 0
+
+
+def work_counts(rows: Any, *, today: str, week_end: str) -> Dict[str, Dict[str, int]]:
+    """PURE. The Work tab's four views, each `{n, late, week, later, nodate}`,
+    over plate rows (each id once), and `n` `{waiting_for_your_yes}`. The rules are the page's own, line for
+    line (`wkRowsFromPlate`, `wklInView`, `wklGroupOf` in cockpit.html), and
+    the node parity suite holds them equal: waiting for the owner's yes is
+    never late, and is in To act on and All only; a held title and a parked
+    item count."""
+    today = _wk_day(today)
+    week_end = _wk_day(week_end)
+    out: Dict[str, Dict[str, int]] = {v: {"n": 0, **{g: 0 for g in WORK_COUNT_GROUPS}} for v in WORK_COUNT_VIEWS}
+    out["n"] = {"waiting_for_your_yes": 0}
+    seen: set = set()
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("id") in (None, ""):
+            continue
+        rid = str(r["id"])
+        if rid in seen:
+            continue
+        seen.add(rid)
+        b = str(r.get("bucket") or "")
+        u = r.get("pending") is True or b == "unconfirmed"
+        yo, ow, un = (not u and b == "you_owe"), (not u and b == "owed_to_you"), (not u and b == "unowned")
+        if u:
+            out["n"]["waiting_for_your_yes"] += 1
+        ln = str(r.get("lane") or "")
+        due = _wk_day(r.get("due"))
+        origin = r.get("origin") if isinstance(r.get("origin"), dict) else {}
+        op = _wk_day(origin.get("date"))
+        late = (not u) and bool(due) and bool(today) and due < today
+        due_today = bool(due) and due == today
+        act = False
+        if ln != "wait" and not (ln == "parked" and not late and not due_today):
+            act = (u or un or late or due_today
+                   or (not due and bool(op) and bool(today) and _wk_days_between(op, today) >= TO_ACT_ON_UNDATED_DAYS))
+        if not due:
+            g = "nodate"
+        elif late:
+            g = "late"
+        elif due < today or not week_end or due <= week_end:
+            g = "week"
+        else:
+            g = "later"
+        for v, inside in (("to_act_on", act), ("you_owe", yo), ("owed_to_you", ow), ("all", True)):
+            if inside:
+                out[v]["n"] += 1
+                out[v][g] += 1
+    return out
+
+
+def work_counts_doc(rows: Any, *, today: str, week_end: str, owner: str,
+                    n_later: Any = None, generated_at: str = "", questions: Any = None) -> Dict[str, Any]:
+    """PURE. `feed/counts` as the page reads it (S6 5.2): `owner` (`{id}`, or
+    null with `line` when the owner is unresolved, and then only All is
+    counted), `work` (the four views, and `back_later` when the Later list
+    was read). No person is named; nothing is counted that the plate does not
+    list.
+
+    g52 follow-up: `work.questions` (C19, `review_questions`) when it was read, and the take-back
+    flag (`hub_takeback.feed_counts_fields`, 158dw Q5 (a)): every build of this document is by a
+    run that settles take-backs, so the page offers them only while the newest counts say so."""
+    import hub_takeback as htb
+
+    w: Dict[str, Any] = dict(work_counts(rows, today=today, week_end=week_end))
+    n = w.pop("n")
+    if isinstance(n_later, int) and not isinstance(n_later, bool):
+        w["back_later"] = int(n_later)
+    if isinstance(questions, int) and not isinstance(questions, bool) and questions >= 0:
+        w["questions"] = int(questions)
+    doc: Dict[str, Any] = {"generated_at": generated_at, "owner": {"id": owner} if owner else None,
+                           "n": n, "work": w, **htb.feed_counts_fields()}
+    if not owner:
+        for v in ("to_act_on", "you_owe", "owed_to_you"):
+            w[v] = None
+        doc["line"] = WORK_COUNTS_NO_OWNER_LINE
+    return doc
+
+
+#: What Work says when it cannot tell whose list this is (S0 5.8).
+WORK_COUNTS_NO_OWNER_LINE = "No owner is on record for this workspace yet, so Work shows everything open in one list."
+
+
+def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any]] = None,
+               counts_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A WRITER (building the plate mints display numbers). The Commitments
     tab, the Overdue tab and the Today tab's Move these today: the plate's own
     data view, serialized, never re-derived (`plate_view.plate_data_view` is
@@ -9456,9 +9639,16 @@ def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any
     only ids and lanes may leave it, and nothing from it reaches a page, a
     feed or a chat unscreened. It is filled before this feed's later steps, so
     a call that raises can still leave it filled: read it only once the call
-    has returned."""
+    has returned.
+
+    S6-P12 (g52): `counts_out`, when given, is cleared and filled with
+    `feed/counts` (`work_counts_doc`), drawn from every row this plate lists,
+    not the `PLATE_ROW_CAP` it sends, so the Work tab's numbers count the whole
+    book by the page's own rules."""
     from plate_view import plate_data_view
 
+    if isinstance(counts_out, dict):
+        counts_out.clear()
     if isinstance(view_out, dict):
         view_out.pop("view", None)  # cleared here too, before anything here can raise (158ec NIT 3)
     now = _now(now_iso)
@@ -9652,6 +9842,18 @@ def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any
         for r in lst or []:
             if isinstance(r, dict):
                 r.pop("who_id", None)
+    # S6-P12 (g52): the Work tab's numbers, from every listed row (the cap's
+    # rows and the rest), after every pass above has dropped what it drops
+    if isinstance(counts_out, dict):
+        try:
+            counts_out.update(work_counts_doc(
+                rows + list(feed.get("late_rows") or []), today=feed["today"],
+                week_end=str(((feed.get("work") or {}).get("week_day")) or ""),
+                owner=_owner_id(workspace_root), n_later=feed.get("n_later"),
+                generated_at=feed["generated_at"],
+                questions=review_questions(workspace_root, now_iso=feed["generated_at"])))
+        except Exception:  # noqa: BLE001 - no counts document: the page says "not ready yet"
+            counts_out.clear()
     # cr1#1751: last, after every pass that reads or rewrites a row, the rows
     # travel lean
     return _with_words(workspace_root, _lean_plate(feed), seat)
@@ -9892,6 +10094,18 @@ def _norm(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
 
+def _invite_start(value: Any) -> Optional[str]:
+    """S5-B4: an invitation's start as the run gave it, kept only when the invitation rule itself can read
+    it (`inbox_invites.parse_instant`, the one shape the rule and its page twin both parse); anything else is
+    left out rather than read two ways."""
+    import inbox_invites as _iv
+
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    v = value.strip()
+    return v if v and _iv.parse_instant(v) is not None else None
+
+
 def feed_inbox(workspace_root=None, page_html: str = "", *, fire_stamp: str = "",
                items: Optional[List[Dict[str, Any]]] = None,
                page_rel: Optional[str] = None, now_iso=None, week: bool = False) -> Dict[str, Any]:
@@ -9989,6 +10203,21 @@ def feed_inbox(workspace_root=None, page_html: str = "", *, fire_stamp: str = ""
         # owner, as before, and a page from before reads it that way too.
         if thread is not None and isinstance(thread.get("needs"), bool):
             row["needs"] = thread["needs"]
+        # S5-B4 (5.14): an invitation's start and the calendar's own id for it, from the run's thread,
+        # read by the invitation rule (inbox_invites, the page's twin): a passed start files the line
+        # closed, and the id matches Today's meeting for the owner's answer. A start without its offset,
+        # or an id that is not a plain string, is left out rather than guessed at.
+        if kind == "calendar_invite" and thread is not None:
+            start = _invite_start(thread.get("event_start"))
+            # review of #2342 (S1): a recurring series' invitation keeps no start, so its first occurrence
+            # passing never files the unanswered series closed as "past"
+            if thread.get("recurring") is True:
+                start = None
+            if start:
+                row["event_start"] = start
+            eid = thread.get("event_id")
+            if isinstance(eid, str) and eid.strip() and len(eid.strip()) <= 512:
+                row["event_id"] = eid.strip()
         rows.append(row)
     doc = {"generated_at": _iso(_now(now_iso)), "fire_stamp": fire_stamp,
            "page_rel": page_rel, "header": parser.header, "items": rows,
@@ -10895,6 +11124,10 @@ def record_page_sends(workspace_root, entries: Optional[List[Dict[str, Any]]] = 
 PAGE_FOLLOWUP_NO_DRAFT_LINE = "No follow-up is kept for that meeting to those people, so nothing was recorded."
 
 
+#: cr1#1745: an address on a follow-up press, as `_followup_kept` reads it (cr1#1775: an "@" outside one is refused).
+_FOLLOWUP_ADDR_RE = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+
+
 def _followup_kept(workspace_root, entry: Dict[str, Any], draft: Dict[str, Any]) -> bool:
     """cr1#1745: the page's follow-up row is the kept draft's own: a
     `followup_draft` row for the ref it names, for the same meeting, still
@@ -10929,8 +11162,14 @@ def _followup_kept(workspace_root, entry: Dict[str, Any], draft: Dict[str, Any])
         people = followup_draft._people(Path(str(workspace_root)))
         own = {str(m).strip().lower() for pid in kept.get("to_person_ids") or []
                for m in (people.get(str(pid)) or {}).get("emails") or [] if str(m).strip()}
-        found = {k: {a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", str(draft.get(k) or ""))}
-                 for k in ("to", "cc", "bcc")}
+        # #2090 review S1: each field read through the one wall fold first (NFKD), so a fullwidth or small at sign
+        # (U+FF20, U+FE6B), which many mail paths fold to "@", is counted and matched as one
+        fields = {k: wall_text.strip(str(draft.get(k) or "")) for k in ("to", "cc", "bcc")}
+        found = {k: {a.lower() for a in re.findall(_FOLLOWUP_ADDR_RE, fields[k])} for k in fields}
+        # cr1#1775 item 5: an "@" the reading cannot place (a localhost address, a quoted local part) is an address
+        # nobody checked, so the record is refused (fail closed), never kept with that address unread
+        if any(fields[k].count("@") != len(re.findall(_FOLLOWUP_ADDR_RE, fields[k])) for k in fields):
+            return False
         return bool(found["to"]) and (found["to"] | found["cc"] | found["bcc"]) <= own
     except Exception:  # noqa: BLE001 - fail closed: nothing recorded
         return False
@@ -11922,17 +12161,100 @@ TODO_NOT_IN_FOCUS_LINE = "It is on your list, but it could not be put in Focus; 
 ALLOPEN_FENCE_UNREAD_LINE = "Your open items could not be listed just now. The next update tries again."
 
 
-def feed_people(workspace_root, *, now_iso=None) -> Dict[str, Any]:
+def feed_people(workspace_root, *, now_iso=None, table_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """READ. The People tab and the starred people on Home (cr1#1020 slice 3):
     every person on file but the owner, with company, how known, last
     contact and what is open between the owner and them
-    (`people_view.people`)."""
+    (`people_view.people`).
+
+    g57/g58 (S0 5.6): with `table_out`, the same one read (uncapped, then cut
+    to `people_view.PEOPLE_CAP` exactly as the tab always was) also fills
+    `table_out` with `feed/people_table` (`people_table_doc`), under the same
+    hidden set."""
     import people_view
 
     hp = _hidden_people(workspace_root)
     feed = people_view.people(workspace_root, now_iso=_iso(_now(now_iso)),
-                              hidden_ids=None if hp.get("unread") else set(hp.get("ids") or ()))
+                              hidden_ids=None if hp.get("unread") else set(hp.get("ids") or ()),
+                              cap="default" if table_out is None else None)
+    if table_out is not None:
+        table_out.update(people_table_doc(workspace_root, feed, hp, generated_at=_iso(_now(now_iso))))
+        if isinstance(feed, dict) and isinstance(feed.get("people"), list):
+            feed = dict(feed, people=feed["people"][:people_view.PEOPLE_CAP])
     return _fit_people(_with_words(workspace_root, _hold_people(workspace_root, _hide_people_in_feed(feed, hp), hp)))
+
+
+#: g57/g58 (S0 5.6): `feed/people_table`, the page's one lookup from a person id to a name and a
+#: company. Under this many characters; past it the table is cut (`n_cut`, `complete: false`).
+PEOPLE_TABLE_BUDGET = 150_000
+PEOPLE_TABLE_NAME_CAP = 120
+
+
+def _people_org_ids(workspace_root) -> Dict[str, str]:
+    """Each person's company id: `primary_org_id`, then the older `org_id`, only when that company is
+    on file (the same order `people_view.company_of` reads the name in)."""
+    import people_view
+
+    try:
+        ppl, orgs = people_view._entities(workspace_root)
+    except Exception:  # noqa: BLE001 - no record: no company ids, the names still go
+        return {}
+    have = {str(o.get("id")) for o in orgs}
+    out: Dict[str, str] = {}
+    for p in ppl:
+        for key in ("primary_org_id", "org_id"):
+            oid = str(p.get(key) or "")
+            if oid and oid in have:
+                out[str(p["id"])] = oid
+                break
+    return out
+
+
+def people_table_doc(workspace_root, feed: Any, hp: Dict[str, Any], *, generated_at: str = "") -> Dict[str, Any]:
+    """READ, pure over its inputs. `feed/people_table` (S0 5.6): `{generated_at, owner, rows, n_people,
+    n_cut, complete}`, each row `{id, name, org_id, company, starred, last_contact}` (an empty field is
+    left out). Everyone on the People tab's own uncapped read (`people_view.people`: every person card,
+    so never the owner, and never a merged, deleted or archived record), less anyone hidden. Never an
+    email address, a phone, an alias, a role or anything open: those stay in `feed/people` (addresses
+    out by the coordinator's decision of 2026-12-02).
+
+    Cut order (S0 5.6): people that an open item points at first, then the starred, then the tab's own
+    order (the newly added, then the latest touch). A table over `PEOPLE_TABLE_BUDGET` is cut from the
+    end and says so (`n_cut`, `complete: false`).
+
+    With the off-limits list unread (`hp["unread"]`) no one is listed, the table is not complete and it
+    carries the People tab's own line (S0 5.7, last row)."""
+    owner = _owner_id(workspace_root)
+    out: Dict[str, Any] = {"generated_at": generated_at, "owner": {"id": owner} if owner else None}
+    if hp.get("unread") or not isinstance(feed, dict):
+        return dict(out, rows=[], n_people=0, n_cut=0, complete=False, unread=True, line=PEOPLE_FENCE_UNREAD_LINE)
+    ids = {str(x) for x in (hp.get("ids") or ())}
+    org_ids = _people_org_ids(workspace_root)
+    rows: List[Tuple[Tuple[bool, bool, int], Dict[str, Any]]] = []
+    for i, r in enumerate(feed.get("people") or []):
+        if not isinstance(r, dict):
+            continue
+        pid = str(r.get("id") or "")
+        name = str(r.get("name") or "").strip()[:PEOPLE_TABLE_NAME_CAP]
+        # a second layer: people_view left the hidden out already; the owner never has a card
+        if not pid or not name or pid in ids or (owner and pid == owner):
+            continue
+        row = {"id": pid, "name": name, "org_id": org_ids.get(pid, ""),
+               "company": str(r.get("company") or "")[:PEOPLE_TABLE_NAME_CAP],
+               "starred": bool(r.get("starred")), "last_contact": r.get("last_contact") or ""}
+        pointed = int(r.get("n_listed") or 0) > 0
+        rows.append(((not pointed, not row["starred"], i), {k: v for k, v in row.items() if v or k in ("id", "name")}))
+    rows.sort(key=lambda t: t[0])
+    kept: List[Dict[str, Any]] = []
+    room = PEOPLE_TABLE_BUDGET
+    for _k, row in rows:
+        size = len(json.dumps(row, separators=(",", ":"))) + 1
+        if size > room:
+            break
+        kept.append(row)
+        room -= size
+    n_cut = len(rows) - len(kept)
+    return dict(out, rows=kept, n_people=len(rows), n_cut=n_cut, complete=n_cut == 0)
 
 
 def _hold_people(workspace_root, feed: Any, hp: Dict[str, Any]) -> Any:
@@ -12950,6 +13272,14 @@ def _todo_last_actions(root: Path, todos: List[Dict[str, Any]], evs: Dict[str, D
 PRIORITY_LEVELS = {"high": 1, "medium": 2, "low": 3}
 CHAT_PRIORITY_LINE = "Added to your priorities as {level}. It shows on the Hub after the next refresh."
 CHAT_PRIORITY_ALREADY_LINE = "That is already on your priorities as {level}."
+#: cr1#1929: the book's duplicate check held the new item for a yes (it
+#: looks like a copy of an open one), so it is not on the list yet.
+CHAT_PRIORITY_HELD_LINE = ("Not added yet: it looks like a copy of something already on your list, "
+                           "so it waits for your yes under Questions for you on Work.")
+#: cr1#1930: an add is not a step undo can take back; said instead of
+#: improvising a drop, and nothing is written.
+CHAT_PRIORITY_NO_UNDO_LINE = ("Undo can't take back an added priority. To take it off your list, "
+                              "say drop and the item's words.")
 
 
 def _same_words(text) -> str:
@@ -12966,8 +13296,12 @@ def add_chat_priority(workspace_root, *, title: str = "", priority=None,
     `high`, `medium`, `low` or 1 to 3; none is Medium, as the page does. The
     same words already open on the list answer from that row, so saying it
     twice makes one row; once closed, the same words are a new one. Answers
-    `{ok, status: created | already, commitment_id, priority, line}`. The Hub
-    shows it after its next refresh."""
+    `{ok, status: created | already | held | unconfirmed, commitment_id,
+    priority, line, undo, undo_line}`. The Hub shows it after its next
+    refresh. cr1#1929: the status and line come from what the book wrote, so
+    an item its duplicate check held for a yes answers `held`, never Added.
+    cr1#1930: an add has no undo (`undo` is None); `undo_line` is what a
+    bare undo right after it says, writing nothing."""
     import commitment_state as cs
     from cru_match import load_open_commitments
 
@@ -12992,8 +13326,23 @@ def add_chat_priority(workspace_root, *, title: str = "", priority=None,
     ref = f"{TODO_REF_SCHEME}:chat-{uuid.uuid4().hex}"
     out = cs.create_personal_task(str(root), title=text, owner_id=actor, source_ref=ref,
                                   source_skill=COMMITMENT_SRC, priority=level, source=TODO_SOURCE)
-    cid = ((out or {}).get("commitment") or {}).get("data", {}).get("id") or _todo_id(events_path, ref)
-    return {"ok": True, "status": "created", "commitment_id": cid, "priority": level,
+    # cr1#1929: answer from what the book wrote (cr1#1875's reading), never
+    # "Added" for an item the door folded, set aside or held for a yes
+    got = _todo_written(out, events_path, ref)
+    row = next((w for w in ((out or {}).get("written") or []) if isinstance(w, dict)), {})
+    d = row.get("data") if isinstance(row.get("data"), dict) else {}
+    base = {"ok": True, "priority": level, "undo": None, "undo_line": CHAT_PRIORITY_NO_UNDO_LINE}
+    if got["outcome"] == "already":
+        return {**base, "status": "already", "commitment_id": got["commitment_id"], "line": got["line"]}
+    if got["outcome"] == "refused":
+        return {**base, "status": "held", "commitment_id": None, "line": got["line"]}
+    if got["outcome"] == "error":
+        return {**base, "ok": False, "status": "unconfirmed", "commitment_id": None, "line": got["line"]}
+    if row.get("type") == "commitment" and d.get("auto_merge_of"):
+        return {**base, "status": "already", "commitment_id": str(d["auto_merge_of"]), "line": TODO_FOLDED_LINE}
+    if row.get("type") == "commitment" and d.get("pending_review") is True:
+        return {**base, "status": "held", "commitment_id": got["commitment_id"], "line": CHAT_PRIORITY_HELD_LINE}
+    return {**base, "status": "created", "commitment_id": got["commitment_id"],
             "line": CHAT_PRIORITY_LINE.format(level=PRIORITY_NAMES[level].lower())}
 
 
@@ -15727,9 +16076,9 @@ def _plan_gate(c: Dict[str, Any], verb: str, workspace_root=None, now: Optional[
 
     Review round 1, asked again here whatever the page saw (a stale page, a
     second tab): the planned day and time, on the workspace's own clock,
-    must still be ahead; and the item must not carry a date of its own later
-    than the planned day (a plan never moves a later deadline earlier), unless
-    that date was set by this same plan (a block of it dragged again)."""
+    must still be ahead. cr1#2210: a plan no longer moves the item's date
+    (it is its own row, `commitment_state.plan_time`), so an item with a
+    later date of its own may be planned earlier; that refusal is gone."""
     has = any(k in c for k in ("plan", "at", "mins"))
     if not has:
         return None, None
@@ -15753,34 +16102,7 @@ def _plan_gate(c: Dict[str, Any], verb: str, workspace_root=None, now: Optional[
             return None, refused
         if at <= now:
             return None, ("refused", PLAN_PAST_LINE, {"status": "refused", "error": "plan_past"})
-        try:
-            due, batch = _standing_due(workspace_root, cid)
-        except Exception:  # noqa: BLE001 - a date that cannot be read is no yes (fail closed)
-            return None, refused
-        if due and due > day and batch != plan_batch(pid):
-            title = " ".join(str(c.get("title") or "That item").split())[:80] or "That item"
-            return None, ("refused", PLAN_LATER_DUE_LINE.format(title=title, due=due, day=day),
-                          {"status": "refused", "error": "plan_later_due", "due": due})
     return {"id": pid, "at": f["plan_at"], "minutes": f["plan_minutes"]}, None
-
-
-def _standing_due(workspace_root, cid: str) -> Tuple[str, str]:
-    """cr1#1541: an item's date as the open list projects it now
-    (`commitment_state.effective_due`, the one projection), and the batch of
-    the newest move that set it ("" when its date came from its capture).
-    `("", "")` when it has none. Raises when the book cannot be read."""
-    import commitment_state as cs
-    from events_io import load_events_owner_scoped
-
-    ep = Path(str(workspace_root)) / "_hq" / "data" / "events.jsonl"
-    due = str(cs.effective_due(ep, cid) or "")[:10]
-    batch = ""
-    for ev in load_events_owner_scoped(str(workspace_root))[0]:
-        d = ev.get("data") if isinstance(ev, dict) and isinstance(ev.get("data"), dict) else {}
-        if (ev.get("type") == "commitment_updated" and str(d.get("commitment_id") or "") == cid
-                and ("new_due" in d or d.get("due_cleared"))):
-            batch = str(d.get("brain_batch_id") or d.get("plan_batch_id") or "")
-    return due, batch
 
 
 def _pile_gate(workspace_root, c: Dict[str, Any], cid: str, verb: str, now: _dt.datetime,
@@ -16455,6 +16777,25 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                              line=str(waited.get("ack") or ""))
                     if own_batch and r["outcome"] == "applied":
                         r["batch"] = own_batch
+                elif planned_time and when:
+                    # cr1#2210: planned time is its own row (S7 5.12); the
+                    # item's date, hides and lists are not touched
+                    day = str(when)[:10]
+                    handler = cs.plan_time(
+                        str(workspace_root), cid, day=day,
+                        plan={"at": planned_time["at"], "minutes": planned_time["minutes"]},
+                        actor_id=actor, source_skill=COMMITMENT_SRC,
+                        brain_batch_id=plan_batch(planned_time["id"]))
+                    st = (handler or {}).get("status")
+                    if st == "planned":
+                        today_ws = cs._now_calendar_day(_iso(now), workspace_path=str(workspace_root)) or now.date()
+                        r.update(outcome="applied", line=PLAN_SAVED_LINE.format(
+                            day=_due_day(_dt.date.fromisoformat(day), today_ws) or day, at=planned_time["at"]))
+                    elif st == "already":
+                        r.update(outcome="already", line=PLAN_ALREADY_LINE)
+                        handler = {**handler, "status": "already_resolved", "writer_status": st}
+                    else:
+                        r.update(outcome="error", line=NOT_OPEN_LINE)
                 elif not when:
                     # cr1#1292: a date typed but unreadable is asked about.
                     typed = str(c.get("input") or "").strip()
@@ -16487,13 +16828,10 @@ def _apply_commitment_choices_run(workspace_root, choices, *, resolved_by, now_i
                         str(workspace_root), cid, when_iso=when, actor_id=actor,
                         source_skill=COMMITMENT_SRC, reason=SNOOZE_REASON,
                         surface=SOURCE_SKILL, now_iso=_iso(now),
-                        # cr1#1540: a pile's moves share the pile's own batch;
-                        # cr1#1541: a plan's moves share the plan's own
-                        brain_batch_id=(plan_batch(planned_time["id"]) if planned_time
-                                        else _pile_batch(c.get("pile")) if piled else own_batch or label),
-                        folded_ids=folded, counted_ids=counted_now or set(),
-                        plan=({"at": planned_time["at"], "minutes": planned_time["minutes"]}
-                              if planned_time else None))
+                        # cr1#1540: a pile's moves share the pile's own batch. (cr1#2210:
+                        # a planned press never reaches this dated move; it is its own row.)
+                        brain_batch_id=_pile_batch(c.get("pile")) if piled else own_batch or label,
+                        folded_ids=folded, counted_ids=counted_now or set())
                     handler = {k: v for k, v in (full or {}).items() if k not in ("covered", "copies")}
                     st = (handler or {}).get("status")
                     if st in ("deferred", "snoozed"):
@@ -16919,9 +17257,13 @@ def _apply_light(workspace_root, status: Optional[Dict[str, Any]], run_id: str, 
 def apply_start(workspace_root, waiting: Optional[List[Any]] = None,
                 page: Optional[List[Any]] = None, status: Optional[Dict[str, Any]] = None, *,
                 run_id: str = "", fired_via: str = "scheduled", now_iso=None,
-                task: str = "apply") -> Dict[str, Any]:
+                task: str = "apply", held_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     """A WRITER (its one write is the run's receipt, and only when nothing
     waits). The first of Apply's two calls (cr1#1608).
+
+    cr1#2028: `held_ids` are the presses the caller left out of `waiting`
+    (the Update's "hold" filter's confirmed sends); they reach `plan_claim`,
+    so a take-back of one is held out with it, never claimed alone.
 
     cr1#1722: `task: "update"` is the Update's save. With nothing to claim it
     writes no receipt and no light (the Update's own end writes both) and
@@ -16944,7 +17286,7 @@ def apply_start(workspace_root, waiting: Optional[List[Any]] = None,
     `batch`, exactly as they came back."""
     rid = _apply_run_id(run_id)
     now = _now(now_iso)
-    claim = plan_claim(workspace_root, waiting, run_id=rid, now_iso=_iso(now))
+    claim = plan_claim(workspace_root, waiting, run_id=rid, now_iso=_iso(now), held_ids=held_ids)
     rec = plan_page_records(workspace_root, page, run_id=rid, now_iso=_iso(now))
     held = list(claim.get("held") or []) + list(rec.get("held") or [])
     writes = list(claim.get("writes") or [])
@@ -17030,10 +17372,13 @@ def _takeback_later(workspace_root, batch_id: str) -> Dict[str, Any]:
     out = bu.undo_batch(workspace_root, ref, undone_by=_owner_id(workspace_root), source_skill=COMMITMENT_SRC,
                         user_confirmed=True)
     st = str((out or {}).get("status") or "")
+    # cr1#2029: the items the batch put back (a folded Later's line and its
+    # copies), so the take-back's audit names each one
+    items = list(dict.fromkeys(str(ch.get("commitment_id")) for ch in legs if str(ch.get("commitment_id") or "")))
     if st == "undone":
-        return {"outcome": "applied"}
+        return {"outcome": "applied", "items": items}
     if st == "already":
-        return {"outcome": "already"}
+        return {"outcome": "already", "items": items}
     return {"outcome": "error"}
 
 
@@ -17149,6 +17494,7 @@ def _settle_takebacks(workspace_root, plan: Dict[str, Any], docs: Dict[str, Dict
         undo_docs.extend(presses)
         pending[tid] = (oid, [str(x["id"]) for x in presses], orig)
     answers: Dict[str, Dict[str, Any]] = {}
+    press_by_id = {str(x.get("id") or ""): x for x in undo_docs}
     for d in [x for x in undo_docs if x.get("_direct")]:
         # review RC M4: a store's own exact reverser, by the press's id
         try:
@@ -17225,7 +17571,22 @@ def _settle_takebacks(workspace_root, plan: Dict[str, Any], docs: Dict[str, Dict
             res["partial"] = True
         results[tid] = res
         n_item = (orig or {}).get("n") or oid
-        _entry(tid, oid, n_item, a["said"], fence=_unapplied(orig))
+        # cr1#2029 (paper 3.5): one entry per item put back, each `n` the item
+        # (a to-do's dropped item, a folded Later's line and each copy), so
+        # `applied_ids_since` lists every one again; a take-back that put
+        # nothing back keeps its one entry under the original's `n`
+        put_back: List[str] = []
+        if a["said"] == "applied":
+            for i in ids:
+                got_i = answers.get(i) or {}
+                px = press_by_id.get(i) or {}
+                if htb._undo_answer_kind(got_i) != "ok" or px.get("_direct") == "focus_undo":
+                    continue
+                named = got_i.get("items") if isinstance(got_i.get("items"), list) else [
+                    px.get("commitment_id") or px.get("reminder_id") or px.get("person_id") or px.get("n")]
+                put_back.extend(str(x) for x in named if str(x or ""))
+        for item in list(dict.fromkeys(put_back)) or [n_item]:
+            _entry(tid, oid, item, a["said"], fence=_unapplied(orig))
         if _unapplied(orig):
             # review of 3a95752c4 M1: marked whatever the reversal answered
             # (paper 3.4 D), so "left as it is" stays true on the next run
@@ -18410,7 +18771,10 @@ REFRESH_READS: Tuple[Tuple[str, str], ...] = (
 )
 REFRESH_PLATE_FAILED_LINE = "The plate could not be read, so the Hub was not refreshed."
 #: Every document a refresh may write, and no other (never another task's light).
-REFRESH_DOCS: Tuple[str, ...] = (("feed/plate",) + tuple(d for d, _n in REFRESH_READS)
+# g57: the people table right after the people, as the reads part builds it
+REFRESH_DOCS: Tuple[str, ...] = (("feed/plate", "feed/counts")
+                                 + tuple(x for d, _n in REFRESH_READS
+                                         for x in ((d, "feed/people_table") if d == "feed/people" else (d,)))
                                  + ("feed/week", "status/maintenance", "status/refresh"))
 #: cr1#1638: the refresh's own light is one of its documents (sorted last, so
 #: it lands after every feed); a second refresh that finds it held by a live
@@ -18794,9 +19158,9 @@ def _keep_built(workspace_root, task: str, report: List[Dict[str, Any]],
 #: once for itself; the documents of all of them land in the one scratch
 #: folder under the first call's token, in this order, the light last.
 REFRESH_STAGES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("plate", ("feed/plate",)),
+    ("plate", ("feed/plate", "feed/counts")),
     ("reads", ("feed/projects", "feed/board", "feed/mine", "feed/mail_rules",
-               "feed/people", "feed/brief", "feed/pfollow", "feed/focus", "feed/allopen")),
+               "feed/people", "feed/people_table", "feed/brief", "feed/pfollow", "feed/focus", "feed/allopen")),
     ("review", ("feed/review",)),
     ("record", ("feed/settings", "feed/stillyours", "feed/followups", "feed/voice", "feed/urgent", "feed/prepx", "feed/week", "status/maintenance")),
 )
@@ -18814,6 +19178,7 @@ REFRESH_STAGE_MISSING_LINE = "Part of the refresh did not finish ({what}), so th
 REFRESH_DOC_WORDS: Dict[str, str] = {
     "feed/projects": "the work streams", "feed/board": "the Week board", "feed/mine": "your lists",
     "feed/mail_rules": "the mail rules", "feed/people": "the people", "feed/brief": "the brief",
+    "feed/people_table": "the names of your people",
     "feed/review": "To confirm", "feed/settings": "Settings", "feed/week": "the Record tab",
     "feed/stillyours": "the Still yours? review", "feed/followups": "the follow-ups",
     "feed/voice": "your voice rules",
@@ -18821,6 +19186,7 @@ REFRESH_DOC_WORDS: Dict[str, str] = {
     "feed/urgent": "Urgent",
     "feed/prepx": "the prep edits",
     "feed/focus": "Focus", "feed/allopen": "All open",
+    "feed/counts": "the Work counts",
     # Review round 1 of #1837 (must 1): a list that could not be built is named on the light
     WALL_CARRY_DOC: "the off-limits list",
     "status/maintenance": "the Maintenance record",
@@ -18843,9 +19209,29 @@ def _refresh_builders(workspace_root, now_s: str, since_s: str,
                       built: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Each refresh document's builder, by document. The Maintenance record
     reads To confirm and the work streams as this run built them (`built`)."""
-    out: Dict[str, Any] = {"feed/plate": lambda: feed_plate(workspace_root, now_iso=now_s)}
+    # S6-P12 (g52): the counts come from the plate's own build, so they are made
+    # right after it and only from it; with no plate built there is no counts document
+    box: Dict[str, Any] = {}
+
+    def _counts() -> Dict[str, Any]:
+        if not box:
+            raise RuntimeError("feed/counts is built only with the plate")
+        return dict(box)
+
+    out: Dict[str, Any] = {"feed/plate": lambda: feed_plate(workspace_root, now_iso=now_s, counts_out=box),
+                           "feed/counts": _counts}
     for doc, name in REFRESH_READS:
         out[doc] = (lambda name=name: globals()[name](workspace_root, now_iso=now_s))
+    # g57/g58: the people table comes from the People tab's own read, made right after it
+    table: Dict[str, Any] = {}
+
+    def _table() -> Dict[str, Any]:
+        if not table:
+            raise RuntimeError("feed/people_table is built only with the people")
+        return dict(table)
+
+    out["feed/people"] = lambda: feed_people(workspace_root, now_iso=now_s, table_out=table)
+    out["feed/people_table"] = _table
 
     def _week() -> Dict[str, Any]:
         # The recap's sections are a READ of that module. It is loaded by
@@ -19028,7 +19414,10 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
                     built[doc] = kept
         docs = dict(REFRESH_STAGES)[name]
         if narrow is not None:
-            docs = tuple(d for d in docs if d in narrow)
+            # S6-P12: the Work counts are the plate's numbers; a rebuild of the plate rebuilds them
+            # g57: and a rebuild of the people rebuilds their table
+            docs = tuple(d for d in docs if d in narrow or (d == "feed/counts" and "feed/plate" in narrow)
+                         or (d == "feed/people_table" and "feed/people" in narrow))
         today_read = None
         if name == "record" and tsk == "update":
             # Today's meetings fix: every Update, a narrow one too, rebuilds Today from
@@ -19082,6 +19471,14 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
                 raise box["exc"]
         if name == "record":
             _refresh_keep_page_maint(built, report, statuses)
+        if name == "plate" and tsk == "update" and run_id and isinstance(built.get("feed/counts"), dict):
+            # S1 5.3 (P05): an Update's counts carry the presses this run applied, by id (the page
+            # adjusts only for presses not yet in them); the save ran before this part
+            try:
+                built["feed/counts"] = dict(built["feed/counts"], applied_ids=sorted(
+                    str(x) for x in (_update_state(workspace_root, run_id).get("applied_ids") or [])))
+            except Exception:  # noqa: BLE001 - no run state: the counts go without the ids
+                pass
         if name == "plate" and tsk == "update":
             # cr1#1837: every Update, a narrow one too, carries the off-limits
             # list as built now (after the save, so a saved mail rule is in it),
@@ -20152,13 +20549,18 @@ def update_claim(workspace_root, waiting: Optional[List[Any]] = None,
 
     S1 P08 (5.9): with `sends: "hold"` every confirmed send is left out of
     the claim, unclaimed and untouched, for the hourly update, Update now or
-    Go; the answer counts them in `held_sends`. Anything else is today's claim."""
+    Go; the answer counts them in `held_sends`. Their ids go to `plan_claim`
+    as `held_ids` (cr1#2028), so a take-back of a held send is held out too.
+    Anything else is today's claim."""
     held_sends = 0
+    held_ids: List[str] = []
     if sends == UPDATE_SENDS_HOLD and waiting:
         kept_w = [w for w in waiting if not _confirmed_send(w)]
+        # cr1#2028 (S1 line 7): a held send's take-back is not claimed either
+        held_ids = [str((_flat_choice(w) or {}).get("id") or "") for w in waiting if _confirmed_send(w)]
         held_sends, waiting = len(waiting) - len(kept_w), kept_w
     ans = apply_start(workspace_root, waiting, page, None, run_id=run_id, fired_via=fired_via,
-                      now_iso=now_iso, task="update")
+                      now_iso=now_iso, task="update", held_ids=held_ids)
     if held_sends:
         ans["held_sends"] = held_sends
     copied = isinstance(start_check, str) and re.fullmatch(r"[0-9a-f]{64}", start_check) is not None \

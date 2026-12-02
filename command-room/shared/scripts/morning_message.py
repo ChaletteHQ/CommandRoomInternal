@@ -113,12 +113,15 @@ def _day10(v: Any) -> str:
 
 
 def needs_you(plate: Optional[Dict[str, Any]], review: Optional[Dict[str, Any]],
-              inbox: Optional[Dict[str, Any]], *, day: str) -> List[Dict[str, Any]]:
+              inbox: Optional[Dict[str, Any]], *, day: str, meetings: Any = None,
+              now_ms: Optional[int] = None) -> List[Dict[str, Any]]:
     """What needs the owner this morning, in the page's order (the plate,
     then Review, then the Inbox): `[{source, id, title}]`. The page's
     `needsYou`: a commitment due today or one to follow up (never past its
     date), a Review question marked for today, every Inbox item but one the
-    Inbox run marked as needing nothing (`needs: false`, cr1#1635)."""
+    Inbox run marked as needing nothing (`needs: false`, cr1#1635), nor an
+    old invitation filed closed (S5-A8, `inbox_invites.invite_closed` on
+    `meetings`, Today's, at `now_ms`; the page's `ibInviteClosed`)."""
     out: List[Dict[str, Any]] = []
     if isinstance(plate, dict) and plate.get("today") == day:
         for r in plate.get("rows") or []:
@@ -133,9 +136,23 @@ def needs_you(plate: Optional[Dict[str, Any]], review: Optional[Dict[str, Any]],
                 out.append({"source": "review", "id": "q:" + str(r["id"]), "title": r.get("title")})
     if isinstance(inbox, dict):
         for it in inbox.get("items") or []:
-            if isinstance(it, dict) and it.get("needs") is not False:
+            if isinstance(it, dict) and it.get("needs") is not False and not _invite_closed(it, meetings, now_ms):
                 out.append({"source": "inbox", "id": "m", "title": it.get("subject") or it.get("name")})
     return out
+
+
+def _invite_closed(it: Dict[str, Any], meetings: Any, now_ms: Optional[int]) -> bool:
+    """S5-A8: an invitation line the invitation rule files closed (past, answered or stale) needs nothing.
+    No clock, no rule: the line counts, as before."""
+    if it.get("kind") != "calendar_invite" or now_ms is None:
+        return False
+    import inbox_invites as _iv
+
+    return _iv.invite_closed(it, meetings if isinstance(meetings, list) else [], now_ms) is not None
+
+
+def _ms(now: _dt.datetime) -> int:
+    return int(now.timestamp() * 1000)
 
 
 def _parse(iso: Any) -> Optional[_dt.datetime]:
@@ -255,7 +272,8 @@ def sentence_parts(today: Optional[Dict[str, Any]], plate: Optional[Dict[str, An
             about = {"said": False, "meetings": ms, "blocks": bs}
     need = None
     if isinstance(plate, dict) and plate.get("today") and plate.get("today") == day:
-        need = len(needs_you(plate, review, inbox, day=day))
+        need = len(needs_you(plate, review, inbox, day=day, meetings=(today or {}).get("meetings") if isinstance(today, dict) else None,
+                             now_ms=_ms(now)))
     clash = _day_clash(today, plate, day, now, tz)
     # cr1#1294: the confirmed priorities with nothing open, the page's `goal`
     goals = [g for g in ((plate.get("goals") or []) if isinstance(plate, dict) and plate.get("today") == day else [])
@@ -817,7 +835,7 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
             inbox = inbox if isinstance(inbox, dict) else None
             plate = _hide_personal(plate, _personal_ids(root))
             parts = sentence_parts(today, plate, review, inbox, day=day, now=now, tz=tz)
-            items = needs_you(plate, review, inbox, day=day)                 if (isinstance(plate, dict) and plate.get("today") == day) else []
+            items = needs_you(plate, review, inbox, day=day, meetings=(today or {}).get("meetings"), now_ms=_ms(now))                 if (isinstance(plate, dict) and plate.get("today") == day) else []
             import connector_config as cc
             try:
                 brain = str(((cc.load_entities(root) or {}).get("entities") or {}).get("workspace", {})

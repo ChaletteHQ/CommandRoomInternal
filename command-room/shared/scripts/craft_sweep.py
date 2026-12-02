@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """The nightly sweep proposes craft rules from method signal; the Hub's Review tab asks (SPEC CRAFT1 step 5, cr1#400).
 
+cr1#2186 (2026-12-01): the nightly chat capture that called
+`propose_craft_rules` is retired, so nothing proposes new rules for now
+(dropped on purpose; it had read no chat since 2026-10-03). `confirm_rule`
+still answers the Review tab's yes on a proposal already open. Moving the
+proposals to meeting capture is cr1#2291.
+
 WHY THIS EXISTS
 ---------------
 Craft files were made only when the owner asked (`capture how [name] does

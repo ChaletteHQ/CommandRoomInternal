@@ -448,10 +448,10 @@ def _closing(workspace_root: str, docx_rel: str, docx_path: str,
     h2_link = doc_headline_link(label, url)
     # WORDS, NOT A DEAD POST (MIGRATE3-FW seam S-3). The whole-turn door runs
     # the leak gate over these two lines, and that gate reads a link's path
-    # only up to its first space and only against this host's workspace
-    # spelling: a folder named with a space, or the path on the customer's
-    # own computer on a merged seat, is refused as a path leak, and the whole
-    # wrap with it. When the gate would refuse the lines, the footer is the
+    # only against this host's workspace spelling: the path on the
+    # customer's own computer on a merged seat is refused as a path leak, and
+    # the whole wrap with it. (A workspace folder named with a space is read
+    # in full since cr1#1281, so it keeps its link on every host.) When the gate would refuse the lines, the footer is the
     # composer's own words-only form (DELIV1: the words are always true, the
     # href is only there when it opens something) and no heading link is
     # added. Asked here, before the post, so a refusal never writes a

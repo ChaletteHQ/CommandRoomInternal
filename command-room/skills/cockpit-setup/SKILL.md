@@ -1,17 +1,18 @@
 ---
 name: cockpit-setup
 surfaces: both
-description: "Sets up the owner's Command Room Hub (formerly the cockpit). Fires on: 'set up my hub', 'set up my connectors', 'change my connectors', 'rebuild my hub', 'update my hub', 'where is my hub', 'show my settings' (the Hub's Settings, behind the gear: everything learned and every setting), and the older 'set up my cockpit', 'rebuild my cockpit', 'update my cockpit', 'where is my cockpit'. One private page with a Go button whose first press each day switches every scheduled task back on, preps the next meetings, drafts the inbox, shows the plate and sends the page's choices to the book; a later press refreshes the day. Publishes the page, registers the three Hub tasks, reconfirms Morning Brief and Maintenance, and records the page address in the folder. Does NOT fire on 'brief me on today' (morning-briefing), 'triage my inbox' (inbox-triage), 'show my day', or 'set up command room schedules' (enable-command-room-schedules)."
+description: "Sets up the owner's Command Room Hub (formerly the cockpit). Fires on: 'set up my hub', 'set up my connectors', 'change my connectors', 'rebuild my hub', 'update my hub', 'where is my hub', 'show my settings' (the Hub's Settings, behind the gear: everything learned and every setting), and the older 'set up my cockpit', 'rebuild my cockpit', 'update my cockpit', 'where is my cockpit'. One private page with a Go button whose first press each day switches every scheduled task back on, preps the next meetings, drafts the inbox, shows the plate and sends the page's choices to the book; a later press refreshes the day. Publishes the page, registers the two Hub tasks, reconfirms Morning Brief and Maintenance, and records the page address in the folder. Does NOT fire on 'brief me on today' (morning-briefing), 'triage my inbox' (inbox-triage), 'show my day', or 'set up command room schedules' (enable-command-room-schedules)."
 ---
 
 # cockpit-setup
 
-One page, three tasks, one address (COCKPIT1, cr1#608; four tasks per
-cr1#619, three since cr1#1722, when Apply and Refresh became the one Update).
-The page lives on claude.ai as a private artifact with its own
-small database; the tasks are `cockpit-prep`, `cockpit-inbox`
-and `cockpit-update`, each with its orchestrator in
-`references/orchestrator-cockpit-<leg>.md` and the shared steps in
+One page, two tasks, one address (COCKPIT1, cr1#608; four tasks per
+cr1#619, three since cr1#1722, when Apply and Refresh became the one Update,
+and two since Hub Morning took over Prep and Inbox, which it runs as its
+parts). The page lives on claude.ai as a private artifact with its own
+small database; the tasks are `cockpit-update` and `cockpit-morning`, each
+with its orchestrator in `references/orchestrator-cockpit-<leg>.md` and the
+shared steps in
 `references/cockpit-shared.md`; the address is kept in
 `_hq/config/cockpit.json`. The page never writes the book. Its choices wait
 in its database until a run of the task applies them through the same
@@ -392,8 +393,8 @@ Load the artifact database tool (`ArtifactData`; a listed deferred tool is
 loaded, never read as absent). With the page's `url`:
 
 - `set` on `config/page`: `{"basename", "server", "plugin_version",
-  "published_at", "trigger_ids": {"cockpit-prep", "cockpit-inbox",
-  "cockpit-update"}}` with the Step 2 and Step 3 values;
+  "published_at", "trigger_ids": {"cockpit-update", "cockpit-morning"}}`
+  with the Step 2 and Step 3 values;
 - the three lights, never over a run's live one (cr1#2003 item 2, decision
   158hg): `get` each of `status/prep`, `status/inbox` and `status/update`
   (its answer as it came, with its version, or `null` when the document is

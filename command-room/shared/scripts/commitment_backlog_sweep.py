@@ -1915,6 +1915,32 @@ AMNESTY_PREVIEW_ROWS = 8
 # skill text and any future surface read it from ONE place.
 AMNESTY_OFFER_AT = 10
 
+# cr1#2208 — the guided clean-up in chat acts on at most this many items a
+# press (the clean start's one press, S4 5.6). The three bulk clears take it as
+# `limit`: the plan keeps the oldest `limit` rows of the pile it derived and the
+# apply re-derives through the same plan, so the press reaches those and no
+# more. Without `limit` both answer the whole pile, as before.
+GUIDED_PRESS_CAP = 100
+
+
+def _press_limit(limit) -> Optional[int]:
+    """None (the whole pile) or a whole number from 1 to GUIDED_PRESS_CAP."""
+    if limit is None or isinstance(limit, bool):
+        return None
+    try:
+        n = int(limit)
+    except (TypeError, ValueError):
+        return GUIDED_PRESS_CAP
+    return max(1, min(GUIDED_PRESS_CAP, n))
+
+
+def _capped(rows, limit) -> tuple:
+    """`(rows kept, n in the whole pile)`: the first `limit` rows, in the
+    plan's own order (oldest first), or all of them when there is no limit."""
+    rows = list(rows or [])
+    lim = _press_limit(limit)
+    return (rows if lim is None else rows[:lim]), len(rows)
+
 # ACCEPT-ALL (§0-5) — the post-digest bulk verb for the "looks handled" pile.
 # `ACCEPT_SOURCE_KEY` is THE fence: the receipt carries four lists and exactly
 # one of them is composable here. Point it anywhere else and a quiet item closes
@@ -1978,7 +2004,8 @@ def _amnesty_confirm(n, threshold_days) -> str:
             f"nothing is deleted — and one `undo` reopens all {n}.")
 
 
-def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None) -> dict:
+def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None,
+                 limit=None) -> dict:
     """The quiet pile, derived LIVE. Writes nothing, reads no mail.
 
     Same opens-loading and eligibility chain `scan()` uses, in the same order:
@@ -2046,6 +2073,7 @@ def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None) -> dict:
     opens, owed_to_you = _split_owed_to_you(opens, workspace_root)
     rows = age_out_candidates(opens, events_path=events_path, now_iso=now_iso,
                               age_out_days=threshold)
+    rows, n_total = _capped(rows, limit)
     return {
         "ok": True,
         "refused": None,
@@ -2053,6 +2081,9 @@ def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None) -> dict:
         "threshold_days": threshold,
         "rows": rows,
         "n": len(rows),
+        # cr1#2208: the whole pile, and what a capped press leaves for the next
+        "n_total": n_total,
+        "n_left": n_total - len(rows),
         "n_needs_review": len(needs_review),
         "n_owed_to_you_excluded": len(owed_to_you),  # DD-9: the lane rule, on the plan
         "preview": _amnesty_preview(rows, threshold),
@@ -2102,7 +2133,7 @@ def _amnesty_decisions(rows) -> list:
 
 
 def apply_amnesty(workspace_root, *, user_person_id, older_than_days=None,
-                  batch_id=None, now_iso=None) -> dict:
+                  batch_id=None, now_iso=None, limit=None) -> dict:
     """Clear the quiet pile in ONE undoable batch. Re-derives; trusts no caller.
 
     There is deliberately no `rows` / `plan` / `decisions` parameter. TOCTOU: the
@@ -2126,7 +2157,7 @@ def apply_amnesty(workspace_root, *, user_person_id, older_than_days=None,
     `n_drifted`, so a partial run reports the gap instead of hiding it.
     """
     plan = amnesty_plan(workspace_root, older_than_days=older_than_days,
-                        now_iso=now_iso)
+                        now_iso=now_iso, limit=limit)
     threshold = plan.get("threshold_days")
     if not plan.get("ok"):
         return {"ran": False, "applied": False,
@@ -2945,7 +2976,7 @@ def _no_user_refusal(kind) -> dict:
 
 def review_expiry_plan(workspace_root, *, user_person_id,
                        older_than_days=None, now_iso=None,
-                       include_reopened: bool = False) -> dict:
+                       include_reopened: bool = False, limit=None) -> dict:
     """The lapsed half of the unconfirmed pile, derived LIVE. Writes nothing.
 
     Threshold resolution, in order: the caller's `older_than_days` ("expire
@@ -3010,7 +3041,6 @@ def review_expiry_plan(workspace_root, *, user_person_id,
                                now_iso=now_iso, older_than_days=threshold,
                                include_reopened=include_reopened,
                                workspace_root=workspace_root)
-    mine, theirs = _owner_split(rows)
     # §0-3 honesty counterpart. Only on a CLOSED-door plan: with the door open
     # nothing is shielded, so re-deriving would be work spent computing zero.
     n_shielded = 0
@@ -3021,6 +3051,10 @@ def review_expiry_plan(workspace_root, *, user_person_id,
             include_reopened=True, workspace_root=workspace_root)
         here = {r["commitment_id"] for r in rows}
         n_shielded = sum(1 for r in wide if r["commitment_id"] not in here)
+    # cr1#2208: the cap comes AFTER the reopen count, which compares the whole
+    # pile with the wide one; the owner split is of the rows a press reaches.
+    rows, n_total = _capped(rows, limit)
+    mine, theirs = _owner_split(rows)
     return {
         "ok": True,
         "refused": None,
@@ -3029,6 +3063,8 @@ def review_expiry_plan(workspace_root, *, user_person_id,
         "include_reopened": bool(include_reopened),
         "rows": rows,
         "n": len(rows),
+        "n_total": n_total,
+        "n_left": n_total - len(rows),
         "n_mine": len(mine),
         "n_not_mine": len(theirs),
         # How big the whole tier is, so a surface can say "N of M" instead of
@@ -3050,7 +3086,7 @@ def review_expiry_plan(workspace_root, *, user_person_id,
 
 
 def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
-                     now_iso=None) -> dict:
+                     now_iso=None, limit=None) -> dict:
     """Everything the review tier still holds from ONE ingest. Writes nothing.
 
     `source_ref` is the meeting / ingest id the user names, in either live
@@ -3080,6 +3116,7 @@ def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
                                   events_path=events_path,
                                   user_person_id=user_person_id,
                                   now_iso=now_iso)
+    rows, n_total = _capped(rows, limit)
     mine, theirs = _owner_split(rows)
     return {
         "ok": True,
@@ -3088,6 +3125,8 @@ def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
         "source_ref": label,
         "rows": rows,
         "n": len(rows),
+        "n_total": n_total,
+        "n_left": n_total - len(rows),
         "n_mine": len(mine),
         "n_not_mine": len(theirs),
         "n_review_total": len(tier),
@@ -3235,7 +3274,7 @@ def _apply_review(workspace_root, plan, *, bucket, user_person_id, batch_id,
 def apply_review_expiry(workspace_root, *, user_person_id,
                         older_than_days=None, batch_id=None,
                         now_iso=None, include_reopened: bool = False,
-                        actor=None) -> dict:
+                        actor=None, limit=None) -> dict:
     """Lapse the unanswered half of the unconfirmed pile in ONE undoable batch.
 
     There is deliberately no `rows` / `plan` / `decisions` parameter, for the
@@ -3260,7 +3299,7 @@ def apply_review_expiry(workspace_root, *, user_person_id,
     """
     plan = review_expiry_plan(workspace_root, user_person_id=user_person_id,
                               older_than_days=older_than_days, now_iso=now_iso,
-                              include_reopened=include_reopened)
+                              include_reopened=include_reopened, limit=limit)
     threshold = plan.get("threshold_days")
     # ATTRIB1-B A6 (ruled 2026-09-02) — a lapsed row that carried the
     # ladder's pre-selected default is NOT dropped: the default is APPLIED
@@ -3334,7 +3373,8 @@ def _apply_lapse_defaults(workspace_root, plan, *, user_person_id, batch_id,
 
 
 def apply_ingest_kill(workspace_root, *, user_person_id, source_ref,
-                      batch_id=None, now_iso=None, actor=None) -> dict:
+                      batch_id=None, now_iso=None, actor=None,
+                      limit=None) -> dict:
     """Clear one ingest's unconfirmed cluster in ONE undoable batch.
 
     Same no-row-list contract and the same re-derivation as the expiry. The
@@ -3347,7 +3387,8 @@ def apply_ingest_kill(workspace_root, *, user_person_id, source_ref,
     `actor=event_types.MACHINE`.
     """
     plan = ingest_kill_plan(workspace_root, source_ref,
-                            user_person_id=user_person_id, now_iso=now_iso)
+                            user_person_id=user_person_id, now_iso=now_iso,
+                            limit=limit)
     label = plan.get("source_ref") or source_ref
     return _apply_review(
         workspace_root, plan, bucket=INGEST_KILL_BUCKET,
@@ -4088,6 +4129,252 @@ def door_setup(workspace_root, *, window_days: Optional[int] = None,
 #: `ARG_WALK_CAP`, which ~950 messages reach, so the mail and the receipt
 #: never cross it. The skill lands the mail with `write` (a text is one item
 #: and `write` fences only its `rel`); the writers read both here.
+# ---------------------------------------------------------------------------
+# cr1#2208 — the guided clean-up in chat: steps 2 and 3, read in one call
+# ---------------------------------------------------------------------------
+
+#: People shown in one round of step 3; the next round starts where it ended.
+GUIDED_PEOPLE_CAP = 12
+#: Titles a pile or a person shows before its press is asked for.
+GUIDED_PREVIEW_ROWS = 8
+#: An import is offered as its own pile from this many unconfirmed items.
+GUIDED_IMPORT_MIN = 5
+
+_GUIDED_SOURCE_WORDS = {"granola": "a meeting", "gmail": "your email",
+                        "superhuman": "your email", "outlook": "your email",
+                        "chat": "a chat", "session": "a chat"}
+GUIDED_UNDO_WORDS = 'Say "undo" to open them all again.'
+GUIDED_NOTHING_DELETED = "Nothing is deleted."
+
+
+def _plural(n, word) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _guided_preview(rows, title_key="title") -> list:
+    return [str(r.get(title_key) or "An item")[:120]
+            for r in list(rows or [])[:GUIDED_PREVIEW_ROWS]]
+
+
+def _guided_more(n_press, n_left) -> str:
+    if n_left <= 0:
+        return ""
+    return (f" This takes the oldest {n_press}; {n_left} more stay for the "
+            f"next round.")
+
+
+def _guided_import_piles(workspace_root, *, user_person_id, now_iso,
+                         tier) -> list:
+    """One pile per import that left GUIDED_IMPORT_MIN or more unconfirmed
+    items: grouped by the same meeting key `ingest_kill_candidates` reads, so
+    the press reaches exactly the rows the pile counted."""
+    from meeting_capture import meeting_ref_keys
+    groups: dict = {}
+    for ev in tier or []:
+        ref = _source_ref(ev)
+        keys = meeting_ref_keys(ref) if ref else set()
+        if not keys:
+            continue
+        key = min(keys)
+        g = groups.setdefault(key, {"ref": ref, "n": 0, "ts": ""})
+        g["n"] += 1
+        ts = str(ev.get("ts") or "")
+        if ts and (not g["ts"] or ts < g["ts"]):
+            g["ts"] = ts
+    out = []
+    for key, g in sorted(groups.items(), key=lambda kv: (-kv[1]["n"], kv[0])):
+        if g["n"] < GUIDED_IMPORT_MIN:
+            continue
+        plan = ingest_kill_plan(workspace_root, g["ref"],
+                                user_person_id=user_person_id,
+                                now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+        if not plan.get("ok") or not plan.get("n"):
+            continue
+        kind = (g["ref"].split(":", 1)[0].strip().lower()
+                if ":" in g["ref"] else "")
+        where = _GUIDED_SOURCE_WORDS.get(kind, "one import")
+        day = g["ts"][:10]
+        label = f"Unconfirmed items from {where}" + (f" ({day})" if day else "")
+        n, n_total = int(plan["n"]), int(plan.get("n_total") or plan["n"])
+        out.append({
+            "kind": "import", "label": label, "source_ref": g["ref"],
+            "n_total": n_total, "n_press": n, "n_left": n_total - n,
+            "preview": _guided_preview(plan.get("rows")),
+            "ask": (f"Clear {_plural(n, 'unconfirmed item')} that came from "
+                    f"{where}? Nobody said yes to them yet. "
+                    f"{GUIDED_NOTHING_DELETED} {GUIDED_UNDO_WORDS}"
+                    + _guided_more(n, n_total - n)),
+            "apply": {"name": "commitment_backlog_sweep:apply_ingest_kill",
+                      "args": {"user_person_id": user_person_id,
+                               "source_ref": g["ref"],
+                               "limit": GUIDED_PRESS_CAP}},
+        })
+    return out
+
+
+def _guided_people(view, *, owner, names, people_from) -> dict:
+    """Step 3: the review's rows by person, the most items first."""
+    from owed_direction import OWED_TO_YOU, YOU_OWE
+    parties = view.get("parties") or {}
+    by_person: dict = {}
+    n_no_person = 0
+    for r in view.get("rows") or []:
+        cid = r["id"]
+        p = parties.get(cid) or {}
+        who = {x for x in ([p.get("owner_id")] + list(p.get("counterparty_ids") or []))
+               if x and x != owner}
+        if not who:
+            n_no_person += 1
+            continue
+        for pid in who:
+            by_person.setdefault(pid, []).append(r)
+    order = sorted(by_person.items(),
+                   key=lambda kv: (-len(kv[1]), names.get(kv[0]) or "~", kv[0]))
+    start = max(0, int(people_from or 0))
+    page = order[start:start + GUIDED_PEOPLE_CAP]
+    people = []
+    for pid, rows in page:
+        name = names.get(pid) or "Someone on file"
+        rows = sorted(rows, key=lambda r: (-(r.get("age_days") or 0), r["id"]))
+        take = rows[:GUIDED_PRESS_CAP]
+        you_owe = sum(1 for r in take if r.get("direction") == YOU_OWE)
+        they_owe = sum(1 for r in take if r.get("direction") == OWED_TO_YOU)
+        late = sum(1 for r in take if r.get("why") == "late_quiet")
+        left = len(rows) - len(take)
+        parts = [x for x in (f"{you_owe} you owe" if you_owe else "",
+                             f"{they_owe} {name} owes you" if they_owe else "",
+                             f"{late} late" if late else "") if x]
+        people.append({
+            "person_id": pid, "name": name, "n_total": len(rows),
+            "n_press": len(take), "n_left": left,
+            "n_you_owe": you_owe, "n_they_owe": they_owe, "n_late": late,
+            "items": [{"commitment_id": r["id"], "title": r.get("title") or "An item",
+                       "age_days": r.get("age_days"), "direction": r.get("direction") or ""}
+                      for r in take],
+            "preview": _guided_preview(take),
+            "ask": (f"Drop all {_plural(len(take), 'old item')} with {name}?"
+                    + (f" {', '.join(parts)}." if parts else "")
+                    + f" Items newer than {view.get('days')} days stay open. "
+                    f"{GUIDED_NOTHING_DELETED} "
+                    'Say "undo" to put them all back.'
+                    + _guided_more(len(take), left)),
+            "apply": {"name": "still_yours:review_apply",
+                      "choices": [{"id": f"cu{i}", "action": "drop",
+                                   "commitment_id": r["id"]}
+                                  for i, r in enumerate(take)]},
+        })
+    nxt = start + GUIDED_PEOPLE_CAP
+    return {"people": people, "n_people": len(order),
+            "people_next": nxt if nxt < len(order) else None,
+            "n_no_person": n_no_person}
+
+
+def guided_piles(workspace_root, *, user_person_id, now_iso=None,
+                 people_from=0) -> dict:
+    """READ (cr1#2208). What steps 2 and 3 of the guided clean-up offer now.
+
+    Writes nothing and adds no close path: every pile and person names the
+    writer that already clears it (`apply_amnesty`, `apply_review_expiry`,
+    `apply_ingest_kill`, `still_yours.review_apply`) and the arguments that
+    reach the same rows the preview counted, capped at GUIDED_PRESS_CAP a
+    press. Each `ask` is the one sentence the owner says yes to: the count,
+    what happens, that nothing is deleted, and how to undo it.
+
+    `{ok, piles, people, n_people, people_next, n_no_person, n_review}`;
+    `ok: False` with a `line` when the owner or the review cannot be read."""
+    out = {"ok": False, "piles": [], "people": [], "n_people": 0,
+           "people_next": None, "n_no_person": 0, "n_review": 0}
+    if not user_person_id:
+        out["line"] = ("The clean-up could not tell whose list this is, so "
+                       "nothing was read or changed.")
+        return out
+    piles: list = []
+    age = amnesty_plan(workspace_root, now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+    if age.get("ok") and age.get("n"):
+        n, n_total = int(age["n"]), int(age.get("n_total") or age["n"])
+        days = age.get("threshold_days")
+        piles.append({
+            "kind": "age", "label": f"Quiet for {days} days or more",
+            "n_total": n_total, "n_press": n, "n_left": n_total - n,
+            "preview": _guided_preview(age.get("rows")),
+            "ask": (f"Drop {_plural(n, 'item')} you owe that nobody has "
+                    f"touched in {days} days or more? {GUIDED_NOTHING_DELETED} "
+                    f"{GUIDED_UNDO_WORDS}" + _guided_more(n, n_total - n)),
+            "apply": {"name": "commitment_backlog_sweep:apply_amnesty",
+                      "args": {"user_person_id": user_person_id,
+                               "older_than_days": days,
+                               "limit": GUIDED_PRESS_CAP}},
+        })
+    unconf = review_expiry_plan(workspace_root, user_person_id=user_person_id,
+                                now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+    if unconf.get("ok") and unconf.get("n"):
+        n, n_total = int(unconf["n"]), int(unconf.get("n_total") or unconf["n"])
+        days = unconf.get("threshold_days")
+        piles.append({
+            "kind": "unconfirmed", "label": "Never confirmed",
+            "n_total": n_total, "n_press": n, "n_left": n_total - n,
+            "preview": _guided_preview(unconf.get("rows")),
+            "ask": (f"Clear {_plural(n, 'item')} nobody said yes to in "
+                    f"{_plural(days, 'day')} or more? "
+                    f"{GUIDED_NOTHING_DELETED} {GUIDED_UNDO_WORDS}"
+                    + _guided_more(n, n_total - n)),
+            "apply": {"name": "commitment_backlog_sweep:apply_review_expiry",
+                      "args": {"user_person_id": user_person_id,
+                               "older_than_days": days,
+                               "limit": GUIDED_PRESS_CAP}},
+        })
+    piles.extend(_guided_import_piles(workspace_root,
+                                      user_person_id=user_person_id,
+                                      now_iso=now_iso,
+                                      tier=review_tier(workspace_root)))
+    import still_yours
+    view = still_yours.review(workspace_root, now_iso=now_iso)
+    if not view.get("ok"):
+        out["piles"] = piles
+        out["ok"] = True
+        out["line"] = ("The person-by-person list could not be read just "
+                       "now; the piles above are complete.")
+        return out
+    for proj in view.get("projects") or []:
+        ids = list(proj.get("ids") or [])
+        if not ids:
+            continue
+        name = str(proj.get("name") or "an archived project")
+        if len(ids) > GUIDED_PRESS_CAP:
+            piles.append({
+                "kind": "project", "label": f"Open on {name} (archived)",
+                "n_total": len(ids), "n_press": 0, "n_left": len(ids),
+                "preview": [], "apply": None,
+                "ask": (f"{name} has {len(ids)} open items, more than "
+                        f"{GUIDED_PRESS_CAP} at once. Clear them by age above "
+                        f"or person by person below."),
+            })
+            continue
+        piles.append({
+            "kind": "project", "label": f"Open on {name} (archived)",
+            "n_total": len(ids), "n_press": len(ids), "n_left": 0,
+            "preview": [], "project_id": proj.get("project_id"),
+            "ask": (f"Drop the {_plural(len(ids), 'open item')} on {name}, "
+                    f"which is archived? {GUIDED_NOTHING_DELETED} "
+                    'Say "undo" to put them all back.'),
+            "apply": {"name": "still_yours:review_apply",
+                      "choices": [{"id": "cu0", "action": "drop_project",
+                                   "project_id": proj.get("project_id")}]},
+        })
+    try:
+        import cockpit_helpers as ch
+        names = ch._person_names(workspace_root)
+        owner = ch._owner_id(workspace_root) or str(user_person_id)
+    except Exception:  # noqa: BLE001 - no names: people show as "Someone on file"
+        names, owner = {}, str(user_person_id)
+    out.update(_guided_people(view, owner=owner, names=names,
+                              people_from=people_from))
+    out["piles"] = piles
+    out["n_review"] = int(view.get("n") or 0)
+    out["ok"] = True
+    return out
+
+
 SWEEP_STAGE_REL = "_hq/.system/backlog-sweep"
 MAIL_STAGE_REL = SWEEP_STAGE_REL + "/mail.json"
 RECEIPT_STAGE_REL = SWEEP_STAGE_REL + "/receipt.json"
@@ -4228,6 +4515,7 @@ def apply_accept_handled(workspace_root, *, user_person_id, batch_id,
     return {"ok": True, "n": len(rows), "result": out}
 
 __all__ = [
+    "guided_piles", "GUIDED_PRESS_CAP", "GUIDED_PEOPLE_CAP",
     "door_setup", "scan_staged", "render_digest", "apply_accept_handled",
     "MAIL_STAGE_REL", "RECEIPT_STAGE_REL", "ACCEPT_NOTHING_LINE", "RECEIPT_STALE_LINE",
     "DEFAULT_WINDOW_DAYS",

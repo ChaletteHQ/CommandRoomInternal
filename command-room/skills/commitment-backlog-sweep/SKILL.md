@@ -1,7 +1,7 @@
 ---
 name: commitment-backlog-sweep
 surfaces: both
-description: "One pass over the OPEN commitment backlog, over mail history the daily passes skip. Fires on: 'clean up my commitments', 'sweep my backlog', 'backlog sweep', 'commitment amnesty', 'review amnesty', 'expire the review pile', 'review amnesty including what I un-did', 'drop everything from that meeting' (not the write-up), 'drop everything that ingest captured', 'drop everything that import captured', 'commitment backlog'. Closes what delivery evidence settles; asks about the rest in ONE digest. Add `show me first` to preview. Both drains also run on their own, silently. DOES NOT fire on 'process the meeting' / 'meeting notes' (meeting-notes), 'triage my commitments' / 'review my open commitments' / 'burn down my commitments' (commitment-triage — no mail history), 'clean up my workspace' / 'tidy up' / 'weekly cleanup' (cleanup), 'show my list' (show-my-reminders), 'reconcile my sent mail' (reconcile-sent), or 'scan for commitments'."
+description: "One pass over the OPEN commitment backlog, over mail history the daily passes skip. Fires on: 'clean up my commitments', 'sweep my backlog', 'backlog sweep', 'commitment amnesty', 'review amnesty', 'expire the review pile', 'review amnesty including what I un-did', 'drop everything from that meeting' (not the write-up), 'drop everything that ingest captured', 'drop everything that import captured', 'commitment backlog', 'walk me through my backlog'. Closes what delivery evidence settles; asks about the rest in ONE digest. Add `show me first` to preview. Both drains also run on their own, silently. DOES NOT fire on 'process the meeting' / 'meeting notes' (meeting-notes), 'triage my commitments' / 'review my open commitments' / 'burn down my commitments' (commitment-triage — no mail history), 'clean up my workspace' / 'tidy up' / 'weekly cleanup' (cleanup), 'show my list' (show-my-reminders), 'reconcile my sent mail' (reconcile-sent), or 'scan for commitments'."
 ---
 
 # commitment-backlog-sweep
@@ -193,6 +193,9 @@ run is refused with its own line.
 | 6, the owner's choices | `run_writer` | `commitment_backlog_sweep:apply_decisions` | `workspace_root: "<WS>"`, `user_person_id`, `batch_id` from the scan's answer; `args_file` holding `{"decisions": [...]}` |
 | 6, accept all | `run_writer` | `commitment_backlog_sweep:apply_accept_handled` | `workspace_root: "<WS>"`, `user_person_id`, `batch_id` from the scan's answer; `n: 0` comes back with its `line`, said as it is |
 | amnesty | `run_helper` then `run_writer` | `commitment_backlog_sweep:amnesty_plan` (`older_than_days`), then `apply_amnesty` (`user_person_id`, `older_than_days`, and `batch_id` when reached from the digest) | `workspace_root: "<WS>"`, as in the Amnesty section |
+| guided clean-up, steps 2 and 3 | `run_helper` | `commitment_backlog_sweep:guided_piles` | `workspace_root: "<WS>"`, `user_person_id`, `people_from` (the last answer's `people_next`) |
+| guided clean-up, a pile press | `run_writer` | the pile's `apply.name` | `workspace_root: "<WS>"` plus the pile's `apply.args`, unchanged |
+| guided clean-up, a person or project press, its Undo | `run_writer` | `still_yours:review_apply` | `workspace_root: "<WS>"`; `args_file` holding `{"choices": [...]}` (the `apply.choices` shown, or one `{"id": "cu-undo", "action": "undo", "undo": [...]}`) |
 | review amnesty | `run_helper` then `run_writer` | `review_expiry_plan` / `ingest_kill_plan`, then `apply_review_expiry` / `apply_ingest_kill` (module `commitment_backlog_sweep`) | `workspace_root: "<WS>"`, `user_person_id`, and the section's own arguments (`older_than_days`, `source_ref`) |
 
 The scan's answer carries `batch_id`, `summary`, `n_age_out` and
@@ -437,6 +440,113 @@ out  = sweep.apply_amnesty(WORKSPACE, user_person_id=user_id,
 A bulk drop gets the same confirm sentence whether it is reached from the digest
 or from the phrase — see the Amnesty section below for what that sentence has to
 carry and why it is never paraphrased.
+
+## Guided clean-up — one pass through a big backlog (cr1#2208)
+
+**`clean up my commitments` and `walk me through my backlog` come here.** A new
+client's first backlog can hold hundreds of items, and the one-digest pass stops
+at 60. This walks the owner through it in three steps, one round at a time, in
+the same chat, until the backlog is done or the owner says stop. It runs in a
+chat with the owner (a consultant runs it in session one). It never runs on a
+schedule, and nothing in it carries on unattended.
+
+**No new way to close anything.** Every press goes through a writer this skill
+or the Still yours? review already has: the scan (Step 3), `apply_accept_handled`,
+`apply_amnesty`, `apply_review_expiry`, `apply_ingest_kill`, and
+`still_yours.review_apply`. The fence those writers hold (personal items,
+people put off limits) holds here unchanged.
+
+**The words of every round.** Each round ends with one short line that says in
+plain words what was closed and how to undo it, then what comes next. No batch
+ids, file names, tool names, page counts or code words. For example: "Closed 7
+that your email shows are done. Say "undo" to open them again. Next: the next
+60 items. Go on, or stop?"
+
+**"stop" ends it at once.** When the owner says stop, end, enough, later, or
+anything that is not a yes to the next round, run nothing more, write nothing
+more, and say in one line where it stopped ("Stopped after step 2. Say "clean up
+my commitments" to pick up from here."). A round never starts without the
+owner's go in this chat.
+
+### Step 1 — close what the mail settles
+
+Run Steps 1 to 4 above exactly as written (the window, the mail read, the scan,
+the self-check), with the scan's own 60-item batch. Then, instead of the digest:
+
+- Say what the mail closed: "Closed N that your email shows are done. Say
+  "undo" to open them again." (the scan's `n_closed`; when nothing closed, say
+  so).
+- If the "looks handled" pile has items, list up to 8 titles and ask: "N more
+  look done, but the email is not sure. Close them as done too?" On a yes, run
+  accept all (Step 6's `apply_accept_handled`) and say "Closed N as done. Say
+  "undo" to open them again."
+- **Past the 60-item stop.** When the scan answers `has_more`, ask "Next: the
+  next 60 items. Go on, or stop?" On a go, run the scan again: `door_setup`
+  (or `last_scan`) already carries the resume point, and on a merged seat the
+  same mail is written to the staging file again first. Repeat, one round per
+  go, until `has_more` is false. Then say "Your email is checked." and offer
+  step 2.
+
+Duplicates and the gone-quiet list from the digest are not shown here; the
+quiet items come back as a pile in step 2, and the rest in step 3.
+
+### Step 2 — big piles, each with a preview and one Undo
+
+Call `guided_piles` (read only). Its `piles` are, in order: quiet for the
+workspace's age-out days or more (`age`), never confirmed (`unconfirmed`), one
+import that left five or more unconfirmed items (`import`), and each archived
+project with open items (`project`). Show the piles as a short list (label and
+`n_total`). Then take them one at a time, the owner's pick first:
+
+1. Show the pile's `preview` titles (up to 8) and its `ask` sentence VERBATIM.
+   The sentence carries the count, what happens, that nothing is deleted, how to
+   undo it, and, over 100, that this press takes the oldest 100 and how many
+   stay.
+2. Wait for an explicit yes. Anything else is a no for that pile.
+3. On the yes, run the pile's `apply` exactly as given (`apply.name` with
+   `apply.args`, or `still_yours:review_apply` with `apply.choices`). A press
+   reaches at most 100 items.
+4. Say what happened in one plain line: "Dropped N. Say "undo" to open them
+   all again." Use the writer's own count (`n_applied`, or the applied
+   results); when it is short of what was asked, say how many and that the
+   rest were left as they were.
+5. Undo: for `age`, `unconfirmed` and `import`, "undo" is the ordinary undo of
+   that press's batch. For a `project` press, keep the `undo` list its result
+   answered and on "undo" send it back as one `{"action": "undo", "undo":
+   [...]}` choice; say the review's own line.
+6. A pile with `n_left` above 0 is offered again for its next 100. A pile with
+   no `apply` (an archived project over 100 items) is said in its own words and
+   skipped.
+
+Call `guided_piles` again after every press: the piles are always read fresh.
+
+### Step 3 — "Still yours?" person by person
+
+From the same `guided_piles` answer, `people` lists up to 12 people with old
+items on them, the most items first (`n_people` in all; `people_next` starts the
+next 12). For each person, in order:
+
+1. "Still yours? <name>: N old items." and the `preview` titles. The owner can
+   answer item by item (keep, done, drop), or drop all with that person.
+2. Item by item: one `still_yours:review_apply` press with one choice per item
+   the owner named (`{"id": "cuN", "action": "keep" | "done" | "drop",
+   "commitment_id": ...}`). Say the result in plain words: "Kept 2, marked 1
+   done, dropped 3. Say "undo" to put them back."
+3. **Drop all with <name>**: show the person's preview and count first, then
+   their `ask` sentence VERBATIM, and wait for an explicit yes. On the yes, send
+   the person's `apply.choices` (at most 100) in one press. Keep every `undo`
+   token the results answered; one "undo" sends them all back as one
+   `{"action": "undo", "undo": [...]}` choice. Say "Dropped N with <name>. Say
+   "undo" to put them all back."
+4. Then: "Next: <next name>. Go on, or stop?" After the last of the 12, call
+   `guided_piles` with `people_from` = `people_next` and carry on while there is
+   a next page.
+
+Items with nobody else on them (`n_no_person`) come last, as one more round of
+item-by-item choices, never a drop-all.
+
+When nothing is left: "Your backlog is clear." and what was closed this pass,
+in one line.
 
 ## Amnesty — the whole quiet pile in one confirm
 
@@ -744,10 +854,14 @@ anyone else to.
 
 ## Routing (full trigger corpus)
 
-Fires on: 'clean up my commitments', 'sweep my backlog', 'commitment backlog',
+Fires on: 'clean up my commitments' and 'walk me through my backlog' — the
+Guided clean-up section (cr1#2208): mail first, then big piles, then person by
+person, one round at a time until the backlog is done or the owner stops.
+
+Fires on: 'sweep my backlog', 'commitment backlog',
 'backlog sweep', 'clear my commitment backlog', 'sweep my commitment backlog',
 'find commitments i already finished', 'close out old commitments' — each of
-which runs the full pass, Steps 1–6.
+which runs the full pass, Steps 1–6, with its one digest.
 
 Fires on 'commitment amnesty' as well, and that one lands somewhere different:
 the Amnesty section, not Step 1. Same skill, different door. No mail is read and

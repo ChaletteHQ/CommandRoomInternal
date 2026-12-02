@@ -27,7 +27,7 @@ Command Room is a Claude plugin installed through the Claude app's plugin market
 
 - **The substrate**: every meeting, email, decision, commitment, and intel item flows into a structured event log (`events.jsonl`) + a relationship/project graph (`entities.json`). This is the moat. Everything else is read or write against it.
 - **The daily loop**: the Command Room Hub shows the inbox, the plate and the week, and Morning Brief and the silent Maintenance task are what stays on a schedule (cr1#618, #847). Most days the operator spends 5-15 minutes on what they surface.
-- **The on-demand surface**: <!-- skill-count -->61 skills accessible by trigger phrase (the number is rendered from `skills/` and pinned by guard G17 — never hand-edit it). Writing (email, memo, one-pager, decision-memo), prep (call-prep, intro-broker, contract-review), people (people-crm, team-intelligence), deals (pipeline-tracker), scheduling (calendar-writer), surfacing (dormant-customer-scan — people + threads lenses — and decision-log's revisit mode), lifecycle (onboarding, update-bridge), and meta (workspace-manager catch-all).
+- **The on-demand surface**: <!-- skill-count -->59 skills accessible by trigger phrase (the number is rendered from `skills/` and pinned by guard G17 — never hand-edit it). Writing (email, memo, one-pager, decision-memo), prep (call-prep, intro-broker, contract-review), people (people-crm, team-intelligence), deals (pipeline-tracker), scheduling (calendar-writer), surfacing (dormant-customer-scan — people + threads lenses — and decision-log's revisit mode), lifecycle (onboarding, update-bridge), and meta (workspace-manager catch-all).
 - **Voice calibration**: every writing skill runs voice calibration on every fire so drafts sound like the operator. The voice corpus grows over time as the operator sends sent-mail samples.
 
 What it is NOT:
@@ -98,7 +98,7 @@ The three files above are the middle and top of a three-layer memory. Naming the
 
 **The layers promote upward on a schedule, so capture is eventually-complete rather than moment-dependent:**
 
-- **L1 → L2, nightly** — the `session-sweep` task (Phase 5) reads the last day's session transcripts and promotes the commitments / decisions / interactions / deliverables that *never became events* into `events.jsonl`, deduped through `.source_refs.idx`. Its one-time companion `session-backfill` does the same over the last 60 days to catch a workspace up. This is the layer that closes the biggest historical leak: anything the CEO did in an ad-hoc chat that didn't fire a writing skill used to be lost; now the episodic layer is always there and the nightly pass lifts it into the canonical log after the fact — including Bug #98-class skips (a task that rendered but didn't write; the transcript shows the render, the sweep writes the missing event).
+- **L1 → L2** — a chat lands in the canonical log only through a Command Room skill or `end session`. The nightly `session-sweep` pass that once lifted ad-hoc chats into `events.jsonl` (and its 60-day `session-backfill`) is retired: no Claude chat can read other chats (cr1#2186, 2026-12-01).
 - **L2 → L3, weekly** — `insight-generator` reads the canonical timeline and recomputes the five analytical views, consolidating events into patterns (aging, dormancy, themes).
 
 **Why this matters:** before the L1→L2 promotion existed, memory depended on the *moment of capture* — a writing skill had to fire exactly when something happened, or it was gone. With the layers, memory stops depending on that moment. The episodic layer is always complete; the canonical layer catches up every night; the semantic layer consolidates every week. A missed capture is no longer a permanent hole — it is a leftover the next sweep collects.
@@ -260,7 +260,7 @@ This architecture is the product's hardest-won discipline. Pre-v2.14.x the agent
 
 ## The on-demand surface — skills by intent
 
-<!-- skill-count -->61 skills total in `skills/` (rendered from the tree; G17 pins it). Organized here by user intent so you can find the right one quickly.
+<!-- skill-count -->59 skills total in `skills/` (rendered from the tree; G17 pins it). Organized here by user intent so you can find the right one quickly.
 
 ### "Brief me on something"
 
@@ -441,7 +441,7 @@ command-room/
 ├── RELEASE_NOTES.md                   # All releases, newest first (rendered from shared/releases/)
 ├── README.md                          # Marketplace-facing description
 │
-├── skills/                            # <!-- skill-count -->61 skills, one directory each
+├── skills/                            # <!-- skill-count -->59 skills, one directory each
 │   ├── morning-briefing/SKILL.md
 │   ├── inbox-triage/SKILL.md
 │   ├── workspace-manager/SKILL.md

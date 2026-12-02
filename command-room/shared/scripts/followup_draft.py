@@ -160,6 +160,8 @@ SKIP_ADDED_LINE = "No follow-up will be drafted for meetings like this one."
 SKIP_REMOVED_LINE = "Follow-ups will be drafted for meetings like this one again."
 SKIP_BAD_LINE = "That press names no meeting, so no rule was changed."
 NO_CALENDAR_LINE = "Your book does not say which calendar that meeting is on, so no follow-up is drafted for it."
+#: #2090 review S1: the capture was given a calendar value that is neither business nor personal, and dropped it
+CALENDAR_DROPPED_LINE = "The calendar named for that meeting is not one the Hub knows, so no follow-up is drafted for it."
 NOT_PROCESSED_LINE = "That meeting has not been written up, so no follow-up is drafted for it."
 NOT_ON_LINE = "That follow-up is addressed to someone who was not on the meeting, so it was not drafted."
 NAMED_LINE = "That follow-up names someone who is off limits or on your personal side, so it was not drafted."
@@ -803,6 +805,8 @@ def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str,
         cal = str(d.get("calendar") or "").strip().lower()
         if cal == "personal" or (cal == "business" and out["calendar"] != "personal"):
             out["calendar"] = cal
+        if d.get("calendar_dropped") is True:   # #2090 review S1: a value came and was dropped
+            out["calendar_dropped"] = True
         ids, unknown = _attendee_people(e, email_index)
         out["people"] |= ids
         loose |= unknown
@@ -1377,7 +1381,7 @@ def record_draft(workspace_root, *, meeting_id: str, ref: str, to_person_ids: Li
     if facts["calendar"] == "personal":
         return no(PERSONAL_LINE)
     if facts["calendar"] != "business":
-        return no(NO_CALENDAR_LINE)
+        return no(CALENDAR_DROPPED_LINE if facts.get("calendar_dropped") else NO_CALENDAR_LINE)
     if facts["solo"]:
         return no(SOLO_LINE)
     if _skipped(rules, meeting_id, [title] + facts["titles"], recurring):
@@ -2348,7 +2352,7 @@ def _page_meeting_line(root: Path, inp: Dict[str, Any], evs: List[dict], owner: 
     if facts["calendar"] == "personal":
         return PERSONAL_LINE
     if facts["calendar"] != "business":
-        return NO_CALENDAR_LINE
+        return CALENDAR_DROPPED_LINE if facts.get("calendar_dropped") else NO_CALENDAR_LINE
     if facts["solo"]:
         return SOLO_LINE
     if facts["people"] & hidden or names_hidden(facts["external"], hw):

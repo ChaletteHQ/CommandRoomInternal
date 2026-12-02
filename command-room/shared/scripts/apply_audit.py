@@ -148,6 +148,9 @@ _OK_STATUSES = frozenset({
     # cr1#195: `people_writer.confirm_person_rename` passes through
     # `people_writer.rename_person`'s receipt, one person_renamed row landed.
     "renamed",
+    # cr1#2210: commitment_state.plan_time, a Week plan's one time_planned
+    # row landed (the item's date is not touched).
+    "planned",
     # cr1#1171: the Hub's own landed words, which fell through to "error"
     # (follow-up to cr1#1161). Each is a write that happened:
     #   edited        cockpit_helpers, a Settings rule saved in the owner's words

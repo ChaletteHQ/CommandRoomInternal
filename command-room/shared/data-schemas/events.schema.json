@@ -340,6 +340,8 @@
         "org_fact_observed",
         "entity_fact_retracted",
         "commitment_note_retracted",
+        "time_planned",
+        "time_plan_removed",
         "bring_in_item",
         "bring_in_item_undone",
         "chart_render",

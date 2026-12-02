@@ -891,6 +891,24 @@ def _reverse_commitment_note(workspace_root, change, *, undone_by, source_skill)
                                    source_skill=source_skill)
 
 
+def _reverse_time_planned(workspace_root, change, *, undone_by, source_skill):
+    """cr1#2210 - take back time the owner planned for an item on the Week.
+    ADDITIVE: one `time_plan_removed` names the row, which stays in history
+    (`commitment_state.remove_time_plan`). The item itself was never touched
+    by the plan, so nothing newer on it refuses this. The owner's own plan:
+    a reversal the machine makes on its own judgment is refused. NEVER ADD
+    THIS CLASS TO AUTO_ALLOWED."""
+    from commitment_state import STATUS_UNDO_REFUSED, remove_time_plan
+
+    if not _undo_actor_is_person(undone_by):
+        raise BrainUndoError("planned time is taken back on the owner's own undo only")
+    seq = _seq_of_change_ref(change)
+    if seq is None:
+        return {"status": STATUS_UNDO_REFUSED, "why": "unrecorded"}
+    return remove_time_plan(workspace_root, seq, undone_by=undone_by, source_skill=source_skill,
+                            batch_id=str(change.get("brain_batch_id") or ""))
+
+
 def _reverse_bring_in_item(workspace_root, change, *, undone_by, source_skill):
     """cr1#1586 - take back one row a bring-in batch wrote: a link leaves
     its project, a copy moves to the archive (never deleted), an item left
@@ -2096,6 +2114,15 @@ REVERSERS: dict[str, dict] = {
                        "previous answer comes back if there was one, "
                        "otherwise the day goes quiet again; the original "
                        "stays in history",
+    },
+    # cr1#2210: time the owner planned on the Week. Owner-only, never auto.
+    "time_planned": {
+        "reverse": _reverse_time_planned,
+        "reverses_via": "time_plan_removed (removes_seq: the planned row's "
+                        "seq; the row stays in history)",
+        "description": "take back time you planned for an item on the Week - "
+                       "the block leaves the Week; the item and its date "
+                       "were never changed",
     },
     # cr1#1463: a note the owner added to a commitment. Owner-only, never auto.
     "commitment_note": {
@@ -4396,6 +4423,7 @@ _CLASS_PHRASES = {
     "reminder_deleted": "deleted a reminder",
     # cr1#1463 - the owner's own note on a commitment, never an auto detector's.
     "commitment_note": "added a note to a commitment",
+    "time_planned": "planned time on the Week",
     # cr1#1586 - the owner's own bring-in, never an auto detector's.
     "bring_in_link": "linked something you brought in",
     "bring_in_copy": "copied in something you brought in",

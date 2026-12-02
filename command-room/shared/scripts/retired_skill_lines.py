@@ -16,6 +16,12 @@ which only ever answered the dashboards sentence, and `log-resolution`, which
 caught the per-click prompt of a dashboard no version still ships. Both
 folders are gone and `workspace-manager` answers their phrases.
 
+cr1#2186 (the owner, 2026-12-01) retired the nightly chat capture,
+`session-sweep`, and its 60-day catch-up, `session-backfill`: no Claude chat
+can read other chats, scheduled or typed. Both folders are gone and
+`workspace-manager` answers their phrases with the sentence the capture
+already said when it could not read (cr1#1489), and reads and writes nothing.
+
 Shape borrowed from `level_up_lines` (the retired dashboards): constants, no
 workspace access, nothing in the text that names a file, a script or an event.
 3.10-safe, stdlib only.
@@ -34,6 +40,8 @@ RETIRED_SKILLS: Dict[str, str] = {
     "board-pack-assembler": "workspace-manager",
     "level-up-command-room": "workspace-manager",
     "log-resolution": "workspace-manager",
+    "session-sweep": "workspace-manager",
+    "session-backfill": "workspace-manager",
 }
 
 #: `show my list` and its family. The items that were still open were moved
@@ -73,12 +81,21 @@ LOG_RESOLUTION_RETIRED = (
     "you finished."
 )
 
+#: `sweep my chats`, `catch up my chat history`, `backfill my history` and
+#: their family (cr1#2186). The capture's own no-reader sentence, verbatim:
+#: nothing is read and nothing is written.
+CHAT_CAPTURE_RETIRED = (
+    "Reading past chats is not available in this version of the Claude app."
+)
+
 _LINES: Dict[str, str] = {
     "show-my-list": DISCUSS_LIST_RETIRED,
     "balance": BALANCE_RETIRED,
     "board-pack-assembler": BOARD_PACK_RETIRED,
     "level-up-command-room": LEVEL_UP_RETIRED,
     "log-resolution": LOG_RESOLUTION_RETIRED,
+    "session-sweep": CHAT_CAPTURE_RETIRED,
+    "session-backfill": CHAT_CAPTURE_RETIRED,
 }
 
 
@@ -94,7 +111,8 @@ def owner_of(skill: str) -> str:
 
 
 __all__ = [
-    "BALANCE_RETIRED", "BOARD_PACK_RETIRED", "DISCUSS_LIST_RETIRED",
+    "BALANCE_RETIRED", "BOARD_PACK_RETIRED", "CHAT_CAPTURE_RETIRED",
+    "DISCUSS_LIST_RETIRED",
     "LEVEL_UP_RETIRED", "LOG_RESOLUTION_RETIRED",
     "RETIRED_SKILLS", "line_for", "owner_of",
 ]

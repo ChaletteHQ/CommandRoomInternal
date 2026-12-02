@@ -2396,6 +2396,34 @@ _PATH_LEAK_PATTERN = _leak_re.compile(
     _leak_re.IGNORECASE | _leak_re.VERBOSE,
 )
 
+#: cr1#1281: the rest of a path after a trusted folder named in full, the
+#: same body and continuations as `_PATH_LEAK_PATTERN`.
+_PATH_TAIL_PATTERN = _leak_re.compile(
+    r"""[^\s<>"'`)\]]*(?:[\ \t][^\s<>"'`)\]/]+/[^\s<>"'`)\]]*)*""")
+
+
+def _trusted_spans(text, raw_prefixes):
+    """cr1#1281: where a trusted folder whose name holds a space is written in
+    full, `[(start, end)]` of the whole path that starts there.
+
+    `_PATH_LEAK_PATTERN` carries a path past a space only when the next word
+    ends in a slash, so `.../OneDrive - Sample Co/Brain/x.docx` (every
+    business OneDrive) matched as `.../OneDrive` and was refused as outside
+    the workspace. Such a folder is found as a literal instead, in any slash
+    spelling and any case, and the path is read on from its end. The caller
+    still judges the whole span against the folder boundary, so a `..` climb
+    or a sibling whose name starts with the folder's name is refused (#580)."""
+    spans = []
+    for raw in raw_prefixes:
+        norm = _normalize_path_for_prefix_match(raw or "").rstrip("/")
+        if not norm or not any(c.isspace() for c in norm):
+            continue
+        body = r"[\\/]".join(_leak_re.escape(part) for part in norm.split("/"))
+        for m in _leak_re.finditer(r"(?<![A-Za-z0-9.])" + body, text, _leak_re.IGNORECASE):
+            tail = _PATH_TAIL_PATTERN.match(text, m.end())
+            spans.append((m.start(), tail.end() if tail else m.end()))
+    return spans
+
 
 def _normalize_path_for_prefix_match(p):
     """Canonicalize a path string for prefix comparison.
@@ -2620,8 +2648,21 @@ def _scan_for_path_leaks(text, *, workspace=None, plugin_root=None):
             safe_prefixes.append(norm.lower())
     findings = []
     seen = set()
+    # cr1#1281: a trusted folder named in full decides the path that starts
+    # there; the generic match at the same place stops at its first " - "
+    spans = _trusted_spans(text, (resolved_ws, resolved_pr, resolved_mnt))
+    for start, end in spans:
+        raw = text[start:end]
+        if raw in seen:
+            continue
+        seen.add(raw)
+        norm = _collapse_dots(_normalize_path_for_prefix_match(raw)).lower()
+        if not any(_inside_folder(norm, prefix) for prefix in safe_prefixes):
+            findings.append(("path-leak (not under workspace; click would 404)", raw))
     for m in _PATH_LEAK_PATTERN.finditer(text):
         raw = m.group(0)
+        if any(start <= m.start() < end for start, end in spans):
+            continue
         if raw in seen:
             continue
         seen.add(raw)

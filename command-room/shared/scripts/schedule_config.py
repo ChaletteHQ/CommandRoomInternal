@@ -691,7 +691,6 @@ SILENT_TASKS: dict[str, dict] = {
             "receipt under past-meetings, which would arm skip_render against "
             "the real close). Phase C, Phase 5's day-close receipt, and Phase 6 "
             "do NOT run in this job; "
-            "session-sweep -> skills/session-sweep/SKILL.md; "
             "inbound-mail (cr1#664) -> from the plugin root, "
             "inbound_mail_leg.plan_inbound_mail(<workspace_root>); unless it "
             "names a `skip_reason`, fetch the inbox it names (each of its "

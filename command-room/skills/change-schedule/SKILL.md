@@ -100,7 +100,7 @@ Your current Command Room schedule:
 Background maintenance (runs quietly, no chat output):
   Maintenance         — 6:45 AM, 12:45 PM, 4:45 PM, and 5:45 PM daily
                         (sent-mail reconcile, chat reconcile,
-                        meeting capture, session sweep,
+                        meeting capture,
                         chat close audit,
                         inbound mail,
                         task board check, task board done check,
@@ -365,7 +365,6 @@ Accept fuzzy matches and resolve to the **bare canonical taskId** (the key both 
 - `reconcile sent` / `reconcile` / `sent reconciliation` → the `reconcile-sent` JOB inside `maintenance`
 - `monthly report` / `monthly` / `operator report schedule` / `value receipt schedule` → the `monthly-report` JOB inside `maintenance`
 - `weekly insights` / `insights` / `insight views` / `sunday insights` → the `weekly-insights` JOB inside `maintenance`
-- `session sweep` / `sweep my sessions schedule` / `nightly sweep` → the `session-sweep` JOB inside `maintenance`
 - `relationship moves` / `relationship` / `outreach pack` / `weekly outreach` → `relationship-moves`
 - `commitment triage` / `triage my commitments schedule` / `friday triage` → `commitment-triage`
 - `staff meeting` / `staff` / `weekly staff meeting` / `monday staff meeting` → `staff-meeting`
@@ -375,7 +374,7 @@ Accept fuzzy matches and resolve to the **bare canonical taskId** (the key both 
 
 **MAINT1 — the maintenance task and its jobs:**
 
-- **Moving `maintenance`'s cron moves ALL its slots.** EVERY background job (sent-mail reconcile, chat reconcile, session sweep, weekly cleanup, weekly insights, deal signals, identity reconcile, project lifecycle, monthly report — the live roster is `maintenance_dispatcher.MAINTENANCE_JOBS`, and this list is guard-checked against it) runs inside this one task; there is no per-job time to move. Say so in the Step 5 diff when the customer moves it — and warn once if the new time drops the pre-7 AM slot: the sent-mail reconcile runs before the morning brief on purpose, so a maintenance time after the brief means the brief reads yesterday's closures.
+- **Moving `maintenance`'s cron moves ALL its slots.** EVERY background job (sent-mail reconcile, chat reconcile, weekly cleanup, weekly insights, deal signals, identity reconcile, project lifecycle, monthly report — the live roster is `maintenance_dispatcher.MAINTENANCE_JOBS`, and this list is guard-checked against it) runs inside this one task; there is no per-job time to move. Say so in the Step 5 diff when the customer moves it — and warn once if the new time drops the pre-7 AM slot: the sent-mail reconcile runs before the morning brief on purpose, so a maintenance time after the brief means the brief reads yesterday's closures.
 - **Pausing an individual job is a JOB-LEVEL override, not a task change.** `pause cleanup` / `pause reconcile sent` etc. go through `schedule_config.set_maintenance_job_enabled(WORKSPACE, "<job_id>", enabled=False, source_skill="change-schedule")` — **THE writer for this act**, called from Step 6 (resume is the same call with `enabled=True`). Never open `entities.json` and set the key by hand here: that function does the locked atomic write, bumps `version` / `last_writer` / `last_updated`, and logs the `schedule_config_changed` audit row the lateness ledger reads — three things an inline write has to be trusted to remember, and a second writer for one act is how they drift (DOORS1, 2026-09-14: the release one-shot that retires a job is the second caller) — the dispatcher (`maintenance_dispatcher.due_jobs`) skips a disabled job and records it in the run's `skipped_disabled`. NEVER pause the `maintenance` task itself to stop one job — that silently stops every one of them.
 - **The `monthly-scorecard` job is OPT-IN, the inverse default (SPEC OUT7).** The core jobs run unless disabled; `monthly-scorecard` (in `maintenance_dispatcher.OPTIONAL_JOBS`, not `MAINTENANCE_JOBS`) is inert until the customer turns it on. "turn on the monthly scorecard" / "add the monthly scorecard" / "run a KPI scorecard every month" calls `schedule_config.set_maintenance_job_enabled` with `enabled=True` (the same job-level writer as every other job) — this IS the propose-and-confirm registration; confirm the change in one line. "pause / turn off the monthly scorecard" is the same call with `enabled=False`. It never auto-registers — absent that explicit enable, the dispatcher never surfaces it as due. It fires monthly on/after the 1st for the prior month.
 - **Renders:** show `maintenance` as one background task with its slots; when asked about a specific job, say which task carries it in plain English ("Your weekly cleanup runs inside the background Maintenance task, Sundays at 5:45 PM").

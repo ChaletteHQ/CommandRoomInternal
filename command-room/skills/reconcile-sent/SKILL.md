@@ -40,7 +40,7 @@ No other files touched; no view renders. Reads: the declared mail backend's Sent
 ## When this runs
 | Mode | Trigger |
 |------|---------|
-| **Scheduled (primary)** | the first CLOSE leg in the `maintenance` task's weekday fires (MAINT1; since cr1#663 the two capture legs, `meeting-capture` and `session-sweep`, run ahead of it, so a fire over a gap opens before it closes): due at every 6:45 AM / 12:45 PM / 5:45 PM weekday slot per `maintenance_dispatcher.due_jobs`; the 6:45 pass runs BEFORE the 7:00 morning brief, so the brief reads an already-reconciled substrate |
+| **Scheduled (primary)** | the first CLOSE leg in the `maintenance` task's weekday fires (MAINT1; since cr1#663 the capture legs (`meeting-capture`, `tasks-capture`) run ahead of it, so a fire over a gap opens before it closes): due at every 6:45 AM / 12:45 PM / 5:45 PM weekday slot per `maintenance_dispatcher.due_jobs`; the 6:45 pass runs BEFORE the 7:00 morning brief, so the brief reads an already-reconciled substrate |
 | **Scheduled (chat leg)** | `reconcile-chat` — the SECOND job, same cadence, same fire (Step 6). Closing from chat is wired into the maintenance cadence exactly like closing from mail: a registered leg, never an on-demand extra. A maintenance run missing it is reported as incomplete (`maintenance_dispatcher.roster_gap`), not quietly partial |
 | **Manual (normal)** | "reconcile my sent mail", "reconcile sent" |
 | **Manual (wide catch-up)** | "catch up my sent mail", "reconcile the last N days", "reconcile my backlog" — fetches a 30-day (or N-day) window regardless of the cursor, to clear backlog stranded behind a stale cursor (Bug #101) |

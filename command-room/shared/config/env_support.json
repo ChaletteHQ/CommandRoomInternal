@@ -314,18 +314,6 @@
       "claude_code_local": "full",
       "unknown": "refuse"
     },
-    "session-backfill": {
-      "legacy_cowork": "full",
-      "merged_cloud": "full",
-      "claude_code_local": "full",
-      "unknown": "refuse"
-    },
-    "session-sweep": {
-      "legacy_cowork": "full",
-      "merged_cloud": "full",
-      "claude_code_local": "full",
-      "unknown": "refuse"
-    },
     "show-my-reminders": {
       "legacy_cowork": "full",
       "merged_cloud": "full",

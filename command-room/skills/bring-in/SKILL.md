@@ -1,7 +1,7 @@
 ---
 name: bring-in
 surfaces: both
-description: "Fires on: 'bring this in', 'bring these in', 'bring something in', 'bring in from a folder', 'bring in from an export'. One door to bring things into Command Room from a folder on this computer, an export, past chats or a connector. Asks once per batch whether to link each item (leave it in place, the default) or copy it in, shows one preview of the whole batch with a per-item change, and writes nothing until you accept; Undo takes the whole batch back. Keeps people you hold off limits or personal out. Does NOT fire on 'bring in context from [source]' / 'ingest my chatgpt export' (ingest-context), 'ingest this folder' (workspace-ingest), 'scan my desktop' / 'sort these into projects' (file-documents), 'backfill my history' (session-backfill), 'scan for commitments' (scan-for-commitments), or 'bring back [project]' (workspace-manager)."
+description: "Fires on: 'bring this in', 'bring these in', 'bring something in', 'bring in from a folder', 'bring in from an export'. One door to bring things into Command Room from a folder on this computer, an export, past chats or a connector. Asks once per batch whether to link each item (leave it in place, the default) or copy it in, shows one preview of the whole batch with a per-item change, and writes nothing until you accept; Undo takes the whole batch back. Keeps people you hold off limits or personal out. Does NOT fire on 'bring in context from [source]' / 'ingest my chatgpt export' (ingest-context), 'ingest this folder' (workspace-ingest), 'scan my desktop' / 'sort these into projects' (file-documents), 'backfill my history' (workspace-manager: reading past chats is not available, cr1#2186), 'scan for commitments' (scan-for-commitments), or 'bring back [project]' (workspace-manager)."
 ---
 
 # bring-in
@@ -82,7 +82,7 @@ This skill adds to the activity log only through the door's one write, `bring_in
 
 ## Not here yet
 
-- Past chats and connectors (cr1#1586, later pull requests). Until then, `backfill my history` (session-backfill) reads past chats.
+- Connectors (cr1#1586, later pull requests). Past chats cannot be read by any Claude chat (cr1#2186); `backfill my history` gets that one sentence from workspace-manager.
 - The Hub's own entry for this door.
 
 ## The Access preamble this file refers to

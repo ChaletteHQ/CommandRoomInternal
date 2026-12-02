@@ -136,6 +136,7 @@ ARTIFACT_ONLY_PHRASES = (
 SHOW_INSTRUCTIONS_PHRASES = (
     "show my claude instructions", "my claude instructions",
     "show me my claude instructions",
+    "show workspace instructions", "show my workspace instructions",
 )
 
 #: What the full-update intent runs, in order — every phase of the bridge,

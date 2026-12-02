@@ -5,8 +5,11 @@ One file, standard library only, run from the folder's runtime
 (`_hq/.cache/cr-runtime/<version>/shared/scripts/`) on the computer, started
 through the door's `plan script hub_update <verb>` form:
 
-    <python> <runtime>/shared/scripts/hub_update.py <verb> [--in <file>] [--sha <hex>]
-        [--out <folder>] [--run-id <id>]
+    <python> <runtime>/shared/scripts/hub_update.py <verb> [<arg>] [--sha <hex>]
+        [--run-id <id> | --nonce <hex>] [--again | --continue]
+
+No path crosses a device line (slimming P2): each verb finds its input file
+in the landing folder by its run id, and prints its batches.
 
 Every book write goes through the door's writers (`update_claim`,
 `update_save`, `update_build`, `update_finish`, `receipts:log_fire_stopped`);
@@ -22,12 +25,7 @@ Device verbs (writes in brackets):
     claim [--again]          (update_claim) checks in1, prints WRITES.
     run [--continue]         (update_save, update_build) checks in2, prints
                              RESULTS, then `next` or the rebuild.
-    vet                      (nothing) after the connector part: checks in3
-                             and its results against the presses the save
-                             handed over, before step 3 writes any (S1-P21).
-    build                    (update_build) the rebuild, or the rest of it;
-                             after the connector part, the results `vet` took
-                             whose STEP3 entry landed (cland's in3, 158lz).
+    build                    (update_build) the rebuild, or the rest of it.
     part N                   (nothing) one padded `refresh_part`.
     finish sent|notsent|none (receipt) `update_finish`; empties the landing.
     fail CODE                (receipt) `update_finish` with the error.
@@ -78,10 +76,9 @@ INPUT_SWEEP_AGE_S = 3600
 #: a `made_at` this far ahead of the computer's clock is logged, not refused
 #: (coordinator answer 2 on the P05/P08 paper; 5.11's beat rule)
 CLOCK_SKEW_LOG_S = 60
-#: Q1 (a), probe C: the computer's temp folder holds the inputs only once
-#: probe C says the commit tool can write there; until then the synced
-#: folder's cache does, emptied at the end through the door's `remove`.
-HUB_INPUT_IN_TEMP = False
+#: the run's inputs land in the synced folder's cache, emptied at the end
+#: through the door's `remove` (Q1 (a); the temp-folder mode was never
+#: switched on and was removed)
 LAND_REL = "_hq/.cache/hub-in"
 #: an answer this long is saved to a file by the cloud tool
 PAD_TO = 70_000
@@ -114,15 +111,13 @@ SAVE_BUDGET_S = 50
 SAVE_SLOW_BUDGET_S = 90
 #: S1 P09: what TS's `cbeat --slow` takes as `--next`, the device's answer
 SLOW_NEXT = ("continue", "build")
-#: S1 P09 round 5 (the S2 paper's connector guard, approved by Mac
-#: coordinator 3): False sends a run whose waiting presses include one the
-#: save hands to the connector part (an inbox send, draft or other inbox
-#: press, or a "Missed something?") down today's slow path, from `c1`,
-#: before the claim, so nothing is written. A second send is a MUST class
-#: and the script path's connector end (P21) is new. Set it True in a
-#: release only after P21's connector end passes a person check on a real
-#: seat; that one line is the whole switch.
-SCRIPT_TAKES_CONNECTOR_PART = False
+#: Slimming P1 (ruling 249): the script path has no connector part. A run
+#: whose waiting presses include one the save hands to it (an inbox send,
+#: draft or other inbox press, or a "Missed something?") falls back at
+#: `c1`, before the claim, so nothing is written, and the written path
+#: does it. The branch that took them (S1-P21, never switched on for a
+#: seat) was removed; a later release that wants it back starts from the
+#: commit before the removal.
 #: the door's two preflight refusals, whose contract is "retry the SAME
 #: command" (workspace_access); a finish or fail they refuse is not the end (S8)
 DOOR_RETRY_REASONS = ("no_workspace_on_this_host", "folder_not_attached")
@@ -198,7 +193,6 @@ class Run:
                         "line": "This step runs on the computer that holds the folder."}, 2)
         self.ws = Path(str(self.ctx["vm_path"]))
         key = sha256_hex(str(self.ws.resolve()).encode("utf-8"))[:16]
-        self.key = key
         self.state_dir = _tmp_base() / ("cr-hub-" + key)
         if _unc(_tmp_base()) or _inside(self.state_dir, self.ws):  # M1: the same fence as --out
             raise Done({"ok": False, "reason": "temp_folder_inside_workspace"}, 2)
@@ -241,9 +235,14 @@ class Run:
         return ""
 
     def need_identity(self) -> None:
+        """The script's own entry check (slimming P3: one of the two identity
+        checks on this path, with run_writer's). The door's `plan_script`
+        refuses a writing verb with no writer before T5, so a run reaches
+        here without one only from a line that was not the door's."""
         if not os.environ.get("CR_WRITER_ID") or not os.environ.get("CR_WRITER_DERIVATION"):
             raise Done({"ok": False, "reason": "no_identity",
-                        "line": "Start this step with the line the door rendered, exactly as printed."}, 2)
+                        "line": "No writer was named on this line: start this step with the line "
+                                "the door rendered, exactly as printed."}, 2)
 
     # -- the run's state, outside the workspace (R5.1) --
     def state_path(self, name: str) -> Path:
@@ -273,8 +272,6 @@ class Run:
         return LAND_REL + "/" + run_id + ("/" + name if name else "")
 
     def land_dir(self) -> str:
-        if HUB_INPUT_IN_TEMP:
-            return str(_tmp_base() / ("cr-hub-in-" + self.key))
         return str(self.ws / LAND_REL)
 
     def read_input(self, run_id: str, name: str, want_sha: str = "") -> Optional[bytes]:
@@ -296,11 +293,6 @@ class Run:
             time.sleep(INPUT_POLL_S)
 
     def _input_bytes(self, run_id: str, name: str) -> Optional[bytes]:
-        if HUB_INPUT_IN_TEMP:
-            try:
-                return (Path(self.land_dir()) / run_id / name).read_bytes()
-            except OSError:
-                return None
         got = self.wa.read(self.land_rel(run_id, name), binary=True, ctx=self.ctx)
         if not isinstance(got, dict) or not got.get("ok"):
             return None
@@ -316,21 +308,6 @@ class Run:
         when no copy holding presses is left; never raises. `blank` false (the
         `boot` sweep, which has no identity) removes only."""
         left = False
-        if HUB_INPUT_IN_TEMP:
-            folder = Path(self.land_dir()) / run_id
-            for name in INPUT_NAMES:
-                try:
-                    (folder / name).unlink()
-                except FileNotFoundError:
-                    pass
-                except OSError as exc:
-                    # DEL1 (140h): a folder that refuses deletes costs one refused
-                    # delete and one line, then the run stops trying
-                    _left_in_place("hub update landing (temp)", folder / name, exc)
-                    left = True
-                    break
-            _rmdir_empty(folder, "hub update landing folder (temp)")
-            return not left
         # P05 review M2 (S1 5.5, 158d): emptied through the door, then removed.
         # A mount that refuses the delete moves the file aside, so each file,
         # an aside from an earlier run included, is first written empty; clean
@@ -430,59 +407,30 @@ class Run:
     # -- the batches on disk (R5.12) --
     def emit_batch(self, tag: str, obj: Any) -> None:
         self.lines.append(_line(tag, obj))
-        out = self.opts.get("out")
-        if not out:
-            return
-        folder = Path(out)
-        if out_refusal(folder, self.ws):
-            return
-        rid = "".join(ch for ch in str(self.opts.get("run_id") or "run") if ch.isalnum() or ch in "-_")[:80]
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            n = len(list(folder.glob("%s-%s-*.json" % (tag.lower(), rid))))
-            # named by run, opened exclusively: two runs never write one file (N11)
-            with open(folder / ("%s-%s-%03d.json" % (tag.lower(), rid, n)), "x", encoding="utf-8") as fh:
-                fh.write(json.dumps(obj, sort_keys=True))
-        except OSError:
-            pass
 
 
-#: the input file each verb reads (5.5)
-VERB_INPUT = {"claim": "in1.json", "run": "in2.json", "vet": "in3.json", "build": "in3.json"}
-SHA_RE = re.compile(r"[0-9a-f]{64}")  # always fullmatch (N4)
-RUN_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{7,79}")
+# Slimming P2: the one rule for a device line's tokens, shared with the door
+from hub_tokens import NONCE_RE, RUN_ID_RE, SHA_RE  # noqa: E402
 
 
-def fence_paths(run: "Run", verb: str) -> None:
-    """S1 P05, from P04's review (158o): the door's `plan script` checks are
-    render checks only, and a hand-typed line never passes them, so the
-    script holds the same fences itself, before it reads or writes anything:
-    no `..` in `--in` or `--out`; `--out` never inside the workspace; `--in`
-    only this run's own landing file; `--in` only with a full-digest `--sha`."""
-    for key in ("in", "out"):
-        val = run.opts.get(key)
-        if val:
-            run.opts[key] = val = _host_path(val)  # checked and used on one spelling
-        if val and ".." in Path(str(val)).parts:
-            raise Done({"ok": False, "reason": "path_dotdot", "flag": "--" + key}, 2)
-    out = run.opts.get("out")
-    why = out_refusal(Path(str(out)), run.ws) if out else ""
-    if why:
-        raise Done({"ok": False, "reason": why}, 2)
+def fence_args(run: "Run", verb: str) -> None:
+    """The device line's own checks, before anything is read or written
+    (S1 P05; slimming P2). A typed line never passes the door, so the script
+    holds the door's rule itself, from the same module: a run id, sha and
+    nonce only in `hub_tokens`' shapes, and no option the script does not
+    read (a stray `--in` or `--out` is refused, never taken as an argument)."""
+    stray = [str(a) for a in run.opts.get("args") or [] if str(a).startswith("-")]
+    if stray:
+        raise Done({"ok": False, "reason": "unknown_option", "option": stray[0][:40]}, 2)
     rid_given = str(run.opts.get("run_id") or "")
     if rid_given and not RUN_ID_RE.fullmatch(rid_given):  # N3, before any path is built from it
         raise Done({"ok": False, "reason": "bad_run_id"}, 2)
-    given = run.opts.get("in")
-    if given:
-        sha = str(run.opts.get("sha") or "")
-        if not SHA_RE.fullmatch(sha):
-            raise Done({"ok": False, "reason": "in_needs_sha", "line": "`--in` needs the file's full SHA-256."}, 2)
-        rid = str(run.opts.get("run_id") or "")
-        name = VERB_INPUT.get(verb)
-        want = (Path(run.land_dir()) / rid / name) if (rid and name) else None
-        if want is None or Path(str(given)).resolve() != want.resolve():
-            raise Done({"ok": False, "reason": "in_not_landing",
-                        "line": "`--in` is only this run's own file in the landing folder."}, 2)
+    sha = str(run.opts.get("sha") or "")
+    if sha and not SHA_RE.fullmatch(sha):
+        raise Done({"ok": False, "reason": "bad_sha", "line": "`--sha` is the input file's full SHA-256."}, 2)
+    nonce = str(run.opts.get("nonce") or "")
+    if nonce and not NONCE_RE.fullmatch(nonce):
+        raise Done({"ok": False, "reason": "bad_nonce"}, 2)
 
 
 def _tmp_base() -> Path:
@@ -553,20 +501,6 @@ def _odd_segment(path: Any) -> bool:
     the `.` of a `/./` (normpath folds it) are passed over."""
     parts = [p for p in _host_path(path).replace("\\", "/").split("/") if p and p != "."]
     return any(p.endswith((".", " ")) and not re.fullmatch(r"[A-Za-z]:", p) for p in parts)
-
-
-def out_refusal(path: Any, ws: Path) -> str:
-    """Why `--out` is refused, or "": it must be inside the computer's temp
-    folder and never inside the workspace, on any spelling of either."""
-    if _unc(path) or _unc(_tmp_base()):
-        return "out_unc"
-    if _odd_segment(path):
-        return "out_odd_segment"
-    if not _inside(path, _tmp_base()):
-        return "out_not_in_temp"
-    if _inside(path, ws):
-        return "out_inside_workspace"
-    return ""
 
 
 def _left_in_place(op: str, path: Any, exc: BaseException) -> None:
@@ -789,7 +723,7 @@ def hub_address(run: Run) -> Dict[str, Any]:
 # the rebuild (R5.7)
 # ---------------------------------------------------------------------------
 
-def rebuild(run: Run, state: Dict[str, Any], results: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def rebuild(run: Run, state: Dict[str, Any]) -> Dict[str, Any]:
     """`update_build`, stage `all` (or the part named last time), then each
     `next` while the call has time; `next: build` when it runs out. A part
     that fails is not retried. Answers what the verb prints."""
@@ -799,17 +733,13 @@ def rebuild(run: Run, state: Dict[str, Any], results: Optional[Dict[str, Any]] =
     stage = str(state.get("next_stage") or "") if tok else ""
     ran: List[str] = list(state.get("ran") or [])
     res: Dict[str, Any] = {}
-    if results is None and isinstance(state.get("pending_results"), dict):
-        results = state["pending_results"]  # N10: in3's results kept across a deferred first call
     if not tok:
         # S3: a slow call holds its first part to the slow reserve too
         if run.left() < (hop_min if run.budget >= DEVICE_SLOW_BUDGET_S else QUICK_PART_MIN_S):
-            if results is not None:
-                state["pending_results"] = results
             return _build_later(run, state, ran)
         env = run.door("writer", CH + "update_build", {
             "applied_ids": sorted(state.get("applied_ids") or []), "budget_s": run.part_budget(),
-            "results": results, "run_id": rid, "stage": "all", "workspace_root": "<WS>"})
+            "results": None, "run_id": rid, "stage": "all", "workspace_root": "<WS>"})
         got = run.result(env)
         tok = str((got or {}).get("token") or "")
         if not tok:
@@ -840,7 +770,7 @@ def rebuild(run: Run, state: Dict[str, Any], results: Optional[Dict[str, Any]] =
         end_error(run, state, str(res.get("line") or "The rebuild's last part did not answer."), "record_failed")
     parts = res.get("parts") or []
     light = res.get("light") if isinstance(res.get("light"), dict) else {}
-    state.update(phase="built", n_parts=len(parts), ran=ran, next_stage="", pending_results=None,
+    state.update(phase="built", n_parts=len(parts), ran=ran, next_stage="",
                  record_line=str(res.get("line") or ""), applied_ids=list(res.get("applied_ids") or []))
     run.save(rid, state)
     return {"parts": len(parts), "token": tok, "ran": ran, "record_ok": bool(res.get("ok")), "line": state["record_line"],
@@ -859,58 +789,6 @@ def _build_later(run: Run, state: Dict[str, Any], ran: List[str]) -> Dict[str, A
 
 #: the outcomes that count a press as applied (S4; as `_update_keep_applied`)
 APPLIED_OUTCOMES = ("applied", "already")
-
-#: S1-P21: a connector result's `outcome` is a short word (`applied`,
-#: `already`, `lapsed`, `failed`, ...), never text the run wrote at length.
-RESULT_OUTCOME_MAX = 40
-
-
-def results_problem(results: Any, handed: Optional[List[str]] = None) -> str:
-    """S1-P21 (5.4 TC): "" when the connector part's results can be used: a
-    map of choice id to result, each result a dict whose `outcome` is a short
-    word, and (when `handed` is given, the device's own list from the save)
-    every id one this run handed to the connector part. Else the reason."""
-    if not isinstance(results, dict):
-        return "results_not_a_map"
-    allowed = None if handed is None else {str(x) for x in handed}
-    for cid, res in results.items():
-        if allowed is not None and str(cid) not in allowed:
-            return "result_not_handed"
-        out = res.get("outcome") if isinstance(res, dict) else None
-        if not isinstance(out, str) or not out.strip() or len(out) > RESULT_OUTCOME_MAX:
-            return "result_without_outcome"
-    return ""
-
-
-def results_kept(c: "Cont", reads: str, rid: str, results: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
-    """S1-P21, decision 158l S4 (item 3), round 1 (158hd M2): the connector
-    part runs for several turns, past the save's margin, so its own write is
-    fenced at its end, on ownership only. A result is kept only when its
-    press, as re-listed now (cbeat's fresh `choices` read), is still waiting
-    and still carries this run's claim: a takeover shows as `claimed_by`
-    changing, an apply by anyone as `applied`. The age fence is the hand-off's
-    (`apply_run` passes the connector presses through `_keep`, before the
-    act); an age test here would leave a result whose act already happened,
-    and a left draft is drafted again. The race between this check and step
-    3's write is step 3's version pin, on the same re-list. Every other
-    result is left for the next run, which reads the press's used token
-    first (5.9), so a send that went out is answered as already sent.
-    PB13's N1 (158it): a kept press's version was read too, since step 3's
-    write is pinned to it; one listed with no version is left, never
-    written unpinned."""
-    listed = {str(d): (f, v) for d, f, v in c.docs(reads, "choices")}
-    kept: Dict[str, Any] = {}
-    left: List[str] = []
-    for cid, res in results.items():
-        f, ver = listed.get(str(cid), (None, None))
-        if (isinstance(f, dict) and f.get("applied") is not True
-                and isinstance(ver, int) and not isinstance(ver, bool)
-                and str(f.get("claimed_by") or "") == rid):
-            kept[str(cid)] = res
-        else:
-            left.append(str(cid))
-    return kept, sorted(left)
-
 
 def applied_from_batches(batches: List[Any]) -> List[str]:
     """The press ids a save's batches write as applied (5.3): ids only. Every
@@ -949,7 +827,7 @@ def v_boot(run: Run) -> Dict[str, Any]:
     run.save(nonce, state)
     return {"ok": bool(g.get("ok")) and bool(hub.get("found")), "nonce": nonce,
             "runtime": state["runtime"], "manifest_sha": state["manifest_sha"],
-            "page": state["page"], "land_dir": run.land_dir(), "land_rel": None if HUB_INPUT_IN_TEMP else LAND_REL,
+            "page": state["page"], "land_dir": run.land_dir(), "land_rel": LAND_REL,
             "guards": g, "hub_found": bool(hub.get("found")), "holder": holder, "swept": swept, "unemptied": run.unemptied,
             "next": "c1 with this answer's file"}
 
@@ -1096,121 +974,31 @@ def v_run(run: Run) -> Dict[str, Any]:
         run.save(rid, state)
         return dict(head, left=int(res.get("left") or 0), next="continue")
     if detail:
-        state["phase"] = "detail"
-        run.save(rid, state)
-        return dict(head, detail=detail, next="detail")
+        # Slimming P1: `c1` falls back before the claim when a connector press
+        # waits, so the save hands none over. One that does ends the run here;
+        # its claims lapse and the next run takes those presses on the written path.
+        end_error(run, state, "A send, draft or search reached the quick update; the next update does it.",
+                  "connector_part")
     state["phase"] = "saved"
     run.save(rid, state)
     return dict(head, **rebuild(run, state))
-
-
-def _step3_whole(writes: Any, results: Dict[str, Any], pins: Dict[str, Any]) -> bool:
-    """STEP3 as `vet` prints it: exactly one `update` of `choices/<id>` per
-    result, each pinned to that result's pin (an int), never unpinned."""
-    if not isinstance(writes, list) or len(writes) != len(results):
-        return False
-    ids = []
-    for w in writes:
-        if not isinstance(w, dict) or w.get("op") != "update" or w.get("collection") != "choices":
-            return False
-        did, ver = str(w.get("doc_id") or ""), w.get("if_version")
-        if not isinstance(ver, int) or isinstance(ver, bool) or ver != pins.get(did):
-            return False
-        ids.append(did)
-    return sorted(ids) == sorted(str(k) for k in results)
-
-
-def v_vet(run: Run) -> Dict[str, Any]:
-    """S1-P21 round 1 (158hd, S1 raised): the device's own check of the
-    connector part's results, BEFORE step 3 writes any of them on the page.
-    in3 is checked (hash, run, nonce, address, runtime, age), and each result
-    must be for a press this run's save handed to the connector part
-    (`state.detail`). A refusal writes nothing, so no press is marked applied
-    on the page that the book never takes. On its yes the results are kept
-    in the run's state for `build`, which reads in3 no more (step 3 may take
-    longer than an input's age).
-    PB13's N1 (158it): its yes also makes step 3 of `cockpit-apply-detail.md`
-    here, so no result is copied by hand and none is written before this
-    check: `apply_repin` with `status` null, each write pinned to the
-    version cbeat read for it (in3's `pins`), printed as STEP3. A result
-    with no pin, or a plan that does not answer one write per result, is
-    refused, and nothing is printed to send."""
-    run.need_identity()
-    rid = str(run.opts.get("run_id") or "")
-    state = run.load(rid)
-    if state.get("ended") or state.get("phase") != "detail":
-        raise Done({"ok": False, "reason": "not_after_detail",
-                    "line": "`vet` follows a save that said detail, once."}, 2)
-    inp, sha = check_input(run, "in3.json", state)
-    if sha in (state.get("in1_sha"), state.get("in2_sha")):
-        raise Done({"ok": False, "reason": "input_reused", "next": "fail input_failed", "run_id": rid}, 1)
-    # S1-P21: only results for presses this run handed to the connector part
-    why = results_problem(inp.get("results"), state.get("detail") or [])
-    if why:
-        raise Done({"ok": False, "reason": why, "next": "fail input_failed", "run_id": rid}, 1)
-    results = inp.get("results") if isinstance(inp.get("results"), dict) else {}
-    pins = inp.get("pins") if isinstance(inp.get("pins"), dict) else {}
-    if any(not isinstance(pins.get(k), int) or isinstance(pins.get(k), bool) for k in results):
-        raise Done({"ok": False, "reason": "result_not_pinned", "next": "fail input_failed", "run_id": rid}, 1)
-    writes: List[Any] = []
-    if results:
-        env = run.door("helper", CH + "apply_repin", {
-            "docs": [{"doc_id": k, "version": pins.get(k), "data": {"id": k}} for k in sorted(results)],
-            "results": results, "status": None, "workspace_root": "<WS>"})
-        writes = (run.result(env) or {}).get("writes")
-        if not _step3_whole(writes, results, pins):
-            raise Done({"ok": False, "reason": "step3_unplanned", "next": "fail stopped", "run_id": rid}, 1)
-    state.update(phase="vetted", in3_sha=sha, pending_results=results)
-    run.save(rid, state)
-    if writes:
-        run.emit_batch("STEP3", writes)
-    return {"ok": True, "run_id": rid, "results": sorted(results), "step3": len(writes),
-            "next": ("send STEP3 as one batch, then " if writes else "")
-            + "re-list this run's claims and cland, then its build line (run %s)" % rid}
 
 
 def v_build(run: Run) -> Dict[str, Any]:
     run.need_identity()
     rid = str(run.opts.get("run_id") or "")
     state = run.load(rid)
-    if not state.get("ended") and state.get("phase") == "detail":
-        # S1-P21 round 1: results are taken only once `vet` has checked them, before step 3
-        raise Done({"ok": False, "reason": "not_vetted", "run_id": rid,
-                    "line": "After the connector part, `vet` checks its results before step 3 and `build`."}, 2)
-    if state.get("ended") or state.get("phase") not in ("build", "vetted", "saved"):
+    if state.get("ended") or state.get("phase") not in ("build", "saved"):
         raise Done({"ok": False, "reason": "nothing_to_build",
-                    "line": "`build` follows a claim or save that said build, or `vet`."}, 2)
-    if state.get("phase") == "vetted" and not str(run.opts.get("sha") or ""):
-        # 158lz: after STEP3, `cland` reads what landed and commits it as build's in3
-        raise Done({"ok": False, "reason": "not_landed", "run_id": rid,
-                    "line": "After STEP3, `cland` reads what landed; `build` takes its in3."}, 2)
+                    "line": "`build` follows a claim or save that said build."}, 2)
     # S1 P09 (158lw): every build takes a fresh in3 of this run (run, nonce,
-    # page, runtime, age), never in1, in2 or the last build's in3. After the
-    # connector part it is cland's, naming the vetted results that landed
-    # (158lz); after a build that said `build` (TS, `cbeat --slow`) it
-    # carries none, and the rebuild goes on with the results it kept.
-    results = None
-    inp, sha = check_input(run, "in3.json", state)
+    # page, runtime, age), never in1, in2 or the last build's in3: TS's
+    # (`cbeat --slow --next build`), which carries no results.
+    _inp, sha = check_input(run, "in3.json", state)
     if sha in (state.get("in1_sha"), state.get("in2_sha"), state.get("in3_sha")):
         raise Done({"ok": False, "reason": "input_reused", "next": "fail input_failed", "run_id": rid}, 1)
-    if state.get("phase") == "vetted":
-        _take_landed(run, rid, state, inp)
     state["in3_sha"] = sha
-    return dict({"ok": True, "run_id": rid}, **rebuild(run, state, results))
-
-
-def _take_landed(run: Run, rid: str, state: Dict[str, Any], inp: Dict[str, Any]) -> None:
-    """158lz: after STEP3, `build` takes only the results whose STEP3 entry
-    landed on the page, as `cland` re-listed them (its in3's `landed`). A
-    press whose entry was refused is not counted applied in this run's
-    receipt, so the next run takes it up again (`cland` gave its claim
-    back). `landed` must be results `vet` took."""
-    landed = inp.get("landed")
-    pend = state.get("pending_results") if isinstance(state.get("pending_results"), dict) else {}
-    if not isinstance(landed, list) or any(not isinstance(k, str) or k not in pend for k in landed):
-        raise Done({"ok": False, "reason": "landed_not_vetted", "next": "fail input_failed", "run_id": rid}, 1)
-    state.update(phase="build", pending_results={k: pend[k] for k in sorted(set(landed))})
-    run.save(rid, state)
+    return dict({"ok": True, "run_id": rid}, **rebuild(run, state))
 
 
 def v_part(run: Run) -> Tuple[Dict[str, Any], str]:
@@ -1296,16 +1084,16 @@ def v_stop(run: Run) -> Dict[str, Any]:
     return {"ok": bool(env.get("ok")), "stopped": code, "line": Run.said_no(env) if not env.get("ok") else ""}
 
 
-VERBS = {"boot": v_boot, "claim": v_claim, "run": v_run, "vet": v_vet, "build": v_build, "finish": v_finish,
+VERBS = {"boot": v_boot, "claim": v_claim, "run": v_run, "build": v_build, "finish": v_finish,
          "fail": v_fail, "stop": v_stop}
 
 
 #: what `parse` reads: a flag and the option its value sets, and the
 #: switches. TURNLIST1 reads these to check that each container line in the
 #: turn file passes only options its verb reads (158lw).
-PARSE_FLAGS = {"--in": "in", "--sha": "sha", "--out": "out", "--run-id": "run_id", "--nonce": "nonce",
+PARSE_FLAGS = {"--sha": "sha", "--run-id": "run_id", "--nonce": "nonce",
                "--boot": "boot", "--reads": "reads", "--page": "page", "--token": "token", "--parts": "parts",
-               "--results": "results", "--base": "base", "--next": "next", "--vetted": "vetted"}
+               "--base": "base", "--next": "next"}
 PARSE_SWITCHES = {"--again": "again", "--continue": "continue", "--reclaim": "reclaim", "--slow": "slow"}
 
 
@@ -1360,7 +1148,7 @@ def cont_path_refusal(path: Any, land_dir: Any = "") -> str:
 
 #: 158gi: a `DEVICE` line's flags as `plan_script`'s `--json` keys. Only
 #: these cross; anything else is refused, never dropped or guessed.
-DEVICE_JSON_KEYS = {"--run-id": "run_id", "--sha": "sha", "--in": "in", "--out": "out", "--nonce": "nonce"}
+DEVICE_JSON_KEYS = {"--run-id": "run_id", "--sha": "sha", "--nonce": "nonce"}
 DEVICE_JSON_SWITCHES = {"--again": "again", "--continue": "continue"}
 
 
@@ -1499,22 +1287,6 @@ def _saved_texts(raw: str) -> List[str]:
     if not (isinstance(val, list) and val and all(isinstance(b, dict) and "type" in b for b in val)):
         return [raw]
     return [b["text"] for b in val if b.get("type") == "text" and isinstance(b.get("text"), str)]
-
-
-def _read_step3(raw: str) -> Any:
-    """STEP3's writes from the file the turn names with `--vetted`: the JSON
-    after `STEP3`, as vet printed it, or (cr1#2178) the whole saved answer,
-    in which the STEP3 line is found. Raises ValueError when there is none."""
-    for text in _saved_texts(raw):
-        t = text.strip()
-        lines = [ln.strip() for ln in t.splitlines()]
-        tagged = [ln[len("STEP3"):].strip() for ln in lines if ln.startswith("STEP3")]
-        for cand in tagged or [t]:
-            try:
-                return json.loads(cand)
-            except ValueError:
-                continue
-    raise ValueError("no STEP3")
 
 
 def _read_boot(path: str) -> Optional[Dict[str, Any]]:
@@ -1687,9 +1459,9 @@ def c_c1(c: Cont) -> Dict[str, Any]:
         # unreadable keeps today's stop.
         if not c.ch.page_read_versions(reads).get("answered"):
             return {"ok": True, "fallback": True, "reason": "reads_not_saved"}
-        # (2) The connector guard (SCRIPT_TAKES_CONNECTOR_PART).
+        # (2) The connector guard: the script path has no connector part (P1).
         held = connector_presses(c, reads)
-        if held and not SCRIPT_TAKES_CONNECTOR_PART:
+        if held:
             return {"ok": True, "fallback": True, "reason": "connector_part", "presses": len(held)}
         out = c.base / "start" / nonce
         # 158gh MUST 1: the script path's claim (its limits and first beat), who
@@ -1728,7 +1500,7 @@ def c_c1(c: Cont) -> Dict[str, Any]:
                 Path(cf).write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
     waiting, page_actions = _press_sets(c, reads)
     held_back = 0
-    if reclaim and not SCRIPT_TAKES_CONNECTOR_PART:
+    if reclaim:
         # Train update-1 review M3 (158np): a reclaim follows a claim already
         # written, so it cannot fall back; a send, draft or "Missed something?"
         # pressed since T3 is left out of this in1, unclaimed, and the next run
@@ -1759,6 +1531,15 @@ def c_c1(c: Cont) -> Dict[str, Any]:
         c.device("claim", "--again", "--run-id", rid, "--sha", sha)
     else:
         c.device("claim", "--run-id", rid, "--sha", sha)
+        if c.lines and c.lines[-1].startswith("DEVICE_REFUSED "):
+            # Slimming P3: the door would not render the device claim (no
+            # writer to name, for one). Nothing is on the page or the computer
+            # yet, so this falls back here, and CLAIM is never printed: the
+            # refusal lands before T5 by the script's answer, not by the turn
+            # list's DEVICE_REFUSED rule alone.
+            why = json.loads(c.lines[-1].partition(" ")[2]).get("reason")
+            c.lines = [ln for ln in c.lines if ln.partition(" ")[0] not in ("CLAIM", "LATER", "COMMIT")]
+            return {"ok": True, "fallback": True, "reason": "device_refused:" + str(why)}
     return {"ok": True, "run_id": rid, "waiting": len(waiting), "page_actions": len(page_actions),
             "sends": body.get("sends") or "", "held_back": held_back, "next": "send CLAIM alone; on its yes, LATER, COMMIT, then the DEVICE line"
             if not reclaim else "COMMIT, then the DEVICE line"}
@@ -1784,15 +1565,6 @@ def c_c2(c: Cont) -> Dict[str, Any]:
     return {"ok": True, "run_id": rid, "waiting": len(waiting), "next": "COMMIT, then the DEVICE line"}
 
 
-#: S1-P21 round 1 (158hd M1): cbeat's own refusals of its reads folder
-CBEAT_READS_LINES = {
-    "no_choices_read": "Re-list `choices` (applied == false) after the connector part, into a new folder, for cbeat.",
-    "reads_not_fresh": "cbeat needs the re-list made after the connector part, never a folder c1 or c2 read.",
-}
-CBEAT_READS_NEXT = ("re-list status and choices (applied == false) into a new folder, then cbeat again; "
-                    "if that cannot be done, light-guard, then fail stopped")
-
-
 def _reads_used(state: Dict[str, Any], reads: str) -> None:
     """Record a reads folder a container verb used (c1, c2), by its place."""
     seen = [str(x) for x in state.get("reads_seen") or []]
@@ -1802,205 +1574,26 @@ def _reads_used(state: Dict[str, Any], reads: str) -> None:
 
 
 def c_cbeat(c: Cont) -> Dict[str, Any]:
-    """The connector part's end (5.4 TC): this run's light, then the results
-    file `--results` names, checked (`results_problem`) and fenced on the
-    re-listed claims (`results_kept`, S1-P21). Prints KEEP: the results step
-    3 of `cockpit-apply-detail.md` writes, and the presses left for the next
-    run; then the light's beat (P07's `update_beat`: one pinned `update` of
-    `status/update`, printed as a BATCH to send first; none when the light
-    was read with no version); then in3 with the kept results only, for the
-    device's `vet`, which checks them before step 3 writes any (158hd S1).
-    Round 1 (158hd M1): the reads are the re-list made after the connector
-    part. A folder whose answers do not include the `choices` re-list is
-    refused (`no_choices_read`), so the fence never runs on nothing and
-    leaves every result; so is a folder c1 or c2 already read
-    (`reads_not_fresh`), which shows the presses as they were before the act.
-    A refused beat is read again at the next verb, which stands down by
-    `beat_refused_next` (`_own_light`). With `--slow` (TS, S1 P09's 158lw)
-    it makes the slow call instead (`c_slow_call`), after the light check."""
+    """TS's slow call (S1 P09, 158lw): `cbeat --slow --next <continue|build>`.
+    This run's light first (`_own_light`, P07's `beat_refused_next`), from the
+    fresh read `--reads` names; another run's stands down. Then `c_slow_call`.
+    Slimming P1: the connector part's end (results, KEEP, vet) was removed with
+    it, so without `--slow` nothing is read and nothing is printed."""
     rid = str(c.opts.get("run_id") or "")
     state = c.load(rid)
     if not state:
         return {"ok": False, "reason": "not_after_c1"}
+    if not c.opts.get("slow"):
+        return {"ok": False, "reason": "slow_only",
+                "line": "`cbeat` makes the slow call only: `cbeat --slow --next continue|build`."}
     folder = str(c.opts.get("reads") or "")
     if not folder:
         return stand_down(c, rid, "light_not_this_runs")
     c.fence(folder, "--reads", state.get("land_dir") or "")
-    # the reads' answer text (stdin) saved beside them: the light's version,
-    # which the beat is pinned to (no version, no beat), and the re-list's
     reads = c.reads(state.get("land_dir") or "")
     if _own_light(c, reads, rid) is None:
         return stand_down(c, rid, "light_not_this_runs")
-    # S1 P09 (158lw): TS's slow call reads a fresh light read and no re-list,
-    # so it goes its own way here, before the connector part's checks below
-    if c.opts.get("slow"):
-        return c_slow_call(c, rid, state, reads)
-    if _norm(folder) in [str(x) for x in state.get("reads_seen") or []]:
-        return {"ok": False, "reason": "reads_not_fresh", "line": CBEAT_READS_LINES["reads_not_fresh"],
-                "next": CBEAT_READS_NEXT}
-    if "choices" not in (c.ch.page_read_versions(reads).get("answered") or []):
-        return {"ok": False, "reason": "no_choices_read", "line": CBEAT_READS_LINES["no_choices_read"],
-                "next": CBEAT_READS_NEXT}
-    try:
-        results = json.loads(Path(str(c.opts.get("results") or "")).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        results = None
-    if not isinstance(results, dict):
-        return {"ok": False, "reason": "no_results", "line": "Name the file the connector part's results were saved to."}
-    why = results_problem(results)
-    if why:
-        return {"ok": False, "reason": why, "line": "Each result is the one the connector part's call answered."}
-    kept, left = results_kept(c, reads, rid, results)
-    keep_file = c.base / "stage" / rid / "kept-results.json"
-    keep_file.parent.mkdir(parents=True, exist_ok=True)
-    keep_file.write_text(json.dumps(kept, sort_keys=True), encoding="utf-8")
-    c.emit("KEEP", {"file": str(keep_file), "kept": sorted(kept), "left": left})
-    light_v = next(((f, v) for d, f, v in c.docs(reads, "status") if d == "update"), ({}, None))
-    n_beat = int(state.get("beat_n") or 0) + 1
-    beat = c.ch.update_beat({"data": light_v[0], "version": light_v[1]}, rid, n_beat)
-    if beat:
-        c.emit("BATCH", [beat])
-        state = dict(state, beat_n=n_beat)
-    body = {"made_at": _iso(), "manifest_sha": state["manifest_sha"], "nonce": state["nonce"], "page": state["page"],
-            "results": kept, "run_id": rid}
-    # PB13's N1 (158it): the re-list's version of each kept press, which the
-    # device's `vet` pins step 3's writes to, on its yes only
-    body["pins"] = {d: v for d, _f, v in c.docs(reads, "choices") if d in kept}
-    sha = _commit(c, state, rid, "in3.json", body)
-    _reads_used(state, reads)  # 158lz: cland's re-list is made after STEP3, never this one
-    c.save(rid, dict(state, in3_sha=sha))
-    c.device("vet", "--run-id", rid, "--sha", sha)
-    return {"ok": True, "run_id": rid, "results": len(kept), "left": left, "beat": bool(beat),
-            "next": ("send the beat's BATCH, then " if beat else "")
-            + "COMMIT, then the DEVICE vet line; its yes prints STEP3 (step 3, pinned to this re-list), "
-              "then the re-list after it and cland, for run " + rid}
-
-
-def _vetted_results(c: Cont, rid: str, state: Dict[str, Any], path: str) -> Optional[Dict[str, Any]]:
-    """158nl+ (new1's A and B on 4ba9953b0, raised to MUST): the results vet
-    passed, shown by the STEP3 it printed on its yes. The container cannot
-    see the device's state, so the turn saves STEP3's writes, as vet printed
-    them, to a file and names it (`--vetted`). They must be the very plan vet
-    makes from cbeat's in3 (staged here, checked by its hash): one update of
-    `choices/<id>` per result, pinned to in3's pin, carrying that result.
-    Answers in3's results, or None: no STEP3 (cland before vet, or after its
-    refusal), or one that is not vet's. With no results vet prints no
-    STEP3, and none is needed."""
-    try:
-        data = (c.base / "stage" / rid / "in3.json").read_bytes()
-        in3 = json.loads(data.decode("utf-8")) if sha256_hex(data) == str(state.get("in3_sha") or "") else None
-    except (OSError, UnicodeDecodeError, ValueError):
-        in3 = None
-    if not isinstance(in3, dict) or not isinstance(in3.get("results"), dict):
-        return None
-    results = in3["results"]
-    pins = in3.get("pins") if isinstance(in3.get("pins"), dict) else {}
-    if not results:
-        return results
-    try:
-        step3 = _read_step3(Path(path).read_text(encoding="utf-8") if path else "")
-    except (OSError, ValueError):
-        return None
-    if not _step3_whole(step3, results, pins):
-        return None
-    if any((w.get("data") or {}).get("result") != results.get(str(w.get("doc_id"))) for w in step3):
-        return None
-    return results
-
-
-#: 158lz: cland's own refusals of its reads folder
-CLAND_READS_LINES = {
-    "no_choices_read": "Re-list `choices` (this run's claims) after STEP3 was sent, into a new folder, for cland.",
-    "reads_not_fresh": "cland needs the re-list made after STEP3, never a folder c1, c2 or cbeat read.",
-    "not_vetted": "cland follows vet's yes: save STEP3, as vet printed it, to a file and name it with --vetted. "
-                  "Nothing was written and this run's claims stay; with no STEP3, vet first.",
-}
-
-
-def c_cland(c: Cont) -> Dict[str, Any]:
-    """158lz MUST: what STEP3 landed. The reads are the re-list of this run's
-    claims, made after STEP3 was sent (and any entry the page refused sent
-    again without it), into a new folder. A kept result landed when its press
-    shows it: applied, with this very result, and still this run's. Every
-    other kept result is left: never counted applied in this run's receipt.
-    158nl (PB13's S1 on 4ba9953b0, raised to MUST): every kept press is one
-    TC1 acted on (the send went out, or the draft was made), so its claim is
-    never given back: a released press would read as never touched, so the
-    page's Undo would delete it and the next run would draft it again.
-    Instead, its entry is written ONCE more, pinned to this re-list's version
-    (RELAND, from `apply_repin` with the kept result), and the turn re-lists
-    and runs cland again. That second pass never re-lands. A press whose
-    entry is refused again keeps this run's claim, which lapses as before.
-    One another run holds is that run's. 158nl+ (new1's A and B): cland
-    reads the results vet passed, never cbeat's KEEP file, and only with the
-    STEP3 vet printed (`_vetted_results`); cland before vet, or after vet's
-    refusal, is refused (`not_vetted`) and writes nothing, so it neither
-    re-lands a result vet never passed nor moves a press vet's STEP3 is
-    pinned to. The in3 (build's fresh one, 158lw)
-    is committed only on the pass that prints no RELAND, and names the
-    landed ids only, so the receipt counts no press whose result is not on
-    the page."""
-    rid = str(c.opts.get("run_id") or "")
-    state = c.load(rid)
-    if not state:
-        return {"ok": False, "reason": "not_after_c1"}
-    if not state.get("in3_sha"):
-        return {"ok": False, "reason": "not_after_cbeat", "line": "`cland` follows cbeat, vet and STEP3."}
-    folder = str(c.opts.get("reads") or "")
-    if not folder:
-        return stand_down(c, rid, "light_not_this_runs")
-    c.fence(folder, "--reads", state.get("land_dir") or "")
-    seen = [str(x) for x in state.get("reads_seen") or []]
-    if _norm(folder) in seen:
-        return {"ok": False, "reason": "reads_not_fresh", "line": CLAND_READS_LINES["reads_not_fresh"]}
-    reads = c.reads(state.get("land_dir") or "")
-    if _own_light(c, reads, rid) is None:  # PB13 S2: cland stands down on another run's light
-        return stand_down(c, rid, "light_not_this_runs")
-    answered = c.ch.page_read_versions(reads).get("answered") or []
-    if "choices" not in answered:
-        return {"ok": False, "reason": "no_choices_read", "line": CLAND_READS_LINES["no_choices_read"]}
-    # 158nl+ (new1's A and B): only what vet passed, by the STEP3 it printed;
-    # with none, nothing is written and the claims stay, so vet can still run
-    kept = _vetted_results(c, rid, state, str(c.opts.get("vetted") or ""))
-    if kept is None:
-        _reads_used(state, reads)
-        c.save(rid, state)
-        return {"ok": False, "reason": "not_vetted", "line": CLAND_READS_LINES["not_vetted"]}
-    listed = {str(d): (f, v) for d, f, v in c.docs(reads, "choices")}
-    landed: List[str] = []
-    left: List[str] = []
-    pins: Dict[str, Any] = {}
-    reland_done = state.get("reland_done") is True
-    for cid in sorted(kept):
-        f, ver = listed.get(cid, (None, None))
-        mine = isinstance(f, dict) and str(f.get("claimed_by") or "") == rid
-        if mine and f.get("applied") is True and f.get("result") == kept[cid]:
-            landed.append(cid)
-            continue
-        left.append(cid)
-        if (not reland_done and mine and f.get("applied") is not True
-                and isinstance(ver, int) and not isinstance(ver, bool)):
-            pins[cid] = ver
-    c.emit("LANDED", {"landed": landed, "left": left})
-    _reads_used(state, reads)
-    if pins:
-        relanding = {k: kept[k] for k in sorted(pins)}
-        plan = c.ch.apply_repin(docs=[{"doc_id": k, "version": pins[k], "data": {"id": k}} for k in sorted(pins)],
-                                results=relanding, status=None)
-        writes = plan.get("writes") if isinstance(plan, dict) else None
-        if _step3_whole(writes, relanding, pins):
-            c.emit("RELAND", writes)
-            c.save(rid, dict(state, reland_done=True))
-            return {"ok": True, "run_id": rid, "landed": len(landed), "left": left, "reland": sorted(pins),
-                    "next": "send RELAND as one batch, then re-list this run's claims into a fresh folder "
-                            "and cland again (its second answer never re-lands)"}
-    body = {"landed": landed, "made_at": _iso(), "manifest_sha": state["manifest_sha"], "nonce": state["nonce"],
-            "page": state["page"], "run_id": rid}
-    sha = _commit(c, state, rid, "in3.json", body)
-    c.save(rid, dict(state, in3_sha=sha))
-    c.device("build", "--run-id", rid, "--sha", sha)
-    return {"ok": True, "run_id": rid, "landed": len(landed), "left": left,
-            "next": "COMMIT, then the DEVICE build line"}
+    return c_slow_call(c, rid, state, reads)
 
 
 def c_slow_call(c: Cont, rid: str, state: Dict[str, Any], reads: str) -> Dict[str, Any]:
@@ -2013,8 +1606,8 @@ def c_slow_call(c: Cont, rid: str, state: Dict[str, Any], reads: str) -> Dict[st
     the last in2's presses, with a new time, the light just read and the next
     hop, so many slow calls never meet in2's age limit. When the rebuild said
     `build`, it is `build` on a new in3 with no results. `hop` keeps two calls
-    inside one second from making the same bytes (new1's S1). It reads no
-    connector results and makes no other line."""
+    inside one second from making the same bytes (new1's S1). It makes no
+    other line."""
     nxt = str(c.opts.get("next") or "")
     if nxt not in SLOW_NEXT:
         return {"ok": False, "reason": "slow_next",
@@ -2106,7 +1699,7 @@ def c_light_guard(c: Cont) -> Dict[str, Any]:
     return {"ok": True, "set_light": True, "run_id": rid, "next": "set the LIGHT the device printed on status/update"}
 
 
-CONTAINER_VERBS = {"reads-dir": c_reads_dir, "c1": c_c1, "c2": c_c2, "cbeat": c_cbeat, "cland": c_cland,
+CONTAINER_VERBS = {"reads-dir": c_reads_dir, "c1": c_c1, "c2": c_c2, "cbeat": c_cbeat,
                    "c3": c_c3, "light-guard": c_light_guard}
 
 
@@ -2141,7 +1734,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     run: Optional[Run] = None
     try:
         run = Run(verb, opts)
-        fence_paths(run, verb)
+        fence_args(run, verb)
         if verb == "part":
             _ans, raw = v_part(run)
             sys.stdout.write(_pad(raw + "\n"))

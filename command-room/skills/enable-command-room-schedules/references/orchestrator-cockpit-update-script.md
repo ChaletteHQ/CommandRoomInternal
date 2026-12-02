@@ -88,25 +88,12 @@ Send `WRITES` as ONE `batch`. Refused because a document changed: make reads 4 t
 2. **T10:** when it printed a `BEAT`, send it as ONE `batch` (refused: the light is another run's; reply "Another update is running now; this one stopped without changing anything." and STOP). `COMMIT` as at T6. Paste its `DEVICE_LINE` (`run`). Its answer prints `RESULTS` and one `next`:
    - `done`, or the rebuild already ran: go to TP.
    - `continue` or `build`: TR.
-   - `detail`: TC.
 
 ## TR to TX: the slow calls, only at `next: continue` or `build`
 
 1. **TR:** send `RESULTS` as ONE `batch`; `list` on `status` into a fresh `<reads>`.
 2. **TS:** `PREFIX python3 shared/scripts/hub_update.py cbeat --slow --next <the device's next: continue or build> --run-id <run id> --reads "<reads>"`, with that read's answer on stdin. Send the slow mark's `BATCH`, when it printed one, as ONE `batch` (refused: the light is another run's; reply as at T10 and STOP).
-3. **TX:** its `COMMIT` as at T6 (a fresh in2 for `continue`, a new in3 for `build`), then its `DEVICE_LINE` (`run --continue` or `build`). Its `next` decides again: `continue` or `build` back to TR, at most one slow call a turn; `detail` to TC; else TP.
-
-## TC: the connector part, only at `next: detail`
-
-From T10 or TX, never through TS (`cbeat --slow` takes only `continue` or `build`). First send any `RESULTS` not yet sent as ONE `batch`.
-
-1. **TC1, the act.** Follow `skills/enable-command-room-schedules/references/cockpit-apply-detail.md` step 1 only, for the connector ids the `RESULTS` named, with this run's id. Never its steps 2, 3 or 4: the computer makes step 3's writes at TC5, and writes the light and the receipt itself. Save each choice's result as it came, one JSON object `{<choice id>: <its result>}`, as `results.json` in the new folder `PREFIX python3 shared/scripts/hub_update.py reads-dir` makes for it (its `reads`), where no page read is ever saved: that file is `<results file>`.
-2. **TC2, the re-list, after TC1's last connector call.** `list` on `status`, and `query` on `choices`: `where: [["claimed_by", "==", "<run id>"], ["applied", "==", false]]`, `limit: 50`, into a fresh `<reads>`. These are this run's own claims, never read 4's window, so a press TC1 acted on is never left out and done again.
-3. **TC3, `cbeat`.** `PREFIX python3 shared/scripts/hub_update.py cbeat --run-id <run id> --reads "<reads>" --results "<results file>"`, with TC2's answers on stdin. It prints `KEEP` (the results kept, and those `left` for the next run), any `BATCH` (the beat), one `COMMIT` and a `DEVICE_LINE` (`vet`). Answered `no_choices_read` or `reads_not_fresh`: TC2 again, then TC3, once; a second refusal goes to the error path.
-4. **TC4, `vet`.** Send the beat's `BATCH` as ONE `batch` (refused: the light is another run's; reply as at T10 and STOP). `COMMIT` as at T6, then paste the `DEVICE_LINE` (`vet`) into `device_bash`. Not `ok: true`: the error path, and nothing is sent for step 3.
-5. **TC5, step 3, only on vet's yes.** Its answer prints `STEP3` when a result was kept: step 3 of `cockpit-apply-detail.md`, made on the computer from the kept results, each write pinned to TC2's version. First save its writes, exactly as printed (the JSON after `STEP3`), as `step3.json` beside `<results file>`: that file is `<step3 file>`, which cland checks against vet's own plan (with no `STEP3`, there is none, and cland needs none). Send it as ONE `batch`, exactly as it came; never write a result by hand. One refused on a named document is sent again WITHOUT that entry, once per named entry.
-6. **TC6, what landed, after TC5.** `list` on `status`, and `query` on `choices`: `where: [["claimed_by", "==", "<run id>"]]`, `limit: 50`, into a fresh `<reads>`, then `PREFIX python3 shared/scripts/hub_update.py cland --run-id <run id> --reads "<reads>" --vetted "<step3 file>"` with those answers on stdin. It prints `LANDED`, then either `RELAND` or one `COMMIT` and a `DEVICE_LINE` (`build`). `RELAND` writes once more each entry the page refused, pinned to this re-list. Send it as ONE `batch`, exactly as it came (an entry refused again is left as it is, never sent a third time), then make the same two reads into a fresh `<reads>` and run that `cland` line again; its second answer never prints `RELAND`. Then `COMMIT` as at T6. Answered `not_vetted`: nothing was written and this run's claims stay; vet's yes and its saved `STEP3` come first (TC4, TC5), then TC6 again.
-7. **TC7, `build`.** Paste `cland`'s `DEVICE_LINE` (`build`) into `device_bash`: it counts only the results that landed. Its `next` decides as at TX.
+3. **TX:** its `COMMIT` as at T6 (a fresh in2 for `continue`, a new in3 for `build`), then its `DEVICE_LINE` (`run --continue` or `build`). Its `next` decides again: `continue` or `build` back to TR, at most one slow call a turn; else TP.
 
 ## TP to TU: the rebuild's parts
 

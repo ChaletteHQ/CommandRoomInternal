@@ -333,6 +333,16 @@
     "required": [["retracts_seq"], ["note_commitment_id"], ["source_ref"]],
     "properties": {"retracts_seq": "number", "note_commitment_id": "string", "undone_by": "string", "reason": "string", "source_ref": "string"}
   },
+  "time_planned": {
+    "description": "Time the owner planned for one open item on the Hub's Week (cr1#2210, S7 5.12's planner store). WRITTEN ONLY by commitment_state.plan_time, from the Apply run's planned move (a snooze row carrying plan, at and mins). The item's due date, hides and lists are never touched: the original due date stays the source of truth. plan_commitment_id names the item under its own key, never commitment_id, so a plan is not a hand on the item. Stamped brain_batch_id (hubplan:<plan>) and brain_change_class time_planned, so the plan's Put it back takes it back. Read by commitment_state.plan_blocks for the Week board's planned blocks.",
+    "required": [["plan_commitment_id"], ["plan_day"], ["plan_at"], ["plan_minutes"], ["brain_batch_id"], ["brain_change_class"], ["source_ref"]],
+    "properties": {"plan_commitment_id": "string", "plan_day": "string", "plan_at": "string", "plan_minutes": "number", "planned_by": "string", "brain_batch_id": "string", "brain_change_class": "string", "source_ref": "string"}
+  },
+  "time_plan_removed": {
+    "description": "Takes back one time_planned row (cr1#2210). WRITTEN ONLY by commitment_state.remove_time_plan, reached from the brain_undo time_planned reverser (the plan's Put it back, the owner's undo). removes_seq names the row, which stays in history; commitment_state.plan_blocks leaves it out. source_ref is synthesized (undo:<skill>:seq:<n>), never null.",
+    "required": [["removes_seq"], ["plan_commitment_id"], ["source_ref"]],
+    "properties": {"removes_seq": "number", "plan_commitment_id": "string", "undone_by": "string", "source_ref": "string"}
+  },
   "bring_in_item": {
     "description": "One item a bring-in batch copied into a project folder (action copied, dest_rel the copy) or left at its source because no project took it (action left_at_source; the bring-in log carries the pile's row) (cr1#1586). WRITTEN ONLY by bring_in.accept, after the owner accepted the whole batch's preview, stamped brain_batch_id and brain_change_class (bring_in_copy or bring_in_left_at_source). A linked item is a note row (data.via bring_in_link) instead. source_ref names the source (file:<path>, export:<archive>#<member>); the source is never moved or changed.",
     "required": [["action"], ["source_ref"], ["brain_batch_id"], ["brain_change_class"]],

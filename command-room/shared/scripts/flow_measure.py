@@ -323,7 +323,7 @@ def _reason(d: dict) -> str:
 _FALLBACK_MACHINE_SOURCES: frozenset = frozenset({
     "reconcile-sent", "reconcile-chat", "reconcile-inbound",
     "inbound-mail",  # cr1#664
-    "maintenance", "session-sweep", "cleanup",
+    "maintenance", "session-sweep", "cleanup",  # session-sweep: retired (cr1#2186), old rows
     "review-expiry", "age-out", "identity-reconcile",
     "deal-signals", "dormant-customer-scan", "dormant-scan",
     "calendar-close", "binding-gauge", "lifecycle", "automation-scanner",

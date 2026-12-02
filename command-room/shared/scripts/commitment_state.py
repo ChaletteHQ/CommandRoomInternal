@@ -580,6 +580,151 @@ def plan_fields(plan) -> dict:
     return {"plan_at": at, "plan_minutes": int(mins)}
 
 
+# cr1#2210 (owner, 2026-11-27: "the original due date remains the source of
+# truth"; S7 5.12's planner store): time planned for an item on the Week is
+# its own row, never a date move. `plan_time` appends ONE `time_planned` row
+# (the day, the time of day, the length, the plan's batch); the item keeps
+# its due date and stays on every list. The row names the item under its own
+# key (`plan_commitment_id`), never `commitment_id`, so a plan is not a hand
+# on the item for any other reader: not a touch, not a move, not activity.
+# Take back (the plan's batch through `brain_undo.REVERSERS["time_planned"]`)
+# APPENDS one `time_plan_removed` naming the row by seq; the row stays in
+# history. `plan_blocks` is the one reader.
+TIME_PLANNED_TYPE = "time_planned"
+TIME_PLAN_REMOVED_TYPE = "time_plan_removed"
+TIME_PLAN_CLASS = "time_planned"
+_PLAN_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def plan_blocks(events) -> dict:
+    """READ. cr1#2210: `{commitment id: {day, at, minutes, batch, seq}}`, the
+    newest `time_planned` row for each item that no `time_plan_removed`
+    takes back. An item whose newest plan was taken back shows the plan
+    before it, if that one stands. Pure over `events`; never writes.
+
+    Review S1 of #2317: a take back names its row by seq AND item
+    (`removes_seq`, `plan_commitment_id`), so a seq two computers handed out
+    twice never hides another item's block."""
+    removed = set()
+    rows = []
+    for ev in events or []:
+        if not isinstance(ev, dict):
+            continue
+        d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+        if ev.get("type") == TIME_PLAN_REMOVED_TYPE and isinstance(d.get("removes_seq"), int):
+            removed.add((d["removes_seq"], str(d.get("plan_commitment_id") or "")))
+        elif ev.get("type") == TIME_PLANNED_TYPE and isinstance(ev.get("seq"), int):
+            rows.append(ev)
+    out: dict = {}
+    for ev in rows:
+        d = ev["data"]
+        cid = str(d.get("plan_commitment_id") or "")
+        if (ev["seq"], cid) in removed:
+            continue
+        day = str(d.get("plan_day") or "")
+        try:
+            f = plan_fields({"at": d.get("plan_at"), "minutes": d.get("plan_minutes")})
+        except ValueError:
+            continue
+        if not cid or not _PLAN_DAY_RE.match(day):
+            continue
+        if cid not in out or ev["seq"] > out[cid]["seq"]:
+            out[cid] = {"day": day, "at": f["plan_at"], "minutes": f["plan_minutes"],
+                        "batch": str(d.get("brain_batch_id") or ""), "seq": ev["seq"]}
+    return out
+
+
+def plan_time(workspace_root, commitment_id, *, day: str, plan: dict, actor_id: str,
+              source_skill: str, brain_batch_id: str) -> dict:
+    """WRITE. cr1#2210: plan time for one OPEN item on the Week, and nothing
+    else: ONE `time_planned` row (`plan_day`, `plan_at`, `plan_minutes`, the
+    plan's batch with change class `time_planned`, so the plan's Put it back
+    takes it back). The item's due date, its hides and its lists are not
+    touched. Raises ValueError, before the lock, on a day or a time this
+    cannot read. Answers:
+      `planned`   the row landed (`seq`);
+      `already`   the item's standing plan is this same time in this same
+                  plan: nothing is written (a second Apply of one press);
+      `not_open`  the item is closed or unknown: nothing is written."""
+    from pathlib import Path as _Path
+    from atomic_write import events_write_section as events_writer_lock  # LEASE3
+    from cru_match import _commitment_id, load_open_commitments
+    from event_gate import append_event
+    from events_io import load_all
+
+    day = str(day or "")
+    if not _PLAN_DAY_RE.match(day):
+        raise ValueError("a planned day is YYYY-MM-DD")
+    datetime.date.fromisoformat(day)
+    f = plan_fields(plan)
+    if not f:
+        raise ValueError("a planned time is {at, minutes}")
+    cid = str(commitment_id or "")
+    batch = str(brain_batch_id or "")
+    if not cid or not batch:
+        raise ValueError("a planned time names its item and its plan's batch")
+    events_path = _Path(workspace_root) / "_hq" / "data" / "events.jsonl"
+    with events_writer_lock(events_path, holder=f"plan_time:{source_skill}"):
+        if not any(str(_commitment_id(e)) == cid for e in load_open_commitments(events_path)):
+            return {"status": "not_open", "commitment_id": cid}
+        standing = plan_blocks(load_all(workspace_root)).get(cid)
+        if standing and (standing["day"], standing["at"], standing["minutes"], standing["batch"]) == (
+                day, f["plan_at"], f["plan_minutes"], batch):
+            return {"status": "already", "commitment_id": cid, "seq": standing["seq"]}
+        ev = {
+            "type": TIME_PLANNED_TYPE,
+            "source_skill": source_skill,
+            "data": {"plan_commitment_id": cid, "plan_day": day, **f,
+                     "planned_by": str(actor_id or ""),
+                     "brain_batch_id": batch, "brain_change_class": TIME_PLAN_CLASS,
+                     "source_ref": f"user:week_plan:{batch}"},
+        }
+        landed = append_event(events_path, [ev], holder=source_skill)
+    row = (landed[0] if isinstance(landed, list) and landed else {}) or {}
+    return {"status": "planned", "commitment_id": cid, "day": day, **f, "seq": row.get("seq")}
+
+
+def remove_time_plan(workspace_root, plan_seq, *, undone_by: str, source_skill: str,
+                     batch_id: str = "") -> dict:
+    """WRITE. cr1#2210: take back one `time_planned` row by its seq (the
+    `brain_undo.REVERSERS["time_planned"]` writer). Review S1 of #2317: with
+    `batch_id` (the change's own batch, as the reverser hands it) the row must
+    carry that batch too, so a seq two computers handed out twice never takes
+    back another item's plan. Nothing about the item is
+    touched, so nothing newer on the item refuses it. Answers `removed` (ONE
+    `time_plan_removed` row appended), `already_undone`, or `undo_refused` +
+    why `not_found`. The planned row stays in history."""
+    from pathlib import Path as _Path
+    from atomic_write import events_write_section as events_writer_lock  # LEASE3
+    from event_gate import append_event
+    from events_io import load_all
+
+    try:
+        want = int(plan_seq)
+    except (TypeError, ValueError):
+        return {"status": STATUS_UNDO_REFUSED, "why": "not_found", "commitment_id": ""}
+    events_path = _Path(workspace_root) / "_hq" / "data" / "events.jsonl"
+    with events_writer_lock(events_path, holder=f"plan_time_undo:{source_skill}"):
+        events = [e for e in load_all(workspace_root) if isinstance(e, dict)]
+        row = next((e for e in events if e.get("seq") == want and e.get("type") == TIME_PLANNED_TYPE
+                    and (not batch_id or str((e.get("data") or {}).get("brain_batch_id") or "") == str(batch_id))), None)
+        if row is None:
+            return {"status": STATUS_UNDO_REFUSED, "why": "not_found", "commitment_id": ""}
+        cid = str((row.get("data") or {}).get("plan_commitment_id") or "")
+        if any(e.get("type") == TIME_PLAN_REMOVED_TYPE and (e.get("data") or {}).get("removes_seq") == want
+               and str((e.get("data") or {}).get("plan_commitment_id") or "") == cid for e in events):
+            return {"status": "already_undone", "commitment_id": cid}
+        ev = {
+            "type": TIME_PLAN_REMOVED_TYPE,
+            "source_skill": source_skill,
+            "data": {"removes_seq": want, "plan_commitment_id": cid, "undone_by": str(undone_by or ""),
+                     "source_ref": f"undo:{source_skill}:seq:{want}"},
+        }
+        landed = append_event(events_path, [ev], holder=source_skill)
+    got = (landed[0] if isinstance(landed, list) and landed else {}) or {}
+    return {"status": "removed", "commitment_id": cid, "removes_seq": want, "seq": got.get("seq")}
+
+
 def _live_hold_until(events_path, target_id: str, now_iso: str, *,
                      include_due_moves: bool = True):
     """The latest expiry among the LIVE mutes on `target_id` at `now_iso`,

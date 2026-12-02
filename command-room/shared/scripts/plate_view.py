@@ -777,16 +777,31 @@ def _names_by_id(ent: dict, key: str) -> dict:
     return out
 
 
+def week_end(today: _dt.date) -> _dt.date:
+    """THE last day of "this week", one definition for every reader
+    (cr1#1678, coordinator ruling A, 2026-12-01: the Week board's week wins).
+    Monday to Friday it is this Sunday. On a Saturday or a Sunday that week
+    has no working day left, so "this week" is the coming days, as far as the
+    Week board's seven reach: Friday from a Saturday, Saturday from a Sunday.
+    The plate's horizon (`horizon_of`, and through it the brief, the Friday
+    wrap and the counts), the Week board and the Work tab's late pile
+    (`cockpit_helpers.week_end`, `hub_work.week_day`) all read this. Pure."""
+    if today.weekday() >= 5:
+        return today + _dt.timedelta(days=6)
+    return today + _dt.timedelta(days=6 - today.weekday())
+
+
 def horizon_of(due, today: _dt.date) -> str:
     """Overdue / This week / Later / No date from the EFFECTIVE due (the
     loader already folded deferrals) against the workspace's today. "This
-    week" runs through Sunday of the current ISO week."""
+    week" runs through `week_end` (cr1#1678: the Week board's week; on a
+    weekend, the coming days)."""
     d = _parse_date(due)
     if d is None:
         return HORIZON_NO_DATE
     if d < today:
         return HORIZON_OVERDUE
-    end_of_week = today + _dt.timedelta(days=6 - today.weekday())
+    end_of_week = week_end(today)
     if d <= end_of_week:
         return HORIZON_THIS_WEEK
     return HORIZON_LATER
@@ -3919,7 +3934,7 @@ def wrap_docx_section(cut: dict, *, heading: str = WRAP_DOCX_HEADING) -> dict:
 
 
 __all__ = [
-    "build_plate", "render_plate", "plate_data_view", "wrap_cut", "horizon_of",
+    "build_plate", "render_plate", "plate_data_view", "wrap_cut", "horizon_of", "week_end",
     "CAP_KEEP_HORIZONS",
     "WrapRelayError", "wrap_relay_check", "assert_wrap_relayed",
     "fold_proposals_and_hints", "scan_plate_words", "PlateJargonError",

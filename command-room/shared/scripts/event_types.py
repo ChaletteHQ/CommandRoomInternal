@@ -764,7 +764,8 @@ ACT_ACTOR_FIELDS = (
 #: (M's ruling 1 below; the default is the customer's, because the customer
 #: said the word).
 #:
-#: The three chat surfaces that stay — `cleanup`, `session-sweep` and
+#: The three chat surfaces that stay — `cleanup`, `session-sweep` (retired by
+#: cr1#2186; kept here so its old rows still read as machine-made) and
 #: `meeting-notes` — are audited and kept: on M's book they write NO reopens
 #: and no undos, and `meeting-notes` is the source of the drop End of Day
 #: credited to M (seq 15520). What protects a person's own gesture on one of
@@ -775,7 +776,7 @@ MACHINE_SOURCE_SKILLS: FrozenSet[str] = frozenset({
     # cr1#664 - the inbound-mail job: it opens and closes from inbound mail
     "inbound-mail",
     # scheduled passes, drains and maintenance
-    "maintenance", "session-sweep", "cleanup",
+    "maintenance", "session-sweep", "cleanup",  # session-sweep: retired (cr1#2186), old rows
     "review-expiry", "age-out", "identity-reconcile",
     "deal-signals", "dormant-customer-scan", "dormant-scan",
     "calendar-close", "binding-gauge", "lifecycle", "automation-scanner",

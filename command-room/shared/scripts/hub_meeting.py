@@ -766,13 +766,18 @@ def _in_occurrence(e: dict, meeting: Dict[str, Any]) -> bool:
 
 
 def _processed_ref(evs: List[dict], meeting: Dict[str, Any]) -> str:
-    """The processed meeting's `source_ref` for a calendar meeting: its
-    `meeting_processed` receipt whose pointer ends in the meeting's id, or
-    else one with the same title, written for this occurrence (cr1#1668,
-    `_in_occurrence`). "" when the meeting was not processed."""
+    """The processed meeting's `source_ref` for a calendar meeting, written
+    for this occurrence (cr1#1668, `_in_occurrence`): its `meeting_processed`
+    receipt whose capture recorded this meeting's calendar event
+    (`calendar_binding.event_id`, on the receipt or the pointer's `meeting`
+    row; cr1#1921), else one whose pointer ends in the meeting's id, else one
+    with the same title or the same calendar title (`data.calendar_title`).
+    "" when the meeting was not processed."""
     mid = str(meeting.get("meeting_id") or "")
     title = _norm(meeting.get("title"))
-    by_title = ""
+    bound = _bound_event_ids(evs)
+    cal_titles = _calendar_titles(evs)
+    by_id = by_title = ""
     for e in evs:
         if not isinstance(e, dict) or e.get("type") != "meeting_processed":
             continue
@@ -780,11 +785,13 @@ def _processed_ref(evs: List[dict], meeting: Dict[str, Any]) -> str:
         ref = str(d.get("source_ref") or e.get("source_ref") or "")
         if not ref or not _in_occurrence(e, meeting):
             continue
-        if mid and ref.rsplit(":", 1)[-1] == mid:
+        if mid and mid in bound.get(_ref_key(ref), ()):
             return ref
-        if title and _norm(d.get("title")) == title:
+        if mid and ref.rsplit(":", 1)[-1] == mid:
+            by_id = by_id or ref
+        if title and (_norm(d.get("title")) == title or title in cal_titles.get(_ref_key(ref), ())):
             by_title = ref or by_title
-    return by_title
+    return by_id or by_title
 
 
 # how far a meeting row's time may sit from the calendar's start and still be that occurrence
@@ -816,6 +823,20 @@ def _bound_event_ids(evs: List[dict]) -> Dict[str, set]:
     return out
 
 
+def _calendar_titles(evs: List[dict]) -> Dict[str, set]:
+    """The calendar event's own title each capture recorded (`data.calendar_title`, cr1#1921), normalised, per
+    pointer, from any `meeting` or `meeting_processed` row for it. A write-up renamed by meeting-notes still
+    names its calendar meeting this way when it carries no binding. Pure."""
+    out: Dict[str, set] = {}
+    for e in evs:
+        if isinstance(e, dict) and e.get("type") in ("meeting", "meeting_processed") and isinstance(e.get("data"), dict):
+            k = _ref_key(e["data"].get("source_ref"))
+            t = _norm(e["data"].get("calendar_title"))
+            if k and t:
+                out.setdefault(k, set()).add(t)
+    return out
+
+
 def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int, str]:
     """READ. Which listed meeting each `meeting_processed` receipt is for
     (review of #1669, items 3 and 4): `{index in meetings: source_ref}`. A
@@ -827,7 +848,16 @@ def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int,
     id match wins, else the nearest free one, receipts taken newest first.
     The same notes written again (the same pointer) keep the meeting they
     first claimed. A same-titled meeting days earlier is never claimed by a
-    later one's notes. Pass only the meetings that get a wrap-up."""
+    later one's notes. Pass only the meetings that get a wrap-up.
+
+    cr1#1921: a receipt whose capture recorded a listed ordinary meeting's
+    calendar event (`calendar_binding.event_id`) names that meeting first,
+    whatever either title says; then the pointer's id; then the title (or the
+    calendar's own title, `data.calendar_title`); then a held entry's id
+    (decision 147d, the eighth check of #1814: last, so a meeting's notes are
+    never given to a walled sibling while the meeting itself can take them).
+    Placement by start holds for each, so a series sharing one event id gives
+    each write-up its own occurrence."""
     cands = []
     held_ids: Dict[int, str] = {}   # decision 147d: an entry sent held (no title) is matched by id and start
     for i, m in enumerate(meetings):
@@ -836,7 +866,17 @@ def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int,
             cands.append((i, st, str(m.get("meeting_id") or ""), _norm(m.get("title"))))
             if m.get("held") is True and str(m.get("meeting_id") or ""):
                 held_ids[i] = str(m.get("meeting_id"))
-    bound_ids = _bound_event_ids(evs) if held_ids else {}
+    # cr1#1921: read for every entry, not only when one is held (an ordinary meeting's binding was ignored)
+    bound_ids = _bound_event_ids(evs)
+    cal_titles = _calendar_titles(evs)
+
+    def _bound_named(i: int, mid: str, key: str) -> bool:
+        """cr1#1921: an ordinary entry is named by the calendar event its capture recorded; tried first."""
+        return i not in held_ids and bool(mid) and mid in bound_ids.get(key, ())
+
+    def _titled(t: str, title: str, key: str) -> bool:
+        """The receipt's title, or the calendar's own title its capture recorded (cr1#1921), is the entry's."""
+        return bool(t) and (t == title or t in cal_titles.get(key, ()))
 
     def _held_named(i: int, key: str) -> bool:
         """An entry sent held (decision 147d) is named by the calendar event its capture recorded. Tried
@@ -867,8 +907,12 @@ def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int,
     for at, ref, title in sorted(timed, key=lambda r: r[0]):
         when = held_at[_ref_key(ref)]
         rid = ref.rsplit(":", 1)[-1]
-        pick = _nearest(sorted((abs((st - when).total_seconds()), i) for i, st, mid, t in cands
-                               if i not in out and ((mid and rid == mid) or (title and t == title))))
+        rk = _ref_key(ref)
+        pick = _nearest(sorted((abs((st - when).total_seconds()), i) for i, st, mid, _t in cands
+                               if i not in out and _bound_named(i, mid, rk)))
+        if pick is None:
+            pick = _nearest(sorted((abs((st - when).total_seconds()), i) for i, st, mid, t in cands
+                                   if i not in out and ((mid and rid == mid) or _titled(t, title, rk))))
         if pick is None:
             pick = _nearest(sorted((abs((st - when).total_seconds()), i) for i, st, _mid, _t in cands
                                    if i not in out and _held_named(i, _ref_key(ref))))
@@ -879,11 +923,13 @@ def claim_receipts(evs: List[dict], meetings: List[Dict[str, Any]]) -> Dict[int,
     # round 4 item 4): newest first, each by the nearest earlier free meeting
     for at, ref, title in sorted((r for r in first.values() if _ref_key(r[1]) not in placed), key=lambda r: r[0], reverse=True):
         rid = ref.rsplit(":", 1)[-1]
+        rk = _ref_key(ref)
+        by_bound = sorted(((st, i) for i, st, mid, _t in cands if st <= at and _bound_named(i, mid, rk)), reverse=True)
         by_id = sorted(((st, i) for i, st, mid, _t in cands if st <= at and mid and rid == mid), reverse=True)
-        by_title = sorted(((st, i) for i, st, _mid, t in cands if st <= at and title and t == title), reverse=True)
+        by_title = sorted(((st, i) for i, st, _mid, t in cands if st <= at and _titled(t, title, rk)), reverse=True)
         by_held = sorted(((st, i) for i, st, _mid, _t in cands if st <= at and _held_named(i, _ref_key(ref))),
                          reverse=True)
-        for fit in (by_id, by_title, by_held):
+        for fit in (by_bound, by_id, by_title, by_held):
             free = [i for _st, i in fit if i not in out]
             if free:
                 out[free[0]] = ref
