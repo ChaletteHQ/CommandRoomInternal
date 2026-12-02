@@ -80,7 +80,11 @@ Nothing else runs for those phrases: no Step 0, no version check, no migration, 
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -492,7 +496,11 @@ python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"r
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -650,7 +658,11 @@ Run it automatically whenever the update proceeds (independent of which migratio
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -741,7 +753,11 @@ It is **safe and idempotent by design**, via `thread_writer.repair_dual_project_
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1503,7 +1519,11 @@ Determine `last_applied_version` from the most recent `plugin_update` event in e
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1582,7 +1602,11 @@ For each manifest, for each item, run the detector via bash:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1679,7 +1703,11 @@ Plain ids are enough (`mcp__<connection>__<operation>`); the actions accept obje
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1763,7 +1791,11 @@ print(json.dumps(result))
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1849,7 +1881,11 @@ print(json.dumps(result))
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

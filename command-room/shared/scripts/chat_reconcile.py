@@ -793,6 +793,32 @@ def plan_chat_scan(workspace_root, now=None) -> dict:
     }
 
 
+def _in_time_order(chat_messages, *, provider=None, user_chat_ids=(),
+                   user_names=()) -> bool:
+    """cr1#1919 review S1: does the batch, in the order it was handed in, run
+    oldest first (each message no older than the one before)? Messages with
+    no readable time are left out of the compare (the leg drops them anyway).
+    An empty or one-message batch is in order."""
+    import datetime as _dtm
+
+    last = None
+    for raw_msg in chat_messages or []:
+        m = normalize_chat_message(raw_msg, provider=provider,
+                                   user_chat_ids=user_chat_ids, user_names=user_names)
+        if m is None or not m.get("ts"):
+            continue
+        try:
+            at = _dtm.datetime.fromisoformat(str(m["ts"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=_dtm.timezone.utc)
+        if last is not None and at < last:
+            return False
+        last = at
+    return True
+
+
 def reconcile_chat_and_receipt(
     workspace_root,
     chat_messages,
@@ -807,6 +833,7 @@ def reconcile_chat_and_receipt(
     fetch_blocked=None,
     exclude_captured_since=None,
     read_complete=None,
+    read_oldest_first=None,
 ) -> dict:
     """Run the chat closure leg end-to-end and return a receipt whose fields
     exist only because the work ran.
@@ -817,6 +844,17 @@ def reconcile_chat_and_receipt(
     the receipt says `read_partial`. True, or None from a caller that
     predates the flag, is a read of the whole window (a `per_chat_scan`'s
     own partial cover is `degraded`, a different thing, and unchanged).
+
+    `read_oldest_first` (cr1#1919): the read went oldest first from the
+    cursor, page after page, so a partial read is a contiguous OLDEST slice
+    of the window. Then, and only when the scan plan says this backend's
+    search can sort that way (`plan["oldest_first"]`), the cursor advances to
+    the newest message adjudicated, and the next fire carries on from there.
+    The batch must also arrive in time order (`_in_time_order`): a run's word
+    alone never moves the cursor past messages it may not have read.
+    Without it a partial read keeps the cr1#742 hold. A partial read that
+    moved no cursor is a STALL: receipted `partial` with `stalled: true`,
+    never `complete`, so a leg that cannot progress is never reported done.
 
     Four terminal states, and they must never look alike:
       - NO BACKEND. The workspace declares no chat backend. The leg is
@@ -1013,17 +1051,31 @@ def reconcile_chat_and_receipt(
     ceiling = max(passed, default=None)
     from catchup import read_reached_end
     read_partial = read_reached_end(read_complete) is False
-    if read_partial:
-        # cr1#742: a partial read earns no ground; the next run reads the
-        # same window and the dedup keeps the re-read cheap.
+    # cr1#1919: oldest first only counts where the backend can sort that way,
+    # and only when the batch as handed in really runs oldest first (review
+    # S1): a read in the connector's default order that still said "oldest
+    # first" would otherwise move the cursor past messages nobody read.
+    out_of_order = read_oldest_first is True and not _in_time_order(
+        chat_messages, provider=provider, user_chat_ids=user_chat_ids,
+        user_names=user_names)
+    oldest_first = (read_oldest_first is True and plan.get("oldest_first") is True
+                    and not out_of_order)
+    if read_partial and not oldest_first:
+        # cr1#742: a partial read in no known order earns no ground; the next
+        # run reads the same window and the dedup keeps the re-read cheap.
+        # cr1#1919: an oldest-first partial read keeps its ceiling - it read
+        # everything from the cursor up to the newest message it adjudicated.
         ceiling = None
     if ceiling and (cursor_before is None or ceiling > cursor_before):
         cursor_after = ceiling
         _write_cursor(workspace_root, cursor_after, source_skill=source_skill)
 
+    # cr1#1919: a partial read that gained no ground is a stall, never done.
+    stalled = read_partial and cursor_after == cursor_before
     receipt = {
         "ran": True,
-        "status": "degraded" if plan.get("degraded") else "complete",
+        "status": ("partial" if stalled
+                   else "degraded" if plan.get("degraded") else "complete"),
         "leg": JOB_ID,
         "provider": provider,
         "scan_mode": plan.get("mode"),
@@ -1050,6 +1102,11 @@ def reconcile_chat_and_receipt(
             plan.get("degraded") and cursor_after != cursor_before),
         # cr1#742: the read did not reach the end of its window
         "read_partial": read_partial,
+        # cr1#1919: the read went oldest first on a backend that can, and
+        # whether a partial read gained no ground (status `partial`)
+        "read_oldest_first": oldest_first,
+        "read_out_of_order": out_of_order,
+        "stalled": stalled,
         "closed": closed,
         "proposed": proposed,
         "refused_no_pointer": [r for r in refused if not r.get("close_mode")],
@@ -1361,7 +1418,16 @@ def _summary(receipt: dict) -> str:
                  "confirm list and will be tried again on a new message.")
     if receipt.get("coverage_note"):
         line += " " + receipt["coverage_note"]
-    if receipt.get("read_partial"):
+    if receipt.get("stalled"):
+        # cr1#1919: the cursor held and nothing moved it forward
+        line += (" The chat had more than this pass read and the check did "
+                 "not get any further than last time, so chat is not being "
+                 "caught up.")
+    elif receipt.get("read_partial") and receipt.get("read_oldest_first"):
+        # cr1#1919: an oldest-first partial read moved the cursor
+        line += (" The chat had more than this pass read; the next pass "
+                 "carries on from where this one stopped.")
+    elif receipt.get("read_partial"):
         # cr1#742: true because the cursor held (the cursor block above)
         line += (" The chat had more than this pass read; the same span is "
                  "read again on the next pass.")
@@ -1373,6 +1439,7 @@ _RECEIPT_KEYS = ("provider", "scan_mode", "degraded", "coverage_note",
                  "skip_reason", "blocked_reason",
                  "n_deferred", "deferred_from_ts",
                  "cursor_advanced_over_partial_sweep", "read_partial",
+                 "read_oldest_first", "read_out_of_order", "stalled",
                  "n_scanned", "n_excluded", "n_dropped_noise", "n_dropped_bad_ts",
                  "n_dropped_direction",
                  "n_candidates", "n_candidates_over_cap", "n_closed",

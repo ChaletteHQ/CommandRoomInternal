@@ -168,12 +168,20 @@ def _entities_sha(ws: Path) -> str:
 
 def _log_lines(ws: Path) -> list:
     """Every non-blank line of the log, as text, in order. Counting is by
-    position, so a row with no sequence number is seen too."""
+    position, so a row with no sequence number is seen too.
+
+    cr1#1906: the log is the merged one, `_hq/data/events.jsonl` with every
+    computer's own log (`events_io.merged_lines`), the same lines `_compute`
+    counts from. Reading the single file alone judged a saved list current
+    on a seat writing to per-computer logs, so a new item never reached
+    Focus, All open or the cards that share these stamps. With no
+    per-computer log this is the single file, exactly as before."""
+    import events_io
     try:
-        text = _events_path(ws).read_text(encoding="utf-8")
+        lines = events_io.merged_lines(_events_path(ws), encoding="utf-8")
     except OSError:
         return []
-    return [ln for ln in text.splitlines() if ln.strip()]
+    return [ln for ln in lines if ln.strip()]
 
 
 def _lines_sha(lines: list) -> str:

@@ -590,14 +590,23 @@ def _message_instant(value):
         return None
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         text += "T23:59:59+00:00"
+    # An epoch is read BEFORE the ISO parse: Python 3.11+ `fromisoformat`
+    # takes the compact form, so a 13-digit epoch in milliseconds whose
+    # digits happen to spell a date and time (1796071090000 reads as
+    # 1796-07-10 00:00) came back 230 years early and a real reply could not
+    # reopen anything, at some times of day and not others. Nine to thirteen
+    # bare digits is never a date this reader wants as ISO.
+    if re.fullmatch(r"\d{9,13}(\.\d+)?", text):
+        try:
+            secs = float(text)
+            return _dt.datetime.fromtimestamp(
+                secs / 1000 if secs >= 1e11 else secs, tz=_dt.timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            return None
     at = _parse_ts(text)
     if at is not None:
         return at
     try:
-        if re.fullmatch(r"\d{9,13}(\.\d+)?", text):
-            secs = float(text)
-            return _dt.datetime.fromtimestamp(
-                secs / 1000 if secs >= 1e11 else secs, tz=_dt.timezone.utc)
         at = parsedate_to_datetime(text)
     except (TypeError, ValueError, OverflowError, OSError):
         return None

@@ -273,8 +273,17 @@ def _load_entities(workspace_root: Path) -> dict:
     return read_entities_json(_entities_path(workspace_root))
 
 
-def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
+def _log_or_unsave(workspace_root, data: dict, source_skill: str, prior: Any):
+    """cr1#2280 - entities.json goes back when the log refuses the row that
+    follows the save (`atomic_write.unsave_on_refusal`, the cr1#1552 rule)."""
+    from atomic_write import unsave_on_refusal
+    return unsave_on_refusal(_entities_path(workspace_root), data, prior, source_skill)
+
+
+def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> Any:
     """Persist entities.json via the locked + parse-verified writer."""
+    from atomic_write import read_json_or_none
+    prior = read_json_or_none(_entities_path(workspace_root))
     data["version"] = int(data.get("version", 0)) + 1
     data["last_updated"] = _now_iso()
     data["last_writer"] = source_skill
@@ -283,6 +292,7 @@ def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
         data,
         holder=source_skill,
     )
+    return prior
 
 
 def _next_org_id(orgs: list[dict]) -> str:
@@ -707,10 +717,11 @@ def create_org(
 
     _validate_org(record)
     orgs.append(record)
-    _save_entities(workspace_root, data, source_skill=source_skill)
-    _log_event(workspace_root, "org_created", record, source_skill,
-               brain_batch_id=brain_batch_id,
-               brain_change_class=brain_change_class)
+    saved_from = _save_entities(workspace_root, data, source_skill=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "org_created", record, source_skill,
+                   brain_batch_id=brain_batch_id,
+                   brain_change_class=brain_change_class)
     return record
 
 
@@ -774,8 +785,9 @@ def update_org(
 
     _validate_org(record)
     orgs[idx] = record
-    _save_entities(workspace_root, data, source_skill=source_skill)
-    _log_event(workspace_root, "org_updated", record, source_skill, before=before)
+    saved_from = _save_entities(workspace_root, data, source_skill=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "org_updated", record, source_skill, before=before)
     # DEALNAG1 — the prospect -> client conversion ("[Name] is now a
     # client", and close_deal(convert_prospect=True) which runs this same
     # flip) retires every open deal-signal proposal for the org in the same
@@ -978,8 +990,9 @@ def repair_org(
     record = _normalize_legacy_keys(orgs[idx])
     _validate_org(record)
     orgs[idx] = record
-    _save_entities(workspace_root, data, source_skill=source_skill)
-    _log_event(workspace_root, "org_repaired", record, source_skill, before=before)
+    saved_from = _save_entities(workspace_root, data, source_skill=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "org_repaired", record, source_skill, before=before)
     return record
 
 

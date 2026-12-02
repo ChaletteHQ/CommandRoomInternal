@@ -1024,7 +1024,8 @@ class OneLogRead:
         def cached_lines(ws):
             try:
                 path = open_list._events_path(Path(ws))
-                key = ("lines", str(path), _sig([path]))
+                # cr1#1906 review S1: every file the merged lines come from, so a write to a computer's own log is seen
+                key = ("lines", str(path), _sig(log_files(path)))
             except Exception:  # noqa: BLE001
                 return real_lines(ws)
             if key not in memo:

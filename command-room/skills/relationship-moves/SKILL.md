@@ -54,7 +54,11 @@ Resolve the workspace per `shared/CONTRACT.md` Rule 22. Then, per candidate, you
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -120,7 +124,7 @@ from relationship_moves import compute_relationship_moves
 moves = compute_relationship_moves("<abs workspace root>", top_n=3, thread_totals=thread_totals)
 ```
 
-`compute_relationship_moves` appends one `relationship_move_suggested` event per returned candidate (you do not write it yourself).
+`compute_relationship_moves` appends one `relationship_move_suggested` event per returned candidate (you do not write it yourself). **Say that write in one line (cr1#1558):** the answer ends with one plain line naming it, counted from the moves returned, never estimated (for example "Saved to your folder: 3 suggested moves."); no moves returned means no line. A refused write is said by its own `line` and names only that write.
 
 ### Step 3 — Draft the top-3 openers (email-writer chain)
 

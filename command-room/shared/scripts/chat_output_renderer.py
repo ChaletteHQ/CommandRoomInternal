@@ -1617,7 +1617,10 @@ _EVENT_TYPE_MACHINE_NAMES = tuple(n for n in _EVENT_TYPE_NAMES if "_" in n)
 _EVENT_TYPE_MACHINE_ALT = "|".join(
     sorted(_EVENT_TYPE_MACHINE_NAMES, key=len, reverse=True))
 _EVENT_TYPE_SRC = (
-    r"\b(?:" + _EVENT_TYPE_ALT + r")\s+(?:event(?:s)?|written|logged|appended)"
+    # cr1#1516: a count in front ("1 decision logged") is the skill's own
+    # acknowledgment in plain English, so the phrase arm skips a name that a
+    # digit and a space lead in. The machine-name arm below is unchanged.
+    r"(?<![0-9]\s)\b(?:" + _EVENT_TYPE_ALT + r")\s+(?:event(?:s)?|written|logged|appended)"
     r"|\b(?:" + _EVENT_TYPE_MACHINE_ALT + r")\b")
 
 _LEAK_PATTERNS = [

@@ -57,7 +57,7 @@ it one answer in one place (`shared/scripts/clock_policy.py`):
     (machine=Mountain, workspace=Pacific); `workspace_time_to_machine`
     converts once, at registration, and that has not changed.
   * MERGED / CLOUD seat — UTC, because the platform evaluates a trigger's
-    cron in UTC. `schedule_backend.plan_create` / `plan_update` do that ONE
+    cron in UTC. the selected backend's `plan_create` / `plan_update` do that ONE
     projection from the workspace zone at registration, and
     `workspace_time_to_machine(backend_id="cloud")` deliberately returns the
     time unchanged so it is never converted twice. Lateness, slot and receipt
@@ -2575,7 +2575,7 @@ def workspace_time_to_machine(
     `backend_id="cloud"` — the id `schedule_backend.select_backend` hands back —
     and this returns the time UNCHANGED. On that backend there is no "this
     machine": the trigger lives on the account, the cron is world time, and the
-    ONE conversion happens inside `schedule_backend.plan_create` /
+    ONE conversion happens inside the selected backend's `plan_create` /
     `plan_update`, which projects the workspace-local cron onto UTC with the
     workspace's own zone. Converting here as well would shift the customer's
     8 AM by the container's offset and then again to UTC — two offsets away from
@@ -4250,8 +4250,10 @@ def _declare_scheduled_writer(workspace_root, writer_id=None, *,
         return out
     if derived_here and stored_id != writer:
         # Not refused: now the derivation may cache itself, as it always did.
+        # cr1#1559 review S1: this seat is being declared the writer, so the
+        # record is written though the declaration still names the old holder
         try:
-            _wi.writer_id(workspace_root)
+            _wi.writer_id(workspace_root, take_over=True)
         except Exception:  # noqa: BLE001
             pass
     if device_workspace is None:

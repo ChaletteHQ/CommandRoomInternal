@@ -83,7 +83,11 @@ validator reads back**, never a narration:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -308,7 +312,7 @@ plan = chat_seam.plan_scan(provider, date_filtered=True)   # mode / degraded / c
    - `plan["mode"] == "per_chat_scan"` → this backend cannot filter chat by date and the connector degrades to a partial per-conversation sweep on its own, without warning. That is a real run, not a failure — but it is PARTIAL, and `plan["coverage_note"]` is the plain-language sentence that says so. It rides the receipt automatically; never claim a full reconcile over it.
    - Resolve the read tool with `discover_chat_tool(tools, operation, declared=<the declared chat row>)` — the provider-agnostic resolver. It is the one chat resolver (the older single-product one was retired in cr1#1877 slice 2): with no chat job declared it keeps today's source (decision 155r; the morning brief alone says the ask), and a refused chat job answers its own line and reads nothing.
 
-   b. **Fetch the window through that tool** — since `chat_reconcile.backfill_floor(workspace_root)`, which returns the stored cursor or, on a first-ever run, a short fixed backfill window (never full history — passive whole-history ingestion is the named anti-goal). When the connector says more pages remain, read the next pages too (a `per_chat_scan` plan's own limits are its cover, not a partial read). Build `chat_messages` as raw connector dicts; the leg normalizes both id shapes itself. Per message carry: the conversation/channel id, the message id, an ISO timestamp, the text, the author id, `counterparty_person_ids` / `counterparty_names` resolved against `entities.json`, and `thread_id` / `permalink` when the backend has them. **If the read cannot happen at all**, do NOT hand in an empty list — pass `fetch_blocked="<what was missing, in plain language>"` so the audit records a blocked run and the cursor does not advance over a window nobody read.
+   b. **Fetch the window through that tool** — since `chat_reconcile.backfill_floor(workspace_root)`, which returns the stored cursor or, on a first-ever run, a short fixed backfill window (never full history — passive whole-history ingestion is the named anti-goal). When the connector says more pages remain, read the next pages too (a `per_chat_scan` plan's own limits are its cover, not a partial read). **When `plan["oldest_first"]` is true, read OLDEST FIRST from the floor** (Slack search: `sort=timestamp`, `sort_dir=asc`) and pass `read_oldest_first=True` in 6c, keeping the messages in the order the search returned them. Slack's `after:` takes a date, not a time, so the first pages can hold messages at or before the floor's own time: drop those, keep paging past them, and do not count them toward when the read stops. A read that stops part way is then the oldest slice of the window, and the cursor moves to the newest message it read, so a busy chat catches up over a few fires instead of re-reading the same pages forever (cr1#1919). When `plan["oldest_first"]` is false or absent, the backend cannot sort that way: leave the order alone and pass `read_oldest_first=False`; a partial read then holds the cursor as before, and the receipt says the chat is not being caught up. Build `chat_messages` as raw connector dicts; the leg normalizes both id shapes itself. Per message carry: the conversation/channel id, the message id, an ISO timestamp, the text, the author id, `counterparty_person_ids` / `counterparty_names` resolved against `entities.json`, and `thread_id` / `permalink` when the backend has them. **If the read cannot happen at all**, do NOT hand in an empty list — pass `fetch_blocked="<what was missing, in plain language>"` so the audit records a blocked run and the cursor does not advance over a window nobody read.
 
    c. **Run the leg. It does the rest — matching, closing, proposing, the receipt, the cursor.**
 
@@ -322,6 +326,7 @@ chat = reconcile_chat_and_receipt(
     # fired_via: the SAME as Step 3 - omitted there, omitted here
     exclude_captured_since=fire_start,       # the Step-1 instant, same fence as mail
     read_complete=True,    # False when more pages remained than the read took: the cursor holds (cr1#742)
+    read_oldest_first=False,   # True when 6b read oldest first because plan["oldest_first"] is true (cr1#1919)
     fetch_blocked=None,    # why the read errored, in plain words; None when it answered (cr1#827)
 )
 v = validate_chat_reconcile_ran("<abs workspace root>")   # v["ok"] must be True

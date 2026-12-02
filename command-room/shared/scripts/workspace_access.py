@@ -432,6 +432,7 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "cockpit_helpers:admin_check",  # cr1#723 - what the client's admin must switch on for the page's Send and calendar answers, read only
     "cockpit_helpers:version_answer",  # cr1#118 - which version am I on: the shipped plugin.json and the forwarded runtime version, one line
     "cockpit_helpers:status_doc",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
+    "cockpit_helpers:seed_status_plan",  # cr1#2003 item 2 - set-up seeds the lights, never over a live one (pure)
     "cockpit_helpers:settle_statuses",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
     "cockpit_helpers:plan_prune_choices",  # cr1#683 - the applied choices past the window the refresh leg deletes from the page, planned not written here
     "cockpit_helpers:feed_today",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute

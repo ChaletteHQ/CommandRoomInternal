@@ -58,6 +58,10 @@
        10% in Black Olive; the quiet fill and the selected fill are the surface
        and the raised surface in both looks. */
     --sug: var(--info); --sug-soft: color-mix(in srgb, var(--sug) 8%, var(--surface));
+    /* cr1#2222 (coordinator ruling under 245, 2026-12-01): ONE colour for what Command Room wrote,
+       the Hub's pen blue (the "suggested" colour of S3 5.10 / ruling 164), never the green of a press.
+       The design system's own `pen` token is this blue; read it there, never copy a number here. */
+    --ai: var(--sug);
     --quiet: var(--surface); --sel: var(--raise);
     --paper: var(--raise); --sheet: var(--surface); --rule: var(--line);
     --ink-soft: var(--soft-text); --olive: var(--go-text); --olive-mark: var(--go); --on-olive: var(--raise);
@@ -591,6 +595,9 @@
   /* the moving and quiet dots, before a row's title */
   .xrow .title > .dotm, .xrow .title > .dotq { margin-right: 8px; vertical-align: 1px; }
   /* Focus: the row title is a link to where it came from */
+  /* v1 visual check #6: a link-ish button is text, never the browser's grey button (Work's rail, its foot, Old view) */
+  button.linkish { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: var(--go-text); text-align: left; cursor: pointer; }
+  button.linkish:hover { text-decoration: underline; text-underline-offset: 3px; }
   .fxrow .tt.linkish { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-size: 15px; font-weight: 400; color: var(--ink); text-align: left; cursor: pointer; }
   .fxrow .tt.linkish:hover, .fxrow .tt.linkish[aria-expanded="true"] { text-decoration: underline; text-decoration-color: var(--go); text-underline-offset: 3px; }
   .tag.late { color: var(--need-text); border-color: var(--need); }
@@ -649,6 +656,8 @@
   .wkrail { border: 1px solid var(--line); border-radius: var(--radius); background: var(--raise); padding: 10px 12px 12px; }
   .wkrh { font: 600 12px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 8px; }
   .wkrrow { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .wkrrow .tt.linkish { display: block; color: var(--ink); font-size: 14.5px; font-weight: 500; }   /* v1 visual check #6 */
+  .wkrrow .sub { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; }
   .wkrrow:last-of-type { border-bottom: 0; }
   .wkrfoot { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
   @media (max-width: 1180px) { .wkitems { grid-template-columns: minmax(0, 1fr); grid-template-areas: "page" "focus" "rail" "list"; grid-template-rows: auto; row-gap: 16px; } }
@@ -731,6 +740,14 @@
      A row whose line fits stays one line, as before. Its whole text is its
      hover. */
   .tside .row.one.fxrow .title, .hhtodos .row.one.fxrow .title { flex-wrap: wrap; }
+  /* #2220: the Remind clock beside the bolt; its days open under it */
+  details.rclock { position: relative; display: inline-block; }
+  details.rclock > summary.clockbtn { list-style: none; cursor: pointer; display: inline-flex; padding: 4px; border-radius: var(--radius); color: var(--ink-soft); }
+  details.rclock > summary.clockbtn::-webkit-details-marker { display: none; }
+  details.rclock > summary.clockbtn:hover, details.rclock[open] > summary.clockbtn { color: var(--ink); background: var(--raise); }
+  details.rclock > summary.clockbtn svg { width: 16px; height: 16px; display: block; }
+  details.rclock > .rclockpop { position: absolute; right: 0; top: 100%; z-index: 20; min-width: 260px; max-width: min(340px, 86vw); background: var(--raise); border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 0 0 1px var(--line); }   /* the help popup's look, no hard-coded colour (LOOK612 #7) */
+  .fxrow .title > .xcheck { margin-right: 8px; align-self: center; }   /* v1 visual check #4: the check never touches its title */
   /* the title stays on the check's line: never wider than the line less the check */
   .tside .row.one.fxrow .title .tt, .hhtodos .row.one.fxrow .title .tt { max-width: calc(100% - 1.5em); }
   .tside .row.one.fxrow .title .sub, .hhtodos .row.one.fxrow .title .sub { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -997,6 +1014,13 @@
   .mlive .mask { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; }
   .mlive .mask input[type="text"] { width: 100%; }
   .mfoot { margin-top: 16px; }
+  /* #2216: the opened item */
+  #itemview .ivtitle { font: 600 22px/1.25 var(--font-display); margin: 8px 0 4px; }
+  #itemview .ivline { margin: 0 0 12px; }
+  #itemview .ivrow { display: block; padding: 0; border: 0; margin: 0 0 12px; }
+  #itemview .ivacts { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; }
+  #itemview .fxsrc { margin: 12px 0; }
+  #itemview .ivh { font: 600 13px var(--font-sans); margin: 14px 0 6px; }
   .mddonetop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }   /* R3c-13: Done at the top */
   button.chip.on, button.chip[aria-pressed="true"] { background: var(--raise); color: var(--ink); border-color: var(--ink-soft); font-weight: 600; }
   .calpick { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
@@ -1036,6 +1060,8 @@
   .wkc { position: relative; border-left: 1px solid var(--line); background: repeating-linear-gradient(to bottom, transparent 0, transparent 37px, color-mix(in srgb, var(--line) 55%, transparent) 37px, color-mix(in srgb, var(--line) 55%, transparent) 38px) 0 34px; }
   .wkc.today { background-color: color-mix(in srgb, var(--go) 5%, transparent); }
   .wkd { height: 34px; font-size: 12.5px; font-weight: 600; padding: 6px 6px 0; box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--bg); }
+  /* cr1#2204: the day's free time beside its date, drawn from the heading's data-free (its words stay the date) */
+  .wkd[data-free]::after { content: " · " attr(data-free); font-weight: 400; color: var(--ink-soft); }
   .wkc.today .wkd { color: var(--go-text); }
   /* R7a W2 (S7 5.3): a day already past is shaded; a day the feed does not hold says so; today's now line; the week switch */
   .wkc.pastday { background-color: color-mix(in srgb, var(--line) 28%, transparent); }
@@ -1085,6 +1111,7 @@
   .livebar #livestate { flex: 0 1 auto; min-width: 0; }
   /* cr1#1591: the read's icon sits beside the status line, Check now at the far end. */
   .livebar #liveCheck { margin-left: auto; }
+  .livebar #livestate:empty + #inboxtip { display: none; }   /* v1 visual check #8: no line, no icon standing alone */
   /* cr1#1765: the live sources to allow, at the top of Today until each works or is skipped */
   .livesetup { border: 1px solid var(--rule); border-radius: var(--card); padding: 10px 12px; margin: 0 0 14px; font-size: 13px; }
   .livesetup .lshead { font-weight: 600; margin: 0 0 6px; }
@@ -1097,6 +1124,15 @@
   #inboxhead[hidden], #readnote[hidden] { display: none; }
   .inbar { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
   .inbar:empty { display: none; }
+  .inbar #inboxfilters { display: contents; }   /* cr1#2218: the chips flow in the bar beside the week's filtered line */
+  .inbar .filtweek { font-size: 13px; padding: 4px 6px; }
+  .inbar .filtweek[disabled] { cursor: default; text-decoration: none; }
+  /* cr1#2213: the Inbox's Focus card */
+  .ibfocus { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; margin: 0 0 10px; }
+  .ibfocus h3 { font-size: 13px; margin: 0 0 4px; }
+  .ibfocus .ibfh { font-size: 12px; color: var(--ink-soft); margin: 6px 0 2px; }
+  .ibfocus .ibfr { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
+  .ibfocus .ibfr .ibfp { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 2px 0; font: inherit; color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* cr1#1591: the filtered groups and the mail rules, each one line until opened. */
   details.ifold { margin: 6px 0 0; }
   details.ifold > summary { font-size: 13.5px; color: var(--ink); }
@@ -1134,6 +1170,12 @@
   .ir .iwhen { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
   .ir .iread { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ir .iread.need, .pane .pread.need { color: var(--red); }
+  /* cr1#2222: what Command Room wrote is in its one colour (--ai): the line saying what it did on each
+     page, its read of each message (a "Needs you" read keeps the red), prep briefs, and what it suggests */
+  .aidid { font-size: 13px; color: var(--ai); margin: 2px 0 8px; }
+  .ir .iread:not(.need), .pane .pread:not(.need) { color: var(--ai); }
+  .prepbox p, .prepbox li { color: var(--ai); }
+  .ibfocus .ibfh.sug, .plsec[data-plsec="suggested"] .plsect, #priorityrows h2.sug { color: var(--ai); }
   /* cr1#1647 P2: the Inbox reader's grid column (Back to the list over the pane) is what sticks, so the pane inside it stays put while a long list scrolls */
   .panecol { position: sticky; top: 14px; }
   .panecol > .pane { position: static; }
@@ -1186,7 +1228,7 @@
     nav.tabs button[data-tab] { padding: 6px 8px; font-size: 13.5px; }
     .mastsp { display: none; }
     .beatrow { order: 6; flex: 1 1 0; }
-    .updchip .upready { display: inline; }   /* on a phone the chip has its row's room: Update ready */
+    .updchip .upready { display: inline; }   /* on a phone the chip has its row's room: Update Command Room */
     button.beat { flex: 0 1 auto; max-width: none; }
     .ringwrap { order: 7; }
     .daysent, .dayhead .daysent { font-size: 21px; }
@@ -1237,12 +1279,16 @@
     #peopleCard { order: 6; }
     #prioCard { order: 7; }
     #hhmid > .tcard + .tcard { margin-top: 0; }
+    /* v1 visual check #10: R3c-4 holds the notice slot's line on a desktop; on a phone, with nothing in it, it takes no place
+       (its 24 px and two 16 px gaps made a 60 px hole between Calendar and Urgent) */
+    .noticeslot:not(:has(.livesetup:not([hidden]), .calchanges:not(:empty), .daysent:not([hidden]), .daysub:not([hidden]), .daylive:not([hidden]), .restintro:not(:empty))) { display: none; }
     .today3:has(#urgent) > *, .today3:has(#urgent) > * > *, .today3:has(#urgent) #hhmid > * { min-width: 0; max-width: 100%; }
   }
-  @media (max-width: 420px) {   /* cr1#1562: all six tabs show on a phone; a second line before any is cut off */
-    nav.tabs { gap: 0; flex-wrap: wrap; overflow-x: visible; }
-    nav.tabs button[data-tab] { padding: 6px 4px; font-size: 12.5px; }
-    nav.tabs .count { margin-left: 2px; font-size: 11.5px; }
+  @media (max-width: 420px) {   /* cr1#1562: every tab shows on a phone; a second line before any is cut off */
+    nav.tabs { gap: 2px; flex-wrap: wrap; overflow-x: visible; }
+    /* v1 visual check #11: v1 shows four tabs (People and Record hidden), so they keep a readable size and a count its space */
+    nav.tabs button[data-tab] { padding: 6px 9px; font-size: 13.5px; }
+    nav.tabs .count { margin-left: 4px; font-size: 12px; }
   }
   @media (prefers-reduced-motion: reduce) { .beatdot.live { animation: none; } }
   /* the shared row (S3 5.6; cr1#1893 PB2): one to three title lines, the
@@ -1333,6 +1379,7 @@
        Today's heading, never alone under the top bar; each section's line sits beside its heading. -->
   <!-- cr1#1784 part A: the header across the three columns (#1784-B draws it; hidden until it does) -->
   <div class="hubhead" id="hubhead" hidden><div class="hhbrand" id="hhbrand"></div><div id="hubclock"></div><div id="hubgreet"></div><div class="hubaskrow"><input id="hubask" type="text" autocomplete="off" maxlength="600"><a class="act" id="hubaskGo" href="#" target="_blank" rel="noopener">Ask</a></div><div class="quiet" id="hhasknote" role="status" aria-live="polite"></div><div class="hhwrong"><a class="quiet" id="missSave" href="#" target="_blank" rel="noopener" title="Say in the box what is wrong, and open a chat about it">Something is wrong</a></div></div>
+  <div class="aidid" id="aidid-today" hidden></div>
   <div class="today3">
   <!-- the calendar: the next meetings as a short list, then the meetings already over, folded (cr1#1591; the day grid is on Week) -->
   <aside class="tcal" data-card="calendar" aria-label="Calendar">
@@ -1364,6 +1411,11 @@
     <!-- cr1#1771: what the live calendar layer is, in one quiet line -->
     <div class="daylive" id="daylive" hidden></div>
     <div class="restintro" id="restintro"></div>
+    </div>
+    <!-- #2216: an opened Focus or All open item takes the middle column, as a meeting's page does; the Calendar stays -->
+    <div id="itemview" hidden>
+      <button class="backlink" id="itemBack" type="button">&larr; Back to Today</button>
+      <div id="itembody"></div>
     </div>
     <div id="meetview" hidden>
       <button class="backlink" id="meetBack" type="button">&larr; Back to Today</button>
@@ -1450,15 +1502,17 @@
 
 <section class="tab" id="tab-inbox" role="tabpanel">
   <div class="tabtip"><h2 class="tabh">Inbox</h2><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-tab-inbox" aria-label="About this tab"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-tab-inbox" hidden>Mail that may need you, to reply to, put in your drafts or set aside.</span></span></div>
+  <div class="aidid" id="aidid-inbox" hidden></div>
   <!-- cr1#1643: no Apply on a tab; the top bar's Apply shows while a choice waits, with its count -->
   <div class="quiet" id="inboxhead" hidden></div>
   <!-- cr1#1538: what the page lists itself while it is open, and when it last looked.
        cr1#1591: the inbox read's own sentence sits behind the icon beside it (renderInbox). -->
   <div class="livebar"><span id="livestate"></span><span id="inboxtip"></span><div id="readnote" hidden></div><span id="liveallow"></span><button class="act" id="liveCheck" data-live="check" disabled>Check now</button></div>
-  <div class="inbar" id="inboxfilters" role="group" aria-label="Which lines to list"></div>
+  <div class="inbar"><button type="button" class="act link filtweek" id="filtweek" data-filtweek="1" aria-expanded="false" aria-controls="filtered" hidden></button><span id="inboxfilters" role="group" aria-label="Which lines to list"></span></div>
   <div class="quiet" id="clearline" hidden></div>
   <div class="split">
     <div>
+      <div class="ibfocus" id="ibfocus" hidden></div>
       <div class="quiet" id="newline" hidden></div>
       <div id="inboxrows" class="irs" role="listbox" aria-label="Inbox, newest first"></div>
       <button class="act" id="loadOlder" data-live="older" hidden>Load older</button>
@@ -1473,6 +1527,7 @@
 <!-- cr1#1537: the week board, on its own tab (it sat inside Today as a second view until now). -->
 <section class="tab" id="tab-week" role="tabpanel">
   <div class="tabtip"><h2 class="tabh">Week</h2><span class="tip"><button type="button" class="tipbtn" data-tip aria-expanded="false" aria-controls="tip-tab-week" aria-label="About this tab"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 7.3v4.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path><circle cx="8" cy="4.8" r="1" fill="currentColor"></circle></svg></button><span class="tippop" id="tip-tab-week" hidden>The next seven days: your meetings, your time away and what is due each day, then your priorities across them.</span></span></div>
+  <div class="aidid" id="aidid-week" hidden></div>
   <!-- cr1#1539: the week drawn to scale; a meeting you organise drags to another time or day. -->
   <div class="wkwrap"><div id="weekgrid"></div></div>
   <div id="weekpick"></div>
@@ -1507,6 +1562,7 @@
 <!-- cr1#1537: three views behind one switch, each the body its own tab had.
      cr1#1540: Triage in front of them, opened first, and Updates after them. -->
 <section class="tab" id="tab-work" role="tabpanel">
+  <div class="aidid" id="aidid-work" hidden></div>
   <div class="viewseg workseg" id="workseg" role="group" aria-label="Show your items, your priorities, your work streams or your updates"><button type="button" data-work="list" aria-pressed="true">Items</button><button type="button" data-work="triage" aria-pressed="false" hidden class="wkoldbtn">Triage</button><button type="button" data-work="clean" aria-pressed="false" hidden class="wkcsbtn">Clean up</button><button type="button" data-work="plate" aria-pressed="false" hidden class="wkoldbtn">Commitments<span class="count info" id="plateCount">0</span></button><button type="button" data-work="priorities" aria-pressed="false">Priorities<span class="count info" id="priorityCount">0</span></button><button type="button" data-work="projects" aria-pressed="false">Work streams<span class="count info" id="projectCount">0</span></button><button type="button" data-work="updates" aria-pressed="false">Updates</button></div>
 <!-- S6-P3, S6-A1 (decision 158kk): the handover's one list in four views. Until feed/list is published its rows are feed/plate's,
      read through wkRowsFromPlate; the old Triage and Commitments stay one press away under "Old view" for one release. -->
@@ -1714,7 +1770,7 @@
   // The same four under their names before the rename (cr1#670): a seat that has
   // not run set-up since still finds its tasks.
   var PRE_HUB = { "Hub Prep": "Cockpit Prep", "Hub Inbox": "Cockpit Inbox" };
-  // `apply`, `confirm` and `refresh` are the names a note's action still uses; each is the one Update now.
+  // `apply`, `confirm` and `refresh` are the names a note's action still uses; each is the one Go press that updates.
   var PARTS = { prep: ["prep"], inbox: ["inbox"], update: ["update"], refresh: ["update"], apply: ["update"], confirm: ["update"] };
   // What keeps each button off while it runs: Refresh day also waits for the update,
   // so it never reads the book halfway through a write (cr1#679).
@@ -2296,8 +2352,9 @@
     // S1-P13b: a taken-back press shows its take-back's answer
     if (res && res.taken_back) { var tb = takebackOf(res, false); res = tb && tb.result ? tb : null; }
     if (!res || !res.result) return "";
+    if (typeof pageLapseRaced === "function" && pageLapseRaced(res)) return '<span class="tag err">' + esc(SEND_RACED_LINE) + "</span>";   // cr1#1922
     var o = res.result.outcome;
-    return '<span class="tag ' + (o === "applied" ? "ok" : (o === "already" ? "" : (o === "sending" ? "wait" : "err"))) + '">' + esc(res.result.line || res.result.outcome) + "</span>";
+    return '<span class="tag ' + (o === "applied" ? "ok" : (o === "already" || o === "undone" ? "" : (o === "sending" ? "wait" : "err"))) + '">' + esc(res.result.line || res.result.outcome) + "</span>";
   }
   function waitTag(c, text) {
     // S1-P13b: a waiting take-back, then the book-unread hold (only on an unclaimed, unapplied press), then the claim
@@ -2618,8 +2675,9 @@
     var full = !!(SEQ.startedAt && SEQ.full), done = full ? runProgress() : 0, allDone = full && done === LEGS.length;
     var phase = allDone ? "done" : (anyRunning ? "running" : (SEQ.starting ? "starting" : "idle"));
     var fill = full ? done / LEGS.length : (anyRunning ? 0 : 1);
-    // cr1#1722: once the day has started the button is "Update now"; the day's first press is still the morning's Go.
-    var idle = typeof dayStarted === "function" && dayStarted() ? "Update now" : "Go";
+    // cr1#2206: the button reads Go all day. The day's first press is still the morning's start; every later
+    // press runs the Hub update (cr1#1722), and its hover says so.
+    var idle = "Go";
     var label = SEQ.starting ? "Starting" : (SEQ.confirmRestart ? "Start over?" : (allDone && !SEQ.settled ? "Done" : (anyRunning ? (full ? Math.round(100 * done / LEGS.length) + "%" : "Running") : idle)));
     return { anyRunning: anyRunning, allDone: allDone, phase: phase, fill: fill, label: label };
   }
@@ -2658,6 +2716,7 @@
     var isApply = function (f) { return !!apply && !!f && f.job_id === "cockpit-apply"; };
     var own = (mt.failing || []).filter(function (f) { return !isApply(f); }).length || (mt.unread || []).length
       || (mt.left_unread || []).length || (mt.silent || []).length  // cr1#979, cr1#1007: due and not run, a silent source
+      || (mt.not_loaded || []).length  // cr1#1464 P3: connections that did not load
       || (mt.chats && mt.chats.line ? 1 : 0);  // cr1#1489: chats not being read
     return { own: own, apply: apply, inbox: String(mt.inbox_line || "") };
   }
@@ -2783,7 +2842,7 @@
     sb.textContent = view.label;
     // cr1#1284: the day's first press is the morning; every later one refreshes.
     var later = dayStarted();
-    sb.title = later ? "Update now: save your changes and rebuild this page from your book" : (anyRunning ? "Running. Press twice to start over." : "Start the day: switch every task on and run the morning");
+    sb.title = later ? "Go: save your changes and rebuild this page from your book (the Hub update)" : (anyRunning ? "Running. Press twice to start over." : "Start the day: switch every task on and run the morning");
     var parts = document.querySelectorAll("button[data-part]");
     for (var k = 0; k < parts.length; k++) {
       var p = parts[k].getAttribute("data-part");
@@ -2799,7 +2858,7 @@
       rb.setAttribute("data-retry", line.indexOf(COULDNT_SAVE) === 0 ? "save" : "update");
       // fix check of #1734: the hover says what the press does (the day's first press runs the morning)
       rb.setAttribute("title", line.indexOf(COULDNT_SAVE) === 0 ? "Save your changes to your book again"
-        : (dayStarted() ? "Update now" : "Start the day: switch every task on and run the morning")); }
+        : (dayStarted() ? "Go: run the Hub update again" : "Start the day: switch every task on and run the morning")); }
     // cr1#1537: the masthead's dot beside that line (cr1#1730: Maintenance's state is in Settings).
     if (typeof renderBeat === "function") renderBeat(view, "");
   }
@@ -3511,8 +3570,8 @@
       closedBar(key);
     });
     var hd = $("hubhead"); if (hd) { var hh = !String(($("hubgreet") || {}).textContent || "").trim() && !String(($("hubclock") || {}).textContent || "").trim(); if (hd.hidden !== hh) hd.hidden = hh; }
-    var mv = $("meetview"), wv = $("wrapview"), mid = $("hhmid");
-    if (mid) { var pg = !!((mv && !mv.hidden) || (wv && !wv.hidden)); if (mid.hidden !== pg) mid.hidden = pg; }
+    var mv = $("meetview"), wv = $("wrapview"), iv = $("itemview"), mid = $("hhmid");
+    if (mid) { var pg = !!((mv && !mv.hidden) || (wv && !wv.hidden) || (iv && !iv.hidden)); if (mid.hidden !== pg) mid.hidden = pg; }
     // R3c-4: the notice slot holds the live sources panel's last height while it asks Allow or Skip
     if (typeof tdNoticeHold === "function") tdNoticeHold();
     if (typeof tdSaw === "function") tdSaw();
@@ -3815,6 +3874,47 @@
   // leaves the send waiting, and nothing is drawn back.
   var SEND_RUN_MAX_AGE_S = 900, SEND_PAGE_LAPSE_MARGIN_S = 120;
   var SEND_BACK_LINE = "This send waited too long, so it was not sent. Your text is here; press Send when you are ready.";
+  // cr1#1922 (the residual of C-2): the page's read and its write are two
+  // steps, and the page has no pinned write. A run that claims the press in
+  // between keeps its claim, and the page's lapse lands on top of it. That
+  // press may have gone out, so its text never comes back and no second Send
+  // is offered; the row says to check Sent mail. A run's own lapse (reason
+  // `lapsed`) is a refusal the run made and still comes back.
+  var SEND_RACED_LINE = "This send was picked up just as it came back, so it may have gone out. Check your Sent mail before you send it again.";
+  // Review M1 of #2286: the run's own result for that press is refused (its
+  // write was pinned to the version before the page's lapse), so the row is
+  // settled here. Before a send the run re-reads the press and refuses a
+  // lapsed one, and it records the send's token before sending. So once the
+  // claim is past RACE_CLAIM_HOLD_MS, a fresh read of `config/sent_tokens`
+  // without this press's token means nothing was sent: the text comes back
+  // with Send, as any lapse does. A recorded token, a token that cannot be
+  // read, or a claim still within the hold keeps the row as "may have gone out".
+  var RACE_CLAIM_HOLD_MS = 20 * 60 * 1000;
+  var SENT_TOKENS_CAP = 200;   // cockpit_helpers.SENT_TOKENS_CAP: the record keeps the newest this many
+  S.raceClear = S.raceClear || {};
+  function pageLapseRacedRaw(c) { return !!c && isSend(c) && !!c.applied && !!c.result && c.result.outcome === "lapsed" && c.result.reason === "page_lapse" && !!c.claimed_by; }
+  function pageLapseRaced(c) { return pageLapseRacedRaw(c) && !S.raceClear[c.id]; }
+  function raceSettle() {
+    if (!db) return;
+    var due = S.choices.filter(function (c) { return pageLapseRaced(c) && Date.now() - reqMs(c.claimed_at) > RACE_CLAIM_HOLD_MS; });
+    if (!due.length) return;
+    db.collection("config").doc("sent_tokens").get().then(function (s) {
+      var d = s && s.exists ? s.data() : null;
+      var used = d && Array.isArray(d.tokens) ? d.tokens.map(String) : (s && !s.exists ? [] : null);
+      // fix check of #2286: the record keeps only the newest SENT_TOKENS_CAP; a full one may have dropped this press's token
+      if (used !== null && used.length >= SENT_TOKENS_CAP) used = null;
+      if (used === null) return;
+      var any = false;
+      due.forEach(function (c) { if (c.token && used.indexOf(String(c.token)) < 0) { S.raceClear[c.id] = true; any = true; } });
+      if (any && typeof renderInbox === "function") renderInbox();
+    }).then(null, function () {});
+  }
+  function raceArm() {
+    if (S.raceTimer) { clearTimeout(S.raceTimer); S.raceTimer = null; }
+    var soon = 0;
+    S.choices.forEach(function (c) { if (pageLapseRaced(c)) { var due = reqMs(c.claimed_at) + RACE_CLAIM_HOLD_MS + 1000; if (!soon || due < soon) soon = due; } });
+    if (soon) S.raceTimer = setTimeout(function () { S.raceTimer = null; raceSettle(); }, Math.max(1000, soon - Date.now()));
+  }
   function sendLapsedHere(c) { return isSend(c) && c.kind === "inbox" && c.confirmed === true && !c.applied && !c.applied_at && !c.claimed_by && Date.now() - reqMs(c.created_at) > (SEND_RUN_MAX_AGE_S + SEND_PAGE_LAPSE_MARGIN_S) * 1000; }
   function closeLapsedSends() {
     if (!db) return;
@@ -3835,6 +3935,7 @@
     var soon = 0, gap = (SEND_RUN_MAX_AGE_S + SEND_PAGE_LAPSE_MARGIN_S) * 1000 + 1000;
     S.choices.forEach(function (c) { if (isSend(c) && c.kind === "inbox" && c.confirmed === true && !c.applied && !c.claimed_by && !S.backTried[c.id]) { var due = sendLapsedHere(c) ? Date.now() : reqMs(c.created_at) + gap; if (!soon || due < soon) soon = due; } });
     if (soon) S.backTimer = setTimeout(function () { S.backTimer = null; closeLapsedSends(); sendBackArm(); }, Math.max(1000, soon - Date.now()));
+    raceArm(); raceSettle();   // review M1 of #2286: a raced page lapse settles once its claim's hold passes
   }
   function sendWaits() { return waitingChoices().some(isSend); }
   function taskOn(leg) { var t = trig(TASKS[LEG_TASK[leg] || leg]); return !!(t && t.enabled); }
@@ -3861,11 +3962,11 @@
   // left is not fired again by every run that ends). Held back, in the arm
   // and again in the fire (review of #1804: another tab, or a tab whose
   // storage cannot be read, reaches the fire on its own): presses older
-  // than a light that says the task did not start or failed (Update now is
+  // than a light that says the task did not start or failed (Go is
   // for that; a press made after that light still gets its one try); the
   // same waiting presses fired inside SOON_REFIRE_MS, by any tab; and the
   // same waiting presses fired SOON_MAX_FIRES times already, after which
-  // the waiting line asks for Update now.
+  // the waiting line asks for Go.
   var SOON_FLOOR_MS = 20 * 1000, SOON_REFIRE_MS = 10 * 60 * 1000, SOON_LATE_MS = 5000, SOON_MAX_FIRES = 3;
   var choicesReady = false;
   function soonMs(iso) { var v = new Date(iso || 0).getTime(); return isNaN(v) ? 0 : v; }
@@ -3930,7 +4031,7 @@
     // Review M-P11-1 (decision 158ay, option a): only the Update script honours
     // the request's `sends: "hold"`. A prose run, and a light that names no
     // `path`, claims every confirmed send, so while a send waits the timer
-    // fires nothing, as decision 35 had it; the hourly update, Update now or Go saves them.
+    // fires nothing, as decision 35 had it; the hourly update or Go saves them.
     if (sendWaits() && (S.status.update || {}).path !== "script") { renderWaiting(); return; }
     if (SEQ.starting || isRunning("update")) { applySoonArm(); return; }
     if (soonHeld(soonWaiting())) { renderWaiting(); return; }
@@ -3971,8 +4072,8 @@
     if (S.soon.timer && !S.soon.lapse) return "They go to your book about a minute after your last press.";
     return "They go to your book at the next update.";
   }
-  // The round button's name as it reads now (cr1#1722).
-  function goWord() { return typeof dayStarted === "function" && dayStarted() ? "Update now" : "Go"; }
+  // The round button's name (cr1#1722); cr1#2206: Go all day.
+  function goWord() { return "Go"; }
   function undoChoice(id) {
     // Undo before the book has it: the waiting choice is removed, so the next
     // Apply never sees it. After the book has it, Undo is a `reopen` choice.
@@ -4184,6 +4285,34 @@
     el.innerHTML = '<div class="donehead">Done for you ' + (S.doneMarked ? "since you last looked" : "today") + '</div><div class="donekinds">' + parts.join("") + "</div>";
   }
   // ---- end done for you ------------------------------------------------------
+  // ---- what Command Room did, one line a page (cr1#2222) ----------------------
+  // One short line on each version 1 tab, in Command Room's colour (--ai), saying what it did
+  // there today. Read only from feed/plate's `done` kinds, the same counts the Done strip reads:
+  // no new read. Never the AI's name (that stays in the greeting and the chat box). Hidden
+  // until the plate feed carries `done`; with nothing done today it says so plainly.
+  var AIDID_KINDS = { today: DONE_ORDER, inbox: ["drafted", "filtered"], week: ["meetings"],
+                      work: ["closed", "filed", "reminders"] };
+  var AIDID_NONE = "Command Room has nothing to show here yet today.";
+  function aiDidLine(tab, d, now) {
+    var kinds = (d && d.kinds) || {}, t = now || new Date();
+    var start = new Date(t.getFullYear(), t.getMonth(), t.getDate()), parts = [];
+    (AIDID_KINDS[tab] || []).forEach(function (k) {
+      var c = kinds[k]; if (!c) return;
+      var n = (c.ts_all || []).filter(function (ts) { var x = new Date(ts); return !isNaN(x) && x >= start; }).length;
+      if (n) parts.push(n + " " + (n === 1 ? c.one : c.many));
+    });
+    return parts.length ? "Command Room today: " + parts.join(", ") + "." : AIDID_NONE;
+  }
+  function renderAiDid() {
+    var d = S.plate && S.plate.done;
+    Object.keys(AIDID_KINDS).forEach(function (tab) {
+      var el = $("aidid-" + tab); if (!el) return;
+      if (!d) { el.textContent = ""; el.hidden = true; return; }
+      var line = aiDidLine(tab, d);
+      if (el.textContent !== line) el.textContent = line;
+      el.hidden = false;
+    });
+  }
   // ---- only what changed (cr1#1017, train 8 behaviour 4) ---------------------
   // The owner's definition: a second visit the same day shows what is new
   // since the last look and stays quiet otherwise; it says plainly when
@@ -4902,7 +5031,9 @@
     landedAdds("reminder", ids).forEach(function (c) { h += waitRow(c, "set · shows after the next refresh", "ok"); });
     if (errs.indexOf("reminders") >= 0) h += '<div class="quiet">Your reminders could not be read just now; the next refresh tries again.</div>';
     else if (m && num(m.n_reminders) > (m.reminders || []).length) h += '<div class="quiet">Showing ' + (m.reminders || []).length + " of " + num(m.n_reminders) + " reminders.</div>";
-    $("reminders").innerHTML = (h || (m ? '<div class="quiet" data-hh-remnone>' + REM_NONE + "</div>" : '<div class="quiet">Your reminders show after the next refresh.</div>')) + remLaterHtml(remLater);
+    // cr1#1975: through putHtml, so a late Reminders draw that changes its height sets the moved-control guard for
+    // what sits below it in the side column (Priorities' and People's bars), as every other Today draw does
+    putHtml($("reminders"), (h || (m ? '<div class="quiet" data-hh-remnone>' + REM_NONE + "</div>" : '<div class="quiet">Your reminders show after the next refresh.</div>')) + remLaterHtml(remLater));
     // cr1#1784 part B (128e): Reminders keeps its heading; with nothing for today it says so in one line
     var rb = $("remBlock"), rh = rb && rb.querySelector ? rb.querySelector(".hhead") : null; if (rh && rh.hidden) rh.hidden = false;
   }
@@ -5257,6 +5388,83 @@
     return '<div class="sub fxsrc"><b>Where this came from</b> · ' + esc(head) + "<br>" + esc(line) + "</div>";
   }
   // R3c-5: "Add a reason" on a folded Done opens this box; Save puts the note on the same waiting press
+  // #2220 (owner, 2026-11-27 and 2026-12-01): Remind as a small clock beside the bolt, only on rows that can be reminded
+  // (an open item or a to-do of his; never a mail line, a typed row still saving or a folded Done, which never reach
+  // here). It opens the same "Remind me..." days as More (moveMenu's remind part, the same presses: a reminder is made,
+  // the item's due date does not change). Remind stays in More too (the issue's "not asking for").
+  var FX_CLOCK_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"></circle><path d="M8 4.6V8l2.3 1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  function fxClock(id, title) {
+    if (!id || typeof moveMenu !== "function") return "";
+    return '<details class="rclock" data-fx-clock="' + esc(id) + '"><summary class="clockbtn" title="Remind me" aria-label="Remind me: ' + esc(showTitle(title)) + '">' + FX_CLOCK_SVG + "</summary>"
+      + '<div class="rclockpop">' + moveMenu({ n: id, remind: true }) + "</div></details>";
+  }
+  // ---- #2216: an opened item (plan_2216_focus_item_view_2026-12-01.md) ----
+  // The title of a Focus or All open row opens the item in the middle column, large, with its actions (one-click Done
+  // with the same Undo, the bolt, More), where it came from, and its draft or prompt: the plate's chase where it has one
+  // (the existing Chase press, nothing new sends), else Open in chat with the item's words. The Calendar stays at the
+  // side; Back or Escape returns to Today at the same place, the keyboard on the same row's title. In memory only.
+  var IV_GONE = "This item is no longer open.";
+  function ivFind(id) {
+    var k = String(id), all = (typeof fxFocusRows === "function" ? fxFocusRows() : []).concat(typeof fxAllRows === "function" ? fxAllRows() : []);
+    for (var i = 0; i < all.length; i++) if (String(all[i].id) === k && !all[i].typed) return all[i];
+    return null;
+  }
+  function openItem(id) {
+    S.itemScroll = typeof window !== "undefined" && typeof window.scrollY === "number" ? window.scrollY : 0;
+    S.itemOpen = String(id); S.meetOpen = null; S.wrapOpen = null;
+    renderTodayParts();
+    var b = $("itemBack"); if (b && b.focus) b.focus();
+    if (typeof phoneTop === "function") phoneTop($("itemview"));
+  }
+  function closeItem() {
+    var id = S.itemOpen; S.itemOpen = null;
+    renderTodayParts();
+    try { if (typeof window !== "undefined" && window.scrollTo) window.scrollTo(0, S.itemScroll || 0); } catch (e) {}
+    var bs = document.querySelectorAll("#fxview button[data-fx-src]");
+    for (var i = 0; i < bs.length; i++) if (bs[i].getAttribute("data-fx-src") === id) { bs[i].focus(); break; }
+  }
+  function renderItemView() {
+    var box = $("itemview"), body = $("itembody"); if (!box || !body) return;
+    var id = S.itemOpen ? String(S.itemOpen) : "";
+    if (!id) { if (!box.hidden) box.hidden = true; return; }
+    var r = ivFind(id), idw = typeof fxDoneWait === "function" ? fxDoneWait(id) : null, h = "";
+    if (!r) h = '<div class="quiet ivgone">' + esc(IV_GONE) + "</div>";
+    else {
+      var where = fxInFocus(id) ? "focus" : "all", ivWhere = where, mt = typeof fxMineTodo === "function" ? fxMineTodo(id) : null;
+      h += '<h2 class="ivtitle">' + esc(showTitle(r.title)) + "</h2>";
+      var line = [r.who, r.where].filter(Boolean).map(esc).join(" · ");
+      h += '<div class="sub ivline">' + line + (mt && Number(mt.priority) === 1 ? '<span class="tag">High</span>' : "") + fxTags(r) + "</div>";
+      h += '<div class="row ivrow" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '">';
+      if (idw) {
+        var note = idw.input && idw.input.note, why = !note && fxCanDelete(idw) ? '<button type="button" class="act" data-fx-reason="' + esc(id) + '">Add a reason</button>' : "";
+        h += '<div class="cfold">' + chosenLine("Done", showTitle(idw.title || r.title), note ? "with your reason" : "", undoBtn(idw, "Take this back before it reaches your book") + why)
+          + (fxState().done === id ? fxReasonBox(id) : "") + "</div>";
+      } else {
+        h += '<div class="acts ivacts"><button type="button" class="act primary" data-fx-check="' + esc(id) + '">Done</button>' + (typeof fxClock === "function" ? fxClock(id, r.title) : "") + boltBtn({ kind: "commitment", id: id, where: ivWhere }) + "</div>";
+        h += '<div class="slot">' + (typeof slotHtml === "function" ? slotHtml(id) : "") + "</div>";
+        h += typeof moveMenu === "function" ? moreFoldActs(moveMenu({ n: id, later: true, remind: true,
+          extra: '<button class="act" type="button" data-fx-dropit="' + esc(id) + '" title="Take this off your list without marking it done">Drop</button>'
+            + (where === "focus" ? '<button class="act" type="button" data-fx-out="' + esc(id) + '" title="Take this out of Focus. Its due date does not change.">Remove from Focus</button>' : "") })) : "";
+      }
+      h += "</div>" + fxSourceBox(r);
+      var pr = typeof plateRowOf === "function" ? plateRowOf(id) : null;
+      if (pr && (pr.chase || pr.chase_note) && typeof chaseBox === "function") h += '<h3 class="ivh">Chase</h3>' + chaseBox(pr);
+      else if (typeof jumpLink === "function" && typeof itemText === "function") {
+        var o = fxOriginOf(r);
+        h += '<div class="parts ivchat">' + jumpLink(itemText(r.title, o && o.source), "Open in chat") + "</div>";
+      }
+    }
+    putHtml(body, h);
+    if (box.hidden) box.hidden = false;
+  }
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("keydown", function (ev) {
+    if (!S.itemOpen || !ev || ev.key !== "Escape") return;
+    var t = ev.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "")) return;
+    // an open help popup takes its own Escape (a plain walk: no :not selector)
+    var tp = document.querySelectorAll ? document.querySelectorAll(".tippop") : [];
+    for (var i = 0; i < tp.length; i++) if (!tp[i].hasAttribute("hidden")) return;
+    closeItem();
+  });
   function fxReasonBox(id) {
     var st = fxState();
     return '<div class="fxdone" data-fx-donebox="' + esc(id) + '"><input class="when" data-fx-note="' + esc(id) + '" maxlength="500" aria-label="Why it is done (optional)" placeholder="Why it is done" value="' + esc(st.note || "") + '">'
@@ -5302,11 +5510,11 @@
       + moveMenu({ n: id, later: true, remind: true, move: canMove ? mv : null, extra: '<button class="act" type="button" data-fx-dropit="' + esc(id) + '" title="Take this off your list without marking it done">Drop</button>'
         + (where === "focus" ? '<button class="act" type="button" data-fx-out="' + esc(id) + '" title="Take this out of Focus. Its due date does not change.">Remove from Focus</button>' : "") }) + "</details>" : "";
     var h = '<div class="row one fxrow" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '" style="animation-delay:' + ((i || 0) * 40) + 'ms">'
-      + '<div class="main"><div class="title">' + check + '<button type="button" class="tt linkish" data-fx-src="' + esc(id) + '" aria-expanded="' + (st.src === id ? "true" : "false") + '" title="Show where this came from">' + esc(showTitle(r.title)) + "</button>" + (typeof piHeldTag === "function" ? piHeldTag(r) : "") + (mt && Number(mt.priority) === 1 ? '<span class="tag">High</span>' : "") + fxTags(r) + (r.waiting ? '<span class="tag wait">waiting to be saved</span>' : "") + (typeof remindTag === "function" ? remindTag(id) : "") + fxFailTag(id) + "</div>"
-      + (st.src === id ? fxSourceBox(r) : "")
+      + '<div class="main"><div class="title">' + check + '<button type="button" class="tt linkish" data-fx-src="' + esc(id) + '" title="Open this item">' + esc(showTitle(r.title)) + "</button>" + (typeof piHeldTag === "function" ? piHeldTag(r) : "") + (mt && Number(mt.priority) === 1 ? '<span class="tag">High</span>' : "") + fxTags(r) + (r.waiting ? '<span class="tag wait">waiting to be saved</span>' : "") + (typeof remindTag === "function" ? remindTag(id) : "") + fxFailTag(id) + "</div>"
+
       // More's Later and Remind me open their box here (onPlateAct, slotHtml)
       + '<div class="slot">' + (typeof slotHtml === "function" ? slotHtml(id) : "") + "</div>"
-      + '</div><div class="acts">' + (typeof looksDoneBtn === "function" ? looksDoneBtn(id) : "") + boltBtn({ kind: "commitment", id: id, where: where }) + "</div>" + more + "</div>";
+      + '</div><div class="acts">' + (typeof looksDoneBtn === "function" ? looksDoneBtn(id) : "") + fxClock(id, r.title) + boltBtn({ kind: "commitment", id: id, where: where }) + "</div>" + more + "</div>";
     return h;
   }
   // A list that could not be read has no count (audit of #1823, F3), and nor
@@ -5339,9 +5547,30 @@
     var h = fxAsOfHtml(S.focus) + (fxMissing(S.focus) ? '<div class="quiet">' + esc(FX_NONE_FOCUS) + "</div>" : "") + fxAddBox();
     rows.forEach(function (r, i) { h += fxRow(r, "focus", i); });
     var conf = typeof confirmRows === "function" ? confirmRows() : null, ch = "";
-    if (conf && conf.length && typeof plateRow === "function") conf.forEach(function (r, i) { ch += plateRow(r, true, rows.length + i); });
+    if (conf && conf.length) conf.forEach(function (r, i) { ch += tdConfirmRow(r, rows.length + i); });
     if (!rows.length && !ch && !fxMissing(S.focus)) h += '<div class="quiet">' + esc(S.focus.ok === false ? S.focus.line || FX_UNREAD : FX_EMPTY_FOCUS) + "</div>";
     return h + (ch ? '<div class="fxconfirm"><h3 class="cap">To confirm</h3>' + ch + "</div>" : "");
+  }
+  // g20 (R3c-3a, S3c 5.6 and line 122): a To confirm row on the shared frame (rowFrame), the other side as its person
+  // and where it came from as its meta. It offers Confirm and a More with Later, Remind me and Add context, never Done
+  // or Drop, because an unconfirmed item is never closed from here (S3 5.7). Its presses are the plate's own (onPlateAct,
+  // moveMenu, slotHtml), so nothing new writes; a press waiting to be saved folds it as plateRow does.
+  var TD_CTX_WORD = "Add context";
+  function tdConfirmRow(r, i) {
+    var cid = String(r.id || ""), w = typeof choiceFor === "function" ? choiceFor("commitment", cid) : null;
+    if (w && typeof pressVerb === "function" && pressVerb(w) && typeof plateRow === "function") return plateRow(r, true, i);
+    var who = r.who || r.counterparty || "";
+    var frame = typeof rowFrame === "function" ? rowFrame({ object: "commitment", id: cid, lines: 2, fill: {
+      title: { text: r.title, open: false }, person: who ? { name: who } : null, meta: [r.project, r.context].filter(Boolean) } }) : "";
+    var tail = '<div class="acts"></div></div>';
+    if (!frame || frame.slice(-tail.length) !== tail) return "";
+    var more = typeof moveMenu === "function" ? moreFoldActs(moveMenu({ n: cid, later: true, remind: true,
+      // the button is plateRow's Add context (the same press); its word comes from TD_CTX_WORD so plateRow's literal stays
+      // the fast-lane suite's one anchor
+      extra: '<button class="act" data-cact="context" data-cid="' + esc(cid) + '">' + esc(TD_CTX_WORD) + "</button>" })) : "";
+    return frame.slice(0, -tail.length).replace('<div class="row one rf"', '<div class="row one rf tdconfirm" data-row="' + esc(cid) + '"')
+      + '<div class="slot">' + (typeof slotHtml === "function" ? slotHtml(cid) : "") + "</div>"
+      + '<div class="acts"><button class="act primary" data-cact="confirm" data-cid="' + esc(cid) + '">Confirm</button></div>' + more + "</div>";
   }
   function fxAllHtml(rows) {
     var st = fxState(), a = S.allopen, total = a && typeof a.n === "number" ? a.n : rows.length;
@@ -5392,6 +5621,7 @@
   }
   function renderTodo() {
     var force = arguments[0] === true;  // the owner's own press on the view draws at once
+    if (S.itemOpen && typeof renderItemView === "function") renderItemView();   // #2216: an open item follows its presses
     var body = $("todoBody"); if (!body) return;
     var view = $("fxview");
     // .hhtodos: the one-line row's rules the to-dos had (the right column's), copied twin for twin.
@@ -5506,7 +5736,7 @@
     if ((v = b.getAttribute("data-fx-reason"))) { st.done = v; st.note = ""; renderTodo(true); var n = document.querySelector('[data-fx-note="' + v + '"]'); if (n) n.focus(); return; }
     if ((v = b.getAttribute("data-fx-savereason"))) { var box = document.querySelector('[data-fx-note="' + v + '"]'); if (box) st.note = box.value; fxSaveReason(v); return; }
     if ((v = b.getAttribute("data-fx-cancel"))) { st.done = ""; st.note = ""; if (typeof heldDrop === "function") heldDrop(v + ":done"); renderTodo(true); return; }
-    if ((v = b.getAttribute("data-fx-src"))) { st.src = st.src === v ? "" : v; renderTodo(true); return; }
+    if ((v = b.getAttribute("data-fx-src"))) { openItem(v); return; }   // #2216: the title opens the item (Q1, Coord M30)
     if ((v = b.getAttribute("data-fx-group"))) { st.group = v; renderTodo(true); return; }
     if (b.getAttribute("data-fx-more")) { st.page += 1; renderTodo(true); return; }
     if (b.getAttribute("data-fx-add")) { var inp = $("fxAddText"); var text = inp ? inp.value : ""; if (inp) inp.value = ""; fxAddDone(); fxTyped(text, fxAddPrio()); return; }
@@ -6321,7 +6551,29 @@
     S.filtHashing = true;
     hashAll(need).then(function () { S.filtHashing = false; renderFiltered(); }, function () { S.filtHashing = false; });
   }
+  // cr1#2218 (owner ruling 2026-12-01): beside the filter, "<AI name> filtered out N emails, last 7 days", from the
+  // inbox part's own week of filtered threads (feed/inbox filtered.n_week). One press shows everything it set
+  // aside (every group open, scrolled to); again closes them. No count (a held list, an older feed): no line.
+  function filtWeekLine(n) {
+    var who = typeof aiName === "function" ? aiName() : "Command Room";
+    return n ? who + " filtered out " + n + (n === 1 ? " email" : " emails") + ", last 7 days" : who + " has nothing filtered out this week";
+  }
+  function renderFiltWeek() {
+    var b = $("filtweek"); if (!b) return;
+    var f = S.inbox && S.inbox.filtered, n = f && !f.held && typeof f.n_week === "number" && f.n_week >= 0 ? f.n_week : null;
+    if (n === null) { b.hidden = true; b.textContent = ""; return; }
+    b.hidden = false; b.textContent = filtWeekLine(n); b.disabled = !n;
+    b.setAttribute("aria-expanded", S.filtAll ? "true" : "false");
+  }
+  function onFiltWeek() {
+    var gs = ((S.inbox || {}).filtered || {}).groups || [];
+    S.filtAll = !S.filtAll; S.ifold = S.ifold || {};
+    gs.forEach(function (g) { var fk = "f:" + (g.key || g.label); if (S.filtAll) S.ifold[fk] = true; else delete S.ifold[fk]; });
+    renderFiltered(); renderFiltWeek();
+    var el = $("filtered"); if (S.filtAll && el && el.scrollIntoView) { try { el.scrollIntoView({ block: "start" }); } catch (e) { el.scrollIntoView(true); } }
+  }
   function renderFiltered() {
+    if (typeof renderFiltWeek === "function") renderFiltWeek();
     var el = $("filtered"); if (!el) return;
     var f = S.inbox && S.inbox.filtered, groups = (f && f.groups) || [];
     var personal = f && f.personal_not_read ? '<div class="quiet">' + esc(FILTERED_PERSONAL_LINE) + "</div>" : "";
@@ -6646,7 +6898,7 @@
   function sendBack(it) {
     var last = null;
     S.choices.forEach(function (c) { if (samePress(c, it) && (!last || (c.created_at || "") > (last.created_at || ""))) last = c; });
-    return last && last.action === "send" && last.applied && last.result && last.result.outcome === "lapsed" ? last : null;
+    return last && last.action === "send" && last.applied && last.result && last.result.outcome === "lapsed" && !pageLapseRaced(last) ? last : null;
   }
   function inboxResults(it) { return S.choices.filter(function (c) { return c.applied && samePress(c, it); }); }
   function inboxResult(it) {
@@ -6656,6 +6908,7 @@
   }
   var SEND_CONFIRM_MIN_MS = 600;
   function onInboxAct(btn) {
+    S.ibfFrozen = true;   // cr1#2213
     var act = btn.getAttribute("data-iact"), n = btn.getAttribute("data-n"), it = inboxItem(n); if (!it) return;
     var k = ikey(it), typed = S.drafts[k];
     var body = typed != null ? typed : (it.draft ? it.draft.body : "");
@@ -7226,6 +7479,38 @@
   // thread and sends nothing. A provider with no draft tool, or a thread the
   // page cannot vouch for, keeps Draft on the Apply run.
   var NEWER_DRAFT_LINE = "A newer message arrived in this thread; read it first. No draft was made.";
+  // Undo on an Inbox draft (Coord M30, after v1 gap list): a draft this page put in the mailbox in this session can be
+  // taken back with one press, by the exact id the Draft press got back and nothing else: the row must be the page's own
+  // applied Inbox draft, its id the one this session recorded (S.ibMade, memory only), and the Update must not have
+  // claimed or recorded it in the book (read live first). The row then reads "Taken back" (outcome undone), so the
+  // book never records it (plan_page_records takes applied rows only) and Draft is offered again.
+  var IB_UNDONE_LINE = "Taken back from your Drafts.";
+  var IB_UNDONE_NOTE_LINE = "Taken back from your Drafts, but the page could not note it.";
+  function ibUndoable(c) {
+    var m = c && S.ibMade ? S.ibMade[c.id] : null;
+    return !!(c && m && c.kind === "inbox" && c.action === "draft" && c.by_page && c.result && c.result.outcome === "applied" && c.native_id
+      && String(c.native_id) === m.nid && MAIL && MAIL.discard && mcp && db && !c.book_recorded && !c.record_claimed_by);
+  }
+  function ibUndoBtns(done) {
+    return (done || []).filter(ibUndoable).map(function (c) {
+      return S.sending["ibu:" + c.id] ? '<span class="tag wait">Taking it back.</span>' : '<button class="act undo" data-ibundo="' + esc(c.id) + '" title="Take this draft back out of your Drafts">Undo</button>';
+    }).join("");
+  }
+  function ibDraftUndo(id) {
+    var c = S.choices.filter(function (x) { return x.id === id; })[0];
+    if (!ibUndoable(c) || S.sending["ibu:" + id]) return false;
+    var m = S.ibMade[id], inp = MAIL.provider === "superhuman" ? { draft_id: m.nid } : { messageId: m.nid };
+    if (m.box && MAIL.provider === "superhuman" && MAIL.list_plan && MAIL.list_plan.account_key) inp[MAIL.list_plan.account_key] = m.box;
+    S.sending["ibu:" + id] = true; renderInbox();
+    function end() { delete S.sending["ibu:" + id]; renderAll(); }
+    takeBack(c, function () { return mcp.callTool(MAIL.server, MAIL.discard, inp); }).then(function (t) {
+      if (t.late) { end(); banner(IB_UNDO_LATE_LINE); return null; }
+      if (t.err) { end(); banner(IB_UNDO_FAIL_LINE, true, errText(t.err)); return null; }
+      var at = nowIso(); c.result = { outcome: "undone", line: IB_UNDONE_LINE }; c.undone = true; c.undone_at = at; delete S.ibMade[id];
+      return t.ref.update({ result: c.result, undone: true, undone_at: at, undoing: false }).then(end, function (e) { end(); banner(IB_UNDONE_NOTE_LINE, true, errText(e)); });
+    }).catch(function (e) { end(); banner(IB_UNDO_FAIL_LINE, true, errText(e)); });
+    return true;
+  }
   function draftedAlready(res) { return !!(res && res.action === "draft" && res.result && res.result.outcome === "applied"); }
   function canDraftDirect(it) { return !!(MAIL && MAIL.draft) && canDirect(it); }
   function draftErrLine(e, stage) {
@@ -7284,6 +7569,9 @@
         var id = draftReplyId(r);
         if (!id) return land("error", MAIL.server + " gave no draft back. Check your Drafts before pressing Draft again.");
         row.native_id = String(id);
+        // Undo on an Inbox draft: this page, in this session, made exactly this draft; only it can be taken back
+        S.ibMade = S.ibMade || {};
+        S.ibMade[row.id] = { nid: String(id), box: it.live && it.mailbox && MAIL.list_plan && MAIL.list_plan.account_key ? it.mailbox : "" };
         return land("applied", "In your Drafts.");
       }, function (e) { return land("error", draftErrLine(e, "draft"), e); });
     }, function (e) { return land("error", draftErrLine(e, "read"), e); });
@@ -7927,7 +8215,7 @@
     });
     var sug = (pr.suggested || []).filter(function (p) { return !S.pcompany || p.company_id === S.pcompany; });
     if (sug.length) {
-      h += "<h2>Suggested (" + sug.length + ")</h2>";
+      h += '<h2 class="sug">Suggested (' + sug.length + ")</h2>";
       sug.forEach(function (p, i) {
         h += '<div class="row' + riseClass("ps" + p.id) + '" style="animation-delay:' + (i * 40) + 'ms"><div class="main"><div class="title">' + esc(showTitle(p.statement)) + '</div><div class="sub">' + esc(cap1(p.why)) + " · waits for your yes</div>" + moreFold(["To make it a priority, say `confirm objective` in a chat."]) + '</div><div class="acts"></div></div>';
       });
@@ -8008,7 +8296,7 @@
   function explainText(key) {
     if (key === "work_stream") return capW(aWord(word("work_stream"))) + " is one piece of ongoing work, such as a client or a deal. The " + word("thread", true) + " under it are its smaller pieces, each gathering its own meetings, emails and promises.";
     if (key === "review") return "To confirm holds what the system noticed and wants your yes or no on, such as a new person to put on file. Nothing changes until you answer.";
-    if (key === "go") return "Go starts your day: the first press each day runs the whole morning, your meeting briefs, your inbox and an update. After that the button reads Update now: it saves anything you pressed and rebuilds this page from your book. You rarely need it, because what you press here saves itself to your book about a minute later, and the page is rebuilt every hour. A send waits up to 15 minutes for the hourly update or Update now, then comes back to you. Open a brief with Open prep on its row in Calendar.";
+    if (key === "go") return "Go starts your day: the first press each day runs the whole morning, your meeting briefs, your inbox and an update. Every later press of Go runs the Hub update: it saves anything you pressed and rebuilds this page from your book. You rarely need it, because what you press here saves itself to your book about a minute later, and the page is rebuilt every hour. A send waits up to 15 minutes for the hourly update or Go, then comes back to you. Open a brief with Open prep on its row in Calendar.";
     return "";
   }
   function explainTarget(key) {
@@ -9601,19 +9889,20 @@
   function finishHref() {
     return chatHref(wellFormed(FINISH_UPDATE_TEXT)) || "#";
   }
-  var UPDATE_CHIP = "Update ready";
+  // cr1#2206: the chip names what it updates, so it never reads as a second Hub refresh beside Go
+  var UPDATE_CHIP = "Update Command Room";
   function renderUpdate() {
     var bar = $("updatebar"), txt = $("updatetext"), a = $("finishUpdate"); if (!bar || !txt || !a) return;
     var inst = S.settings && S.settings.installed_version;
     var show = !!inst && verNewer(inst, CFG.version);
     bar.hidden = !show;
-    // cr1#1645 item 11: one chip, "Update ready"; the version is in its hover words.
+    // cr1#1645 item 11: one chip (cr1#2206: "Update Command Room"); the version is in its hover words.
     var ver = String(inst || "").replace(/^\s+|\s+$/g, "").replace(/^[vV]/, "");
-    // review round 1: "ready" folds away at mid widths (.upready); the words stay "Update ready"
+    // review round 1: "Command Room" folds away at mid widths (.upready); the words stay "Update Command Room"
     txt.innerHTML = show ? UPDATE_CHIP.replace(" ", '<span class="upready"> ') + "</span>" : "";
-    a.title = show ? "Version " + ver + " is installed. Open a chat with finish update typed in; nothing runs until you send it." : "";
+    a.title = show ? "Command Room " + ver + " is installed and waiting. Open a chat with finish update typed in to finish it; nothing runs until you send it." : "";
     // review round 1: the version a touch cannot hover for, at the foot of Settings
-    var fi = $("footinst"); if (fi) { fi.textContent = show ? "v" + ver + " installed; Update ready finishes it." : ""; fi.hidden = !show; }
+    var fi = $("footinst"); if (fi) { fi.textContent = show ? "v" + ver + " installed; Update Command Room finishes it." : ""; fi.hidden = !show; }
     a.href = show ? finishHref() : "#";
   }
   // ---- end of the update bar ------------------------------------------------
@@ -9625,7 +9914,7 @@
     el.setAttribute("data-published", m[1]);
     el.textContent = t.slice(0, m.index) + "published " + d.toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
   })();
-  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); if (!TD_OLD_OFF()) renderDone(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate();
+  function renderAll() { renderWords(); renderExplain(); renderLights(); renderWaiting(); renderToday(); renderBriefTab(); if (!TD_OLD_OFF()) renderDone(); if (typeof renderAiDid === "function") renderAiDid(); renderInbox(); renderPlate(); renderPriorities(); renderProjects(); renderPeople(); renderReview(); renderWeek(); renderSettings(); renderBoard(); renderMiss(); renderUpdate();
     // S1-P13b: a waiting Undo is decided again after every render, on its own turn
     if (S.undoWait && Object.keys(S.undoWait).length) setTimeout(undoWaitTick, 0); }
 
@@ -9915,6 +10204,7 @@
   });
   document.querySelector("nav.tabs").addEventListener("click", function (ev) {
     var b = ev.target.closest("button[data-tab]"); if (!b) return;
+    var wasOn = b.getAttribute("aria-selected") === "true";   // cr1#2205: a press on the tab already open is no new visit
     var tabs = document.querySelectorAll("nav.tabs button[data-tab]"); for (var i = 0; i < tabs.length; i++) { tabs[i].setAttribute("aria-selected", tabs[i] === b ? "true" : "false"); tabs[i].setAttribute("tabindex", tabs[i] === b ? "0" : "-1"); }
     var secs = document.querySelectorAll("section.tab"); for (var j = 0; j < secs.length; j++) secs[j].className = "tab" + (secs[j].id === "tab-" + b.getAttribute("data-tab") ? " on" : "");
     // cr1#1537: remembered under a new key, because "week" now names the
@@ -9922,6 +10212,9 @@
     // below) reads it, and reads the old key once.
     try { localStorage.setItem("hub.tab", b.getAttribute("data-tab")); } catch (e) {}
     S.todayView = b.getAttribute("data-tab") === "week" ? "week" : "list";
+    // cr1#2205 (the owner's ruling): Work opens on Work streams, Items one click away; every opening, whatever view
+    // was last shown (a jump that names a view, hubGo("plate") and the like, still lands there: it is set after this)
+    if (b.getAttribute("data-tab") === "work" && !wasOn && typeof showWorkView === "function") showWorkView("projects", true);
     if (b.getAttribute("data-tab") === "week" && typeof renderWeekGrid === "function") renderWeekGrid();   // v1 visual check #2: today in view on a phone
     // v1 gap 16: leaving Today some other way ends "opened from Week"
     if (b.getAttribute("data-tab") !== "today" && S.meetFrom) { S.meetFrom = null; S.meetFromKey = null; if (typeof weekBackWords === "function") weekBackWords(); }
@@ -9966,6 +10259,10 @@
       // the owner's card: with CAL_TWO_PRESS_ANSWERS on, the first press arms this answer and sends nothing
       if (CAL_TWO_PRESS_ANSWERS === true && !calArm("ans:" + cm.meeting_id + ":" + cb.getAttribute("data-cal"))) { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); return; }
       answerDirect(cm, cb.getAttribute("data-cal")); } return; }   // cr1#1539 P3: a Week row keeps the Week panel's own test
+    var ibu = ev.target.closest("button[data-ibundo]"); if (ibu) { ibDraftUndo(ibu.getAttribute("data-ibundo")); return; }
+    var fwk = ev.target.closest("button[data-filtweek]"); if (fwk) { onFiltWeek(); return; }   // cr1#2218
+    var ibfb = ev.target.closest("button[data-ibf]"); if (ibfb) { onIbf(ibfb); return; }   // cr1#2213
+    var ibfp = ev.target.closest("button[data-ibfpick]"); if (ibfp) { inboxPick(ibfp.getAttribute("data-ibfpick")); return; }
     var ib = ev.target.closest("button[data-iact]"); if (ib) { onInboxAct(ib); return; }
     // cr1#1538: the Inbox's list, its filters, Check now and a live arrival's presses.
     var ip = ev.target.closest("button[data-isel]"); if (ip) { onInboxPick(ip); return; }
@@ -11304,8 +11601,8 @@
   // included), up to five, then "Show all N". An item the list holds is drawn by Work's own row, so Done and Drop
   // save what the list saves and a press folds both copies (both read the one kept choice); the list below still
   // holds it (A4). One the list lacks keeps its title and its bolt, never dropped. N is feed/focus' own `n` (C19).
-  // Suggestions (feed/focus.suggested, PA7) are not published yet: one "not ready yet" line, and Not now
-  // (`focus` `dismiss`) drawn switched off. With the owner unresolved, his picks only: no suggestions (S6 6.5).
+  // Suggestions (feed/focus.suggested, PA7) are not published yet, so nothing is drawn for them (v1 visual check #5).
+  // With the owner unresolved, his picks only: no suggestions (S6 6.5).
   var WORK_FOCUS_SHOWN = 5;
   var WKF_WORDS = { head: "Focus", empty: "Nothing in Focus. Click a bolt on any item to add it.", none: "Focus: not ready yet.",
     sug: "Suggestions: not ready yet.", notnow: "Not now", coming: "Not now: coming.", saves: "Saves soon", late: "Late" };
@@ -11342,7 +11639,8 @@
     h += '<div class="col">' + shown.map(function (r) { return wkFocusRowHtml(r, list, today); }).join("") + "</div>";
     if (!rows.length) h += '<div class="quiet">' + esc(WKF_WORDS.empty) + "</div>";
     if (shown.length < rows.length) h += '<button type="button" class="act" data-wkfall="1">Show all' + (n != null ? " " + esc(n) : "") + "</button>";
-    if (!wklOwnerUnresolved()) h += '<div class="sub wkfsug">' + esc(WKF_WORDS.sug) + ' <button type="button" class="act" data-wkfnotnow="1" disabled aria-disabled="true">' + esc(WKF_WORDS.notnow) + "</button> " + esc(WKF_WORDS.coming) + "</div>";
+    // v1 visual check #5: until suggestions are published (PA7) the card draws nothing for them, as the mockup does;
+    // the old "Suggestions: not ready yet. [Not now] Not now: coming." line read as debris (a dead button between two notes)
     return '<div class="wkfocus" id="wkfcard">' + h + "</div>";
   }
   // ---- S6-A7, "Questions for you" (S6 3.2, 5.1; Q11 (a)) ----
@@ -12437,7 +12735,7 @@
   // the prep in place, the calendar answers where the seat has them).
   function openMeeting(key) {
     if (typeof toHeldKey === "function" && toHeldKey(key)) { S.meetOpen = null; if (typeof toast === "function") toast(TO_HELD_LINE); return; }   // cr1#1833
-    S.meetOpen = key; S.prepOpen[key] = true;
+    S.meetOpen = key; S.prepOpen[key] = true; S.itemOpen = null;   // #2216: one page in the middle at a time
     renderToday();
     var b = $("meetBack"); if (b) b.focus();
     phoneTop($("meetview"));   // cr1#1647 P2
@@ -13489,24 +13787,42 @@
         function (e) { return land("error", "It was put in your Drafts but not sent. Send it from there.", e); });
     }, function (e) { return land("error", draftErrLine(e, "draft"), e); });
   }
+  // Review of #2249 (M1, S1), for the Inbox's Undo and the follow-ups' (fuUndo) alike: an answer marked as an
+  // error is a failure, never a take-back; and the row is marked `undoing` before the delete, read again for a
+  // claim the Update made meanwhile, so the recorder (plan_page_records skips `undoing`) cannot record a draft
+  // that is being deleted; then `undone`, or back on a refusal. A note that fails after a real take-back says so.
+  function discardFailed(r) { return !!(r && (r.isError === true || (r.payload && typeof r.payload === "object" && r.payload.isError === true))); }
+  function takeBack(c, discard) {
+    var ref = db.collection("choices").doc(c.id);
+    function claimedNow(snap) { var live = snap && snap.exists ? (snap.data() || {}) : {}; if (live.book_recorded || live.record_claimed_by) { c.book_recorded = live.book_recorded; c.record_claimed_by = live.record_claimed_by; return true; } return false; }
+    return ref.get().then(function (snap) {
+      if (claimedNow(snap)) return { late: true };
+      return ref.update({ undoing: true }).then(function () { return ref.get(); }).then(function (snap2) {
+        if (claimedNow(snap2)) return ref.update({ undoing: false }).then(function () { return { late: true }; }, function () { return { late: true }; });
+        return discard().then(function (r) { if (discardFailed(r)) { var x = new Error("the draft was not deleted"); x.code = "tool_error"; throw x; } return r; })
+          .then(function () { return { ok: true, ref: ref }; }, function (e) {
+            return ref.update({ undoing: false }).then(function () { return { err: e }; }, function () { return { err: e }; });
+          });
+      });
+    });
+  }
+  var IB_UNDO_LATE_LINE = "That draft is already in your book, so it stays. Delete it in your Drafts if you do not want it.";
+  var IB_UNDO_FAIL_LINE = "The draft is still in your Drafts: it could not be taken back. Delete it there if you do not want it.";
   function fuUndo(id) {
     var c = S.choices.filter(function (x) { return x.id === id; })[0];
     if (!c || c.action !== "draft" || !c.native_id || !MAIL || !MAIL.discard || S.sending["fuu:" + id] || c.book_recorded || c.record_claimed_by) return;
     S.sending["fuu:" + id] = true;
     // Apply may have claimed or recorded this row since the page last heard: the live row is read first, and
     // a claimed one stays (the book's record wins; an Undo after it would leave the book saying a draft that is gone)
-    db.collection("choices").doc(c.id).get().then(function (snap) {
-      var live = snap && snap.exists ? (snap.data() || {}) : {};
-      if (live.book_recorded || live.record_claimed_by) {
-        c.book_recorded = live.book_recorded; c.record_claimed_by = live.record_claimed_by;
-        delete S.sending["fuu:" + id]; renderAll(); renderWrapView();
-        banner(FU_UNDO_LATE_LINE); return null;
-      }
-      return fuDiscardCall(c.native_id).then(function () {
-        c.undone = true; c.undone_at = nowIso();
-        return db.collection("choices").doc(c.id).update({ undone: true, undone_at: c.undone_at });
-      }).then(function () { delete S.sending["fuu:" + id]; renderAll(); renderWrapView(); });
-    }).catch(function (e) { delete S.sending["fuu:" + id]; banner("The draft could not be taken back. Delete it in your Drafts.", true, errText(e)); });
+    // review of #2249: an error answer is a failure; the row is marked undoing first (takeBack)
+    function fend() { delete S.sending["fuu:" + id]; renderAll(); renderWrapView(); }
+    var FAIL = "The draft is still in your Drafts: it could not be taken back. Delete it there if you do not want it.";
+    takeBack(c, function () { return fuDiscardCall(c.native_id); }).then(function (t) {
+      if (t.late) { fend(); banner(FU_UNDO_LATE_LINE); return null; }
+      if (t.err) { fend(); banner(FAIL, true, errText(t.err)); return null; }
+      c.undone = true; c.undone_at = nowIso();
+      return t.ref.update({ undone: true, undone_at: c.undone_at, undoing: false }).then(fend, function (e) { fend(); banner("Taken back from your Drafts, but the page could not note it.", true, errText(e)); });
+    }).catch(function (e) { fend(); banner(FAIL, true, errText(e)); });
   }
   function onFollowup(ev) {
     var t = ev.target, b;
@@ -14120,7 +14436,7 @@
   // Update re-ranks from the inbox part's store (127f), with three things laid
   // over it on the page. Live inbox lines the page's own triage judged a
   // request or a deadline (136c): when Today opens and on the owner's press of
-  // Update now, never on a timer, on the standard model, under the wall, each
+  // Go, never on a timer, on the standard model, under the wall, each
   // line once, noise never sent. And today's invites still waiting on the
   // owner's answer, from the calendar the page already holds. Up to five rows,
   // then "Show N more" (128o); one button each; no button that rebuilds
@@ -14177,7 +14493,7 @@
   }
   function uxTodayOn() { var s = $("tab-today"); return !!(s && /(^|\s)on(\s|$)/.test(s.className || "")); }
   function uxTodayWords() { return typeof hubDay === "function" ? hubDay() : new Date().toISOString().slice(0, 10); }
-  // 136c: one request, only from an open of Today or a press of Update now
+  // 136c: one request, only from an open of Today or a press of Go
   function uxTriage(why) {
     if (why !== "open" && why !== "press") return false;
     if (!askClaude || S.ux.busy) return false;
@@ -14460,7 +14776,8 @@
     // review round 2 of #1740: under 90 minutes is a countdown, even across midnight
     else if (mins < 90) { big = String(mins); small = "min until " + fmtTime(m.start); }
     else if (wsDayOf(S.today, m.start) !== (wsDayNow(S.today) || hubDay())) { big = new Date(m.start).toLocaleDateString([], { weekday: "short" }); small = fmtTime(m.start); }
-    else { big = (mins / 60).toFixed(1); small = "hours until " + fmtTime(m.start); }
+    // v1 visual check #12: never "2.0 hours": whole hours as a whole number, else to the half hour ("2.5")
+    else { var hrs = Math.round(mins / 30) / 2; big = String(hrs); small = (hrs === 1 ? "hour" : "hours") + " until " + fmtTime(m.start); }
     // cr1#1833: a walled title offers nothing: its time and a tag, no title, no people, no press, no chat
     // cr1#1784 part B: a personal held meeting is marked personal on the card too (the owner's standing rule)
     if (typeof toOff === "function" && toOff(m)) { drawKeep(el, '<div class="nextcard"><div class="cnt"><b>' + esc(big) + "</b><span>" + esc(small) + '</span></div><div class="nmain"><div class="nk">Next</div>' + (m.calendar === "personal" ? '<span class="tag">personal</span>' : '<div class="nt">' + TO_WORDS + "</div>") + '<span class="tag">' + TO_TAG + "</span></div></div>"); return; }
@@ -14638,7 +14955,7 @@
     var live = $("waitingLive"), w = $("waiting");
     if (live && w && live.textContent !== w.textContent) live.textContent = w.textContent;
   }
-  function renderTodayParts() { renderRail(); renderMeetView(); if (typeof renderWrapView === "function") renderWrapView(); renderNext(); renderFocus(); waitingLive(); if (typeof renderCalParts === "function") renderCalParts(); if (typeof renderHubHead === "function") { try { renderHubHead(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderHubHead", e); } } if (typeof renderUrgent === "function") { try { renderUrgent(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderUrgent", e); } } if (typeof renderTodo === "function") { try { renderTodo(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderTodo", e); } } if (typeof renderPeopleSide === "function") { try { renderPeopleSide(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderPeopleSide", e); } } if (typeof renderPrioSide === "function") { try { renderPrioSide(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderPrioSide", e); } } if (typeof hhFrame === "function") hhFrame(); }
+  function renderTodayParts() { renderRail(); renderMeetView(); if (typeof renderItemView === "function") renderItemView(); if (typeof renderWrapView === "function") renderWrapView(); renderNext(); renderFocus(); waitingLive(); if (typeof renderCalParts === "function") renderCalParts(); if (typeof renderHubHead === "function") { try { renderHubHead(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderHubHead", e); } } if (typeof renderUrgent === "function") { try { renderUrgent(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderUrgent", e); } } if (typeof renderTodo === "function") { try { renderTodo(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderTodo", e); } } if (typeof renderPeopleSide === "function") { try { renderPeopleSide(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderPeopleSide", e); } } if (typeof renderPrioSide === "function") { try { renderPrioSide(); } catch (e) { if (typeof hhHookFail === "function") hhHookFail("renderPrioSide", e); } } if (typeof hhFrame === "function") hhFrame(); }
   // ---- the masthead's status line ----
   function renderBeat(view, maint) {
     var dot = $("beatDot"); if (!dot) return;
@@ -14768,6 +15085,7 @@
     // cr1#1539: the click that follows a drop is the drop's, not a press on the meeting
     var mb = ev.target.closest("button[data-meet]"); if (mb) { if (typeof calJustDropped === "function" && calJustDropped()) return; openMeeting(mb.getAttribute("data-meet")); return; }
     if (ev.target.closest("#meetBack")) { closeMeeting(); return; }
+    if (ev.target.closest("#itemBack")) { closeItem(); return; }
     // a press on a button inside an opened item is that button's own
     if (ev.target.closest("button")) return;
     var fo = ev.target.closest("[data-fopen]"); if (fo) { var id = fo.getAttribute("data-fopen"); if (S.focusOpen[id]) delete S.focusOpen[id]; else S.focusOpen[id] = true; renderFocus(); }
@@ -15802,6 +16120,20 @@
     });
     return by;
   }
+  // cr1#2204 (owner, 2026-12-01): a day's free time inside working hours (wpPlaceHours), from now on today, in
+  // words for its heading ("2 h 30 free"); nothing for a day not read, a day gone, a day away or a read with no
+  // free list. Only the gaps the read gave are counted, never invented.
+  function wkFreeWords(d) {
+    if (!d || !d.read || d.when === "past" || d.away || !Array.isArray(d.free)) return "";
+    var hrs = typeof wpPlaceHours === "function" ? wpPlaceHours(S.today) : { h0: 480, h1: 1080 };
+    var lo = calAt(d.date, hrs.h0 / 60), hi = calAt(d.date, hrs.h1 / 60), n = 0;
+    if (lo == null || hi == null) return "";
+    if (d.when === "today") lo = Math.max(lo, Date.now());
+    d.free.forEach(function (f) { var a = calMs(f && f.start), z = calMs(f && f.end); if (a == null || z == null) return; a = Math.max(a, lo); z = Math.min(z, hi); if (z > a) n += z - a; });
+    var m = Math.round(n / 60000 / 15) * 15, h = Math.floor(m / 60), r = m % 60;
+    if (m <= 0) return "No free time";
+    return (h ? h + " h" + (r ? " " + r : "") : r + " min") + " free";
+  }
   function weekModel(view) {
     var t = S.today, dayNow = (typeof wsDayNow === "function" && wsDayNow(t)) || hubDay();
     view = WEEK_VIEWS.indexOf(view) >= 0 ? view : "this";
@@ -15819,7 +16151,8 @@
       var iso = wkIsoAdd(mon, i), src = by[iso] || null;
       if (src && onlyBefore[iso] && !readBack) src = null;
       days.push({ date: iso, name: src && src.name ? src.name : fmtDate(iso), read: !!src, away: src ? src.away || null : null,
-                  meetings: src && Array.isArray(src.meetings) ? src.meetings : [], when: iso < dayNow ? "past" : (iso === dayNow ? "today" : "ahead") });
+                  meetings: src && Array.isArray(src.meetings) ? src.meetings : [], when: iso < dayNow ? "past" : (iso === dayNow ? "today" : "ahead"),
+                  free: src && Array.isArray(src.free) ? src.free : null });   // cr1#2204: the read's free gaps (add-only)
     }
     // R7a W2 round 2 (S7 5.3): the weekend the grid does not draw. In "this" view on a weekday, the Saturday and
     // Sunday after Friday; on a Saturday or a Sunday, the weekend under way (today, and on a Saturday tomorrow),
@@ -15890,6 +16223,8 @@
   var WP_NO_ROOM_LINE = "Not enough room there.";
   var WP_NO_FILL_LINE = "No room to fill there.";
   var WP_FULL_LINE = "No free time left this week.";
+  // cr1#2055: a prep block has no time after its meeting, so a week with room elsewhere is not a full week
+  var WP_NO_BEFORE_LINE = "No free time before this meeting.";
   // 158mj e: a week with days not read is not a full one
   var WP_UNREAD_FIND_LINE = "Some days this week are not read yet, so no time was found on them. Press Go.";
   var WP_EMPTY_LINE = "Everything already has a time.";
@@ -16073,6 +16408,7 @@
     var skip = wpSkip(mine ? mine.id : null), r = wpRange(input), bound = wpBoundOf(input, item), p = null;
     if (r && bound && wpCmp(bound, r.from) > 0) p = wpFirstFit(input, mins, bound, skip);
     if (!p && item.kind !== WP_KIND_PREP) p = wpFirstFit(input, mins, null, skip);
+    if (!p && item.kind === WP_KIND_PREP && bound && !wpUnreadIn(input)) return wpNo("full", WP_NO_BEFORE_LINE);
     if (!p) return wpUnreadIn(input) ? wpNo("unread", WP_UNREAD_FIND_LINE) : wpNo("full", WP_FULL_LINE);
     var beforeDue = !!bound && wpCmp({ date: p.day, min: p.min + mins }, bound) <= 0;
     return { ok: true, day: p.day, at: wpAtOf(p.min), mins: mins, beforeDue: beforeDue, blockId: mine ? mine.id : null };
@@ -16301,7 +16637,7 @@
     h += "</div>";
     days.forEach(function (d, i) {
       var isToday = String(d.date || "") === dayNow;
-      h += '<div class="wkc' + (isToday ? " today" : "") + (d.when === "past" ? " pastday" : "") + '" data-wkday="' + esc(d.date) + '"' + (d.read ? "" : ' data-wkunread="1"') + '><div class="wkd">' + esc(isToday ? "Today" : fmtDate(d.date)) + "</div>";
+      h += '<div class="wkc' + (isToday ? " today" : "") + (d.when === "past" ? " pastday" : "") + '" data-wkday="' + esc(d.date) + '"' + (d.read ? "" : ' data-wkunread="1"') + '><div class="wkd"' + (wkFreeWords(d) ? ' data-free="' + esc(wkFreeWords(d)) + '"' : "") + ">" + esc(isToday ? "Today" : fmtDate(d.date)) + "</div>";
       // R7a W2: a day the feed does not hold says so, and draws nothing on its hours
       if (!d.read) { h += '<div class="wkunread quiet">' + esc(WK_NOT_READ_LINE) + "</div></div>"; return; }
       if (isToday) { var nd = new Date(now), nh = nd.getHours() + nd.getMinutes() / 60; if (nh >= WK_H0 && nh <= WK_H1) h += '<div class="wknow" aria-hidden="true" style="top:' + (34 + Math.round((nh - WK_H0) * WK_PX)) + 'px"></div>'; }
@@ -17728,7 +18064,7 @@
   // refresh_start narrows a run on, so the run rebuilds only what the presses
   // changed. The last whole rebuild (`full_at`, cr1#1809) is carried on, or the
   // run would rebuild everything. Any other start writes it only over a page
-  // mark still up, as `all`, so Update now never inherits a press's touched.
+  // mark still up, as `all`, so a later Go never inherits a press's touched.
   // The mark carries no `limits`: until a run answers, the request stands in
   // for it (`legState`), so "did not start" is noClaimMs's 240 s. A refused
   // mark narrows nothing (the run rebuilds whole); the answer is how to put
@@ -17787,7 +18123,7 @@
     }).then(function () {
       var r = { leg: "update", req_id: reqId(), at: nowIso(), view: TAB_ID, page_version: String(CFG.version || ""),
         scope: o.scope === "touched" ? "touched" : "all", why: o.why || "update_now" };
-      // until the 10 s hold ships, a timer start leaves confirmed sends to the hourly update, Update now or Go (Q29)
+      // until the 10 s hold ships, a timer start leaves confirmed sends to the hourly update or Go (Q29)
       if (r.why === "press") r.sends = "hold";
       var prev = S.req;
       S.req = r; renderLights(); renderWaiting();
@@ -17821,7 +18157,7 @@
   // the round button may switch a paused task back on. `keepPaused` is every
   // other start (a queued update, a note's Save now, Try again on a save): a
   // paused task is left paused, and the caller says so.
-  var PAUSED_LINE = "Hub Update is paused, so nothing was started. Press Update now to switch it back on.";
+  var PAUSED_LINE = "Hub Update is paused, so nothing was started. Press Go to switch it back on.";
   // Decision F, fence 3: a prep or inbox press never switches a paused Hub Morning on.
   var MORNING_PAUSED_LINE = "Hub Morning is paused, so nothing was started. Press Go to switch it back on.";
   function pausedLine(leg) { return LEG_TASK[leg] === "morning" ? MORNING_PAUSED_LINE : PAUSED_LINE; }
@@ -17915,7 +18251,7 @@
   }
   // cr1#1722: one Update at a time and at most one more behind it. There is
   // no arm and no wait on a second task: the save and the rebuild are one run,
-  // in order. A press of Update now while one runs is remembered here (in this
+  // in order. A press of Go while an update runs is remembered here (in this
   // view only; the hourly update is the backstop) and starts when that one ends.
   var updateQueued = false;
   // Decision F, fence 2: a prep or inbox press while Hub Morning runs is kept
@@ -18016,7 +18352,7 @@
     if (!wired || SEQ.starting) return;
     if (!dayStarted()) {
       // Review round 1 (must 2): the scheduled morning already did every part.
-      // Go then does exactly what Update now does; it never fires a Morning
+      // Go then does exactly what a later Go does (the update); it never fires a Morning
       // that has nothing left (its "Started." light would never be answered).
       // The press is still the owner's morning start, for the page's own measure.
       if (morningDone()) { measureMorningStart(nowIso()); refreshDay(); return; }
@@ -18025,7 +18361,7 @@
     refreshDay();
   }
   function refreshDay() {
-    // cr1#1722: Update now. One Update saves what was pressed and rebuilds the
+    // cr1#1722: a later Go (cr1#2206; it read Update now). One Update saves what was pressed and rebuilds the
     // whole page (cr1#1730: Prep keeps its own schedule). While one runs, the
     // press queues one more, and only one.
     var stamp = nowIso();
@@ -19537,6 +19873,7 @@
   // `lines` are `{key, ts}`: the line's key and its message's time, so a later
   // message is told apart. No text of any message is kept.
   function hubSet(action, lines) {
+    S.ibfFrozen = true;   // cr1#2213: a press in the Inbox freezes Focus's suggestions until it is opened again
     if (!db) { banner("The page cannot reach its data right now, so nothing was saved.", true); return Promise.resolve(null); }
     if (!lines.length) return Promise.resolve(null);
     var keys = lines.map(function (l) { return l.key; });
@@ -19960,7 +20297,7 @@
     // Any press on the row counts, not only the newest: a Teach or a Drop
     // after a Draft must not bring Draft back (cr1#1020 review).
     var done = inboxResults(it);
-    var sent = sending || done.some(function (c) { return c.action === "send" && c.result && (c.result.outcome === "applied" || c.result.outcome === "sending"); });
+    var sent = sending || done.some(function (c) { return c.action === "send" && c.result && (c.result.outcome === "applied" || c.result.outcome === "sending" || pageLapseRaced(c)); });
     // A reply already in Drafts offers no second Draft (cr1#727).
     var drafted = draftedAlready(res);
     if (!drafted) drafted = done.some(draftedAlready);
@@ -19976,6 +20313,7 @@
     var blanks = typed == null && it.draft && it.draft.blanks ? it.draft.blanks : blanksIn(text);
     var acts = "";
     if (w) acts += undoBtn(w, "Take this back before it is applied");
+    if (!w && typeof ibUndoBtns === "function") acts += ibUndoBtns(done);   // Undo on a draft this page made (suites run parts of the page alone)
     if (!w && !sent) {
       if (boxOpen && String(text).trim() && !blanks.length) {
         acts += '<button class="act ' + (pend ? "warn" : "primary") + '" data-iact="send" data-n="' + esc(it.n) + '">' + (pend ? "Press again to send" : "Send") + "</button>";
@@ -19990,6 +20328,7 @@
     }
     // ruling 246(4) (gap 3): Done on every landed row, sent or not, Hub-only; Undo puts it back
     if (!w) acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>';
+    if (typeof ibfBtn === "function") acts += ibfBtn(ln);   // cr1#2213: Focus on the reader
     var fill = (blanks.length && !w) ? '<div class="sub"><span class="tag wait">Fill in ' + esc(blanks.join(", ")) + ' before sending</span></div>' : "";
     // cr1#677: what the owner typed is kept by thread, never rebuilt from
     // the original draft on a redraw.
@@ -20025,11 +20364,12 @@
     if (!chat) {
       h += threadBox(it);
       var done = inboxResults(it), res = inboxResult(it), sending = S.sending[k], pend = S.pendingSend[k];
-      var sent = sending || done.some(function (c) { return c.action === "send" && c.result && (c.result.outcome === "applied" || c.result.outcome === "sending"); });
+      var sent = sending || done.some(function (c) { return c.action === "send" && c.result && (c.result.outcome === "applied" || c.result.outcome === "sending" || pageLapseRaced(c)); });
       var typed = ibKept(it, !!l.held, done.some(function (c) { return c.action === "send" && c.result && c.result.outcome === "applied"; }));
       var drafted = done.some(draftedAlready), text = typed != null ? typed : "", blanks = blanksIn(text);
       var tag = sending ? '<span class="tag wait">' + (sending === "draft" ? "Drafting." : "Sending.") + "</span>" : resultTag(res);
       if (tag) h += '<div class="sub">' + tag + "</div>";
+      if (typeof ibUndoBtns === "function") acts += ibUndoBtns(done);   // Undo on a draft this page made
       if (!sent && canDirect(it)) {
         if (S.replyOpen[k]) {
           draft = (blanks.length ? '<div class="sub"><span class="tag wait">Fill in ' + esc(blanks.join(", ")) + ' before sending</span></div>' : "") +
@@ -20043,6 +20383,7 @@
         } else acts += '<button class="act primary" data-lact="reply" data-n="' + esc(it.n) + '">Reply</button>';
       }
     } else if (it.link) acts += '<a class="act" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open in ' + esc((CHAT && CHAT.server) || "chat") + "</a>";
+    if (!chat && typeof ibfBtn === "function") acts += ibfBtn(l);   // cr1#2213: Focus on the reader
     acts += '<button class="act" data-lact="clear" data-n="' + esc(it.n) + '" title="' + esc(DONE_TITLE) + '">Done</button>' +
       '<button class="act" data-lact="later" data-n="' + esc(it.n) + '" title="Hide this line here until tomorrow morning; your mailbox is not changed">Hide till morning</button>';
     return h + draft + '<div class="acts">' + acts + "</div>" + (chat ? "" : '<div class="sub">Later for 3 days, Drop, Teach, To-do, Remind me and Waiting on them come once the next Inbox run lands this line.</div>');
@@ -20469,6 +20810,7 @@
     }
     var nl = $("newline"), held = (S.live && S.live.heldN) || 0;
     if (nl) { nl.innerHTML = held ? esc(held === 1 ? NEW_LINE_ONE : NEW_LINE_MANY.replace("{n}", String(held))) + '<button class="act" data-live="shownew">' + (held === 1 ? "Show it" : "Show them") + "</button>" : ""; nl.hidden = !held; }
+    if (typeof renderIbf === "function") renderIbf(all);   // cr1#2213
     var more = $("loadOlder");
     if (more) {
       var cursors = Object.keys(S.live.cursor).some(function (k) { return !!S.live.cursor[k]; }) && !!liveMailPlan().calls;
@@ -20485,6 +20827,117 @@
   // A live update: the list and the status line, and the reader only when
   // the owner is not typing in it.
   function renderInboxLive() { renderInboxList(paneBusy()); }
+  // ---- Inbox Focus (cr1#2213; Coord M30's option 1, 2026-12-01) ----------------
+  // A Focus card on the Inbox: the mail threads the owner put in Focus ("Yours"), and up to five Suggested
+  // lines that need him, ranked live on the page (a reply or meeting request first, then newest), with Focus
+  // and Not now. It is Hub-only: one page document, never the book, no send. The list shrinks as he works
+  // through it: the suggestions are taken when the Inbox opens (filled while it loads) and frozen at his first
+  // press in the card, so a confirmed, dismissed, Done or answered one leaves a gap that only leaving the Inbox
+  // and coming back refills. Not now holds a thread out of Suggested for 14 days, or until a newer message;
+  // Undo puts it back. The store sits behind `ibfStore` alone, so S5's own Focus store (PA7, A7a) can replace
+  // it without changing the card. Only a thread id and times are kept, never a name or a subject.
+  var IBF_DOC = "config/inbox_focus", IBF_SHOW = 5, IBF_NOTNOW_DAYS = 14, IBF_MAX = 50, IBF_NOTNOW_MAX = 300;
+  var IBF_NOT_LISTED = "A message in Focus, not in this list";
+  var ibfStore = {
+    state: function () { return S.ibf || { items: [], notnow: [] }; },
+    load: function () {
+      if (!db || S.ibfLoading || S.ibf) return;
+      S.ibfLoading = true;
+      db.doc(IBF_DOC).get().then(function (snap) {
+        var d = snap && snap.exists ? (snap.data() || {}) : {};
+        S.ibf = { items: Array.isArray(d.items) ? d.items.filter(function (x) { return x && x.key; }) : [],
+                  notnow: Array.isArray(d.notnow) ? d.notnow.filter(function (x) { return x && x.key; }) : [] };
+        S.ibfLoading = false; renderInboxList(paneBusy());
+      }, function () { S.ibf = { items: [], notnow: [] }; S.ibfLoading = false; });
+    },
+    save: function (next) {
+      if (!db) { banner("The page cannot reach its data right now, so nothing was saved.", true); return Promise.resolve(false); }
+      var now = Date.now();
+      var doc = { items: next.items.slice(-IBF_MAX), at: nowIso(),
+                  notnow: next.notnow.filter(function (x) { return Date.parse(x.until || "") > now; }).slice(-IBF_NOTNOW_MAX) };
+      return db.doc(IBF_DOC).set(doc).then(function () { S.ibf = { items: doc.items, notnow: doc.notnow }; return true; },
+        function (e) { banner("That press was not saved; try again.", true, errText(e)); return false; });
+    },
+    inFocus: function (key) { return ibfStore.state().items.some(function (x) { return x.key === key; }); },
+    notNow: function (key, ts) {
+      var now = Date.now();
+      return ibfStore.state().notnow.some(function (x) {
+        if (x.key !== key || !(Date.parse(x.until || "") > now)) return false;
+        // a newer message in the thread ends it
+        return !(ts && x.mts && Date.parse(ts) > Date.parse(x.mts));
+      });
+    },
+    add: function (key) { var st = ibfStore.state(); if (ibfStore.inFocus(key)) return Promise.resolve(true);
+      return ibfStore.save({ items: st.items.concat([{ key: key, added_at: nowIso() }]), notnow: st.notnow.filter(function (x) { return x.key !== key; }) }); },
+    remove: function (key) { var st = ibfStore.state(); return ibfStore.save({ items: st.items.filter(function (x) { return x.key !== key; }), notnow: st.notnow }); },
+    hide: function (key, ts) { var st = ibfStore.state(), until = new Date(Date.now() + IBF_NOTNOW_DAYS * 86400000).toISOString();
+      return ibfStore.save({ items: st.items, notnow: st.notnow.filter(function (x) { return x.key !== key; }).concat([{ key: key, mts: ts || null, until: until }]) }); },
+    unhide: function (key) { var st = ibfStore.state(); return ibfStore.save({ items: st.items, notnow: st.notnow.filter(function (x) { return x.key !== key; }) }); }
+  };
+  function ibfKey(l) { var t = l && l.it && l.it.thread_id; return t ? "F:" + String(t) : ""; }
+  function ibfSuggestable(l) {
+    if (!l || l.held || l.cleared || l.pressed || !ibfKey(l)) return false;
+    var needs = l.live ? !!(l.read && l.read.state === "ok" && l.read.needs) : !!l.needs;
+    return needs && !ibfStore.inFocus(ibfKey(l)) && !ibfStore.notNow(ibfKey(l), l.ts);
+  }
+  function ibfRank(a, b) {
+    var w = function (l) { var n = typeof needOf === "function" ? needOf(l) : ""; return n === "reply" || n === "meeting" ? 0 : 1; };
+    return (w(a) - w(b)) || ((Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0));
+  }
+  // The suggestions: taken from the lines as they stand and only ever added to (up to five) while the Inbox
+  // loads; frozen once five are taken or at the owner's first press in the Inbox. One that leaves (Focus, Not
+  // now, Done, answered) leaves a gap; only opening the Inbox again takes a fresh set.
+  function ibfSuggested(all) {
+    if (!S.ibfFrozen) {
+      var pick = all.filter(ibfSuggestable), snap = S.ibfSnap = S.ibfSnap || [];
+      pick.sort(ibfRank);
+      pick.forEach(function (l) { var k = ibfKey(l); if (snap.length < IBF_SHOW && snap.indexOf(k) < 0) snap.push(k); });
+      if (snap.length >= IBF_SHOW) S.ibfFrozen = true;
+    }
+    var byKey = {}; all.forEach(function (l) { var k = ibfKey(l); if (k && !byKey[k]) byKey[k] = l; });
+    return (S.ibfSnap || []).map(function (k) { return byKey[k]; }).filter(ibfSuggestable);
+  }
+  function ibfRow(l, k, acts) {
+    var label = l ? [l.who, l.subject].filter(Boolean).join(" · ") : IBF_NOT_LISTED;
+    return '<div class="ibfr">' + (l ? '<button type="button" class="ibfp" data-ibfpick="' + esc(l.key) + '">' + esc(label) + "</button>" : '<span class="ibfp">' + esc(label) + "</span>") + acts + "</div>";
+  }
+  function renderIbf(all) {
+    var el = $("ibfocus"); if (!el || typeof ibfStore === "undefined" || !ibfStore) return;   // drawn before the store is set up at boot
+    if (!S.ibf) { ibfStore.load(); el.hidden = true; return; }
+    var byKey = {}; (all || []).forEach(function (l) { var k = ibfKey(l); if (k && !byKey[k] && !l.held) byKey[k] = l; });
+    var yours = ibfStore.state().items, sug = ibfSuggested(all || []), h = "";
+    if (yours.length) {
+      h += '<div class="ibfh">Yours</div>';
+      yours.forEach(function (x) { h += ibfRow(byKey[x.key] || null, x.key, '<button type="button" class="act" data-ibf="remove" data-k="' + esc(x.key) + '" title="Take this out of Focus">Take out</button>'); });
+    }
+    if (sug.length) {
+      h += '<div class="ibfh sug">Suggested</div>';
+      sug.forEach(function (l) { var k = ibfKey(l);
+        h += ibfRow(l, k, '<button type="button" class="act" data-ibf="add" data-k="' + esc(k) + '">Focus</button><button type="button" class="act" data-ibf="notnow" data-k="' + esc(k) + '" data-ts="' + esc(l.ts || "") + '" title="Not in Suggested for 14 days, or until a newer message">Not now</button>'); });
+    }
+    var u = S.ibfUndo;
+    if (u) h += '<div class="quiet">' + esc(u.line) + ' <button type="button" class="act undo" data-ibf="undo">Undo</button></div>';
+    el.innerHTML = h ? "<h3>Focus</h3>" + h : "";
+    el.hidden = !h;
+  }
+  function onIbf(btn) {
+    var act = btn.getAttribute("data-ibf"), k = btn.getAttribute("data-k") || "", ts = btn.getAttribute("data-ts") || "";
+    if (!S.ibf) return;
+    // the first press in the card freezes the suggestions until the Inbox is opened again (the list shrinks)
+    S.ibfFrozen = true;
+    var done = function () { renderInboxList(paneBusy()); };
+    if (act === "add") { S.ibfUndo = null; ibfStore.add(k).then(done); return; }
+    if (act === "toggle") { (ibfStore.inFocus(k) ? ibfStore.remove(k) : ibfStore.add(k)).then(function () { renderInbox(); }); return; }
+    if (act === "remove") { ibfStore.remove(k).then(function (ok) { if (ok) S.ibfUndo = { line: "Taken out of Focus.", undo: function () { return ibfStore.add(k); } }; done(); }); return; }
+    if (act === "notnow") { ibfStore.hide(k, ts).then(function (ok) { if (ok) S.ibfUndo = { line: "Not now: back in 14 days, or with a newer message.", undo: function () { return ibfStore.unhide(k); } }; done(); }); return; }
+    if (act === "undo" && S.ibfUndo) { var u = S.ibfUndo; S.ibfUndo = null; u.undo().then(done); }
+  }
+  // The reader's own Focus press (a star): in or out of Focus, on any line that is not held
+  function ibfBtn(l) {
+    var k = ibfKey(l); if (!k || l.held || !S.ibf || typeof ibfStore === "undefined" || !ibfStore) return "";
+    var on = ibfStore.inFocus(k);
+    return '<button type="button" class="act" data-ibf="toggle" data-k="' + esc(k) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "Take this out of Focus" : "Keep this in Focus") + '">' + (on ? "In Focus" : "Focus") + "</button>";
+  }
   // cr1#1635: every line whose read says nothing is needed from the owner and
   // that is not cleared yet: a live read that came back "needs nothing", and a
   // landed row the Inbox run marked so. The Clear line counts them and Clear
@@ -20505,7 +20958,8 @@
   }
   // Opening the tab reads no mail text by itself: a thread is read when a
   // line is picked.
-  function inboxOpened() { liveShowNew(); renderInboxList(paneBusy()); readLive(false, true); liveKick(); }
+  function inboxOpened() { S.ibfFrozen = false; S.ibfSnap = []; S.ibfUndo = null; inboxOpened0(); }   // cr1#2213: coming back refills Focus
+  function inboxOpened0() { liveShowNew(); renderInboxList(paneBusy()); readLive(false, true); liveKick(); }
   function onInboxPick(btn) { inboxPick(btn.getAttribute("data-isel")); }
   // A line picked, by a press on it or by the page after a press that set
   // the line before it aside (cr1#1644): the list, the reader, the keyboard.
@@ -20562,6 +21016,7 @@
     }
   }
   function onLiveAct(btn) {
+    S.ibfFrozen = true;   // cr1#2213
     var act = btn.getAttribute("data-lact"), it = inboxItem(btn.getAttribute("data-n"));
     // cr1#1635: a landed row cleared with Clear them is put back on its own.
     // cr1#1657: a landed row set aside by a press on its arrival is put back under that press's key

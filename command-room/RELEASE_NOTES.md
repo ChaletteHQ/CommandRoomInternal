@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.19 (2026-12-01)
+
+Version 1's last Today pieces: open a Focus item to finish it, a Remind clock beside the bolt, and To confirm rows that only confirm; Work opens on Work streams, Week shows each day's free time, the Inbox gets a Focus card for mail and tells you what it filtered, and many fixes underneath. After updating, press Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.18 (2026-12-01)
 
 Today's To do becomes Focus with Done in one click and Prep works on every meeting today and tomorrow, the Inbox has Done on every message, holds new mail until you show it and can draft a reply in your voice, Work opens on one list with Undo that keeps working, Chase and a Clean up view, and Week plans next week too. After updating, press Finish update on the Hub and reload the Hub tab.

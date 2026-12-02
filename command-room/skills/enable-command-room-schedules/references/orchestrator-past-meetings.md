@@ -1,6 +1,6 @@
 # Orchestrator prompt — End of Day (taskIds `end-of-day` AND `past-meetings`)
 
-This file is the EXACT prompt registered through `schedule_backend.plan_create` for BOTH ids. Fires 5:00 PM weekdays local. **SPEC EOD1 (2026-08-16) turned this fire from a meeting-processing job into the day's CLOSE**, upgraded IN PLACE rather than replaced: the registered prompt on every live machine names THIS filename and loads its steps fresh at fire time, so upgrading the file the task already reads is the only change that reaches a machine without a re-registration. **SPEC EOD2 pointed the new `end-of-day` taskId at this same file** — one file, two `ORCHESTRATOR_MAP` rows, no fork; the rename is proposed, never applied, so a machine still on `past-meetings` fires this exact pack indefinitely. (Why the filename keeps the old name, and why the receipt does too: see the EOD2 note after the contract block.)
+This file is the EXACT prompt registered through the selected backend's `plan_create` for BOTH ids. Fires 5:00 PM weekdays local. **SPEC EOD1 (2026-08-16) turned this fire from a meeting-processing job into the day's CLOSE**, upgraded IN PLACE rather than replaced: the registered prompt on every live machine names THIS filename and loads its steps fresh at fire time, so upgrading the file the task already reads is the only change that reaches a machine without a re-registration. **SPEC EOD2 pointed the new `end-of-day` taskId at this same file** — one file, two `ORCHESTRATOR_MAP` rows, no fork; the rename is proposed, never applied, so a machine still on `past-meetings` fires this exact pack indefinitely. (Why the filename keeps the old name, and why the receipt does too: see the EOD2 note after the contract block.)
 
 **M's rulings this fire implements (2026-08-16, locked):** ONE chat, not two. The client is never handed a pile. The day-close should make the open book smaller most days. What End of Day reads, it writes to memory with a resolvable pointer — the daily close IS the daily memory commit.
 
@@ -413,7 +413,11 @@ Call the meetings connector's list tool (resolved above, never by its name; with
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -482,6 +486,7 @@ Up to 5 unprocessed meetings to process this fire.
 - Sort the unprocessed set OLDEST FIRST and process from the oldest end. The backlog drains in order; the newest meetings are the ones the next fire re-finds, and the next fire is hours away. **Except when the window carries `meeting_order: newest_first` (the meeting capture's newest page, cr1#978): sort that set NEWEST FIRST and process from the newest end, so the cap stops on older meetings, never on today's. The marker below is computed exactly as written; that page is read again on the next pass.**
 - If ANY meeting inside `[start, end]` is left unprocessed when the fire ends — batch cap hit, transcript fetch failed, Granola timed out mid-batch — Phase 5's receipt MUST carry `window_incomplete_before: "<ISO start time of the OLDEST still-unprocessed meeting>"`. `catchup_window` resumes from that value instead of the receipt time, so nothing is stranded. **Compute the value, never hand-write it:** `from catchup import receipt_window_marker; marker = receipt_window_marker(window, incomplete=True, oldest_unhandled=<the oldest still-unprocessed meeting's start>)` — it clamps into the window and returns `None` when the fire drained it, meaning omit the key. This surface CAN name `oldest_unhandled` because its cap truncates a chronologically sorted list, so the marker advances as the backlog drains; `weekly-recap`'s cannot, and passes None (its own gate explains why).
 - A meeting deliberately excluded (personal, internal-only, `meeting_skipped`) is NOT unprocessed — it is handled. Only meetings this fire still owes work for count.
+- **A meeting still running is owed, never passed over (cr1#2179).** A listed meeting is owed while it has not ended, or while its notes are still being prepared and it ended less than 24 hours ago (`catchup.meeting_owed`, `PENDING_MEETING_HOURS`). An owed meeting is NOT handled: never write `meeting_skipped` for it, and count it as still unprocessed for the marker below, exactly as a meeting the batch cap stopped. The next pass lists it again (each newest page's read reaches back a few hours, `catchup.HEAD_OVERLAP`) and captures it once it has ended. A meeting whose notes will never come (no transcript, or a deleted one), or whose notes are still not ready a day after it ended, is not owed: write `meeting_skipped` for it with that reason, so it is handled and never holds the window for good.
 - **Carry the marker forward.** If this fire processed nothing (Granola unavailable, zero capacity) and the previous receipt already carried a `window_incomplete_before`, the receipt this fire writes carries the SAME value. A receipt without the marker means "everything before this point is handled" — writing one while a backlog is outstanding is the orphaning bug, restated.
 - Only when the fire drained its entire window does the receipt omit the field.
 - **A second, TIME-based trigger can also leave meetings unhandled (SPEC CAPFENCE1, 2026-08-27).** The count cap above is not the only reason a meeting inside `[start, end]` might go unprocessed this fire — the capture leg's own 15-minute stopping rule (`end_of_day.CAPTURE_FENCE_MS`) can stop it earlier, between meetings, subject to the substance floor (never zero briefed on a day that had meetings). See Phase 4's own CAPTURE FENCE block, right after step 9, for the check and the deferral. It writes the SAME `window_incomplete_before` this section describes, via the SAME `receipt_window_marker` call (wrapped as `end_of_day.capture_fence_window_marker`) — a fence-triggered defer is not a second kind of incompleteness, just a second reason for it, and the two never disagree on the resume point for one window.
@@ -490,7 +495,7 @@ Up to 5 unprocessed meetings to process this fire.
 
 **This is a STEP inside this same fire — there is NO new scheduled task, and this one is never re-registered** (re-registration is how the folder-rename defect class eats tasks).
 
-Ask the declared transcript backend for the same window a SECOND way: with the involvement filters OMITTED, so the return includes meetings the user never joined (a teammate's client call, a shared workspace session). **The Phase 3 catch-up sweep's backlog rows are part of THIS set** — fetch each one's record by its `source_ref` and pass it in with the rest, so it is classified once, by the same code, alongside everything else. Then classify and dedup in code — never by eye:
+Ask the declared transcript backend for the same window a SECOND way: with the involvement filters OMITTED, so the return includes meetings the user never joined (a teammate's client call, a shared workspace session). **The Phase 3 catch-up sweep's backlog rows are part of THIS set** — fetch each one's record by its `source_ref` and pass it in with the rest, so it is classified once, by the same code, alongside everything else. **The two involvement flags go into each record as JSON booleans, never as text (cr1#2196).** The backend's answer states them once as defaults on its wrapper (`flag_defaults="captured_by_me=true listed_as_participant=true …"`) and puts the attribute on a meeting only where it differs: copy `captured_by_me` and `listed_as_participant` onto every record as `true` or `false`, taking the default where the meeting omits it and the meeting's own value where it carries one. A flag you cannot read is left out of the record, never guessed: a missing flag is "not proven", which keeps the meeting off the user's list. Then classify and dedup in code — never by eye:
 
 ```bash
 # >>> CR ACCESS PREAMBLE v6 (CONTRACT Rule 22; shared/WORKSPACE_ACCESS.md) >>>
@@ -513,7 +518,11 @@ Ask the declared transcript backend for the same window a SECOND way: with the i
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -619,7 +628,11 @@ For each meeting:
    #    runtime is absent, or its manifest_sha is not this plugin's -- the version
    #    alone no longer changes between builds) is a STOP: run the update-bridge
    #    install step once, resolve and compare again, and if it still lags say
-   #    `lags_line` and stop. There is no container fallback.
+   #    `lags_line` and stop. There is no container fallback. When the install
+   #    step brought it current, say that step's one line once in this answer
+   #    ("Command Room's runtime <version> is installed in your workspace."),
+   #    after anything the task must show first, even when the owner only
+   #    asked a question: the folder is never updated silently (cr1#1558).
    #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
    #    CONTEXT, always, one call: `plan run_helper` with name
    #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -673,7 +686,7 @@ For each meeting:
    python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"workspace_root": "<WS>"}, "args_file": "<your scratch>/cr_eod_route.json", "name": "meeting_capture:route_meeting_captures"}'
    ```
 
-   The file holds `{"attendee_records": <THIS meeting attendee list from Phase 4 step 1, or null>, "items": [<the extracted items for THIS meeting>], "meeting_date": "<YYYY-MM-DD>", "meeting_person_ids": [<the resolved attendee person ids you will stamp on the meeting event in step 8>], "now_iso": "<this fire UTC now, ISO>", "org_id": "<the meeting resolved org id, or null>", "org_name": "<the meeting resolved org name, or null>", "primary_thread_id": "<resolved, or null>", "source_ref": "granola:<meeting_id>", "source_skill": "past-meetings", "transcript_text": "<the transcript already loaded in Phase 4 step 1, never re-fetched>"}` (a transcript does not survive a pasted command line).
+   The file holds `{"attendee_records": <THIS meeting attendee list from Phase 4 step 1, or null>, "items": [<the extracted items for THIS meeting>], "meeting_date": "<YYYY-MM-DD>", "meeting_person_ids": [<the resolved attendee person ids you will stamp on the meeting event in step 8>], "now_iso": "<this fire UTC now, ISO>", "org_id": "<the meeting resolved org id, or null>", "org_name": "<the meeting resolved org name, or null>", "primary_thread_id": "<resolved, or null>", "recorded_by_user": <this meeting's `recorded_by_user` exactly as its Phase 3.5 verdict answered it: true, false or null>, "source_ref": "granola:<meeting_id>", "source_skill": "past-meetings", "transcript_text": "<the transcript already loaded in Phase 4 step 1, never re-fetched>"}` (a transcript does not survive a pasted command line). `recorded_by_user: false` (cr1#2196) is a meeting the user attended but a teammate recorded: its `Me:` lines are the teammate's voice, so they make nobody's promise the user's.
 
    ```bash
    python3 "$RT/shared/scripts/workspace_access.py" append_jsonl --json '{"holder": "past-meetings.commitments", "rel": "_hq/data/events.jsonl", "rows": [<every row in book, then review, then observed, from the routed answer above, in order>]}'
@@ -728,7 +741,11 @@ For each meeting:
    #    runtime is absent, or its manifest_sha is not this plugin's -- the version
    #    alone no longer changes between builds) is a STOP: run the update-bridge
    #    install step once, resolve and compare again, and if it still lags say
-   #    `lags_line` and stop. There is no container fallback.
+   #    `lags_line` and stop. There is no container fallback. When the install
+   #    step brought it current, say that step's one line once in this answer
+   #    ("Command Room's runtime <version> is installed in your workspace."),
+   #    after anything the task must show first, even when the owner only
+   #    asked a question: the folder is never updated silently (cr1#1558).
    #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
    #    CONTEXT, always, one call: `plan run_helper` with name
    #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -878,7 +895,11 @@ For each meeting:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1097,7 +1118,11 @@ Otherwise, for EACH newly-processed meeting transcript, execute via bash:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1271,7 +1296,11 @@ Otherwise, for each newly-processed transcript, execute:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1398,7 +1427,11 @@ The meetings Phase 3.5 classified `non_attendee` run here, and **nowhere else**.
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -1781,7 +1814,11 @@ You MUST execute the renderer through the session's bash after the Rule 22 pream
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

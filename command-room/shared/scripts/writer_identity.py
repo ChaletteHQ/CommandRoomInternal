@@ -375,7 +375,7 @@ def forwarded_pair(env: Optional[Dict[str, str]] = None):
     return ident, digest
 
 
-def _forwarded_identity(workspace_root, env: Dict[str, str]) -> Optional[str]:
+def _forwarded_identity(workspace_root, env: Dict[str, str], take_over: bool = False) -> Optional[str]:
     """The forwarded identity, cached into the workspace the same way a derived
     one is — except under the helper door, where `_persist` already holds its
     record (R-M2-6: a read helper returns evidence and writes nothing)."""
@@ -390,12 +390,54 @@ def _forwarded_identity(workspace_root, env: Dict[str, str]) -> Optional[str]:
         path = identity_path(root)
         stored = _read_stored(path)
         if not (stored and stored.get("writer_id") == ident
-                and stored.get("derivation") == digest):
+                and stored.get("derivation") == digest) \
+                and (take_over or not held_by_another(root, ident)):   # cr1#1559
             _persist(path, {"writer_id": ident, "derivation": digest})
     return ident
 
 
-def writer_id(workspace_root=None, *, env: Optional[Dict[str, str]] = None) -> Optional[str]:
+_HOLDER_CHECK = {"busy": False}
+
+
+def held_by_another(root: Path, ident: str) -> bool:
+    """cr1#1559: True when this folder declares a scheduled writer and `ident`
+    is not it (nor, during a pending hand-over, the holder it is taken from
+    or given to). A run under such an account is a manual run from a
+    non-holder: it runs, and its receipts carry its own id, but it never
+    rewrites the folder's writer record, which then keeps naming the holder.
+    Read through `schedule_config.scheduled_writer` (the declaration, never
+    this file). False on any doubt (no declaration, an unreadable book, a
+    re-entrant call), which keeps today's behaviour. Never raises."""
+    if _HOLDER_CHECK["busy"]:
+        return False
+    _HOLDER_CHECK["busy"] = True
+    try:
+        try:
+            import schedule_config as _sc
+        except ImportError:
+            import sys as _sys
+            _sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import schedule_config as _sc
+        decl = _sc.scheduled_writer(root)
+        if not isinstance(decl, dict) or not decl.get("writer_id"):
+            return False
+        holders = {str(decl.get("writer_id"))}
+        try:
+            import schedule_holder as _sh
+            now = _sh.holder_now(decl)
+            if isinstance(now, dict) and now.get("writer_id"):
+                holders.add(str(now["writer_id"]))
+        except Exception:  # noqa: BLE001 - the declaration alone still answers
+            pass
+        return str(ident) not in holders
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        _HOLDER_CHECK["busy"] = False
+
+
+def writer_id(workspace_root=None, *, env: Optional[Dict[str, str]] = None,
+              take_over: bool = False) -> Optional[str]:
     """The stable writer id for this account + workspace, or None.
 
     None means "this seat's existing identity applies" — no account uuid, a
@@ -403,6 +445,11 @@ def writer_id(workspace_root=None, *, env: Optional[Dict[str, str]] = None) -> O
     §2 item 6), or no resolvable workspace. Callers fall through to their
     current behaviour on None, which is what keeps the un-merged fleet
     byte-identical.
+
+    `take_over` (review S1 of #2294): the caller is declaring THIS account the
+    scheduled writer (`schedule_config.declare_scheduled_writer`, once its
+    refusals have not fired), so the record is written even though the
+    declaration still names the previous holder at that moment.
     """
     env = _env(env)
     account = _account(env)
@@ -411,7 +458,7 @@ def writer_id(workspace_root=None, *, env: Optional[Dict[str, str]] = None) -> O
         # it derived. A forwarded pair IS the identity, stored and compared
         # exactly as a derived one; a malformed pair is ignored, so this seat
         # falls through to today's None rather than minting anything.
-        return _forwarded_identity(workspace_root, env)
+        return _forwarded_identity(workspace_root, env, take_over=take_over)
     if _keeps_legacy_identity(env):
         return None
     root = _resolve_root(workspace_root, env)
@@ -425,6 +472,10 @@ def writer_id(workspace_root=None, *, env: Optional[Dict[str, str]] = None) -> O
     path = identity_path(root)
     stored = _read_stored(path)
     if stored and stored.get("writer_id") == expected and stored.get("derivation") == digest:
+        return expected
+    # cr1#1559: a run under an account that does not hold the schedules keeps
+    # its own id but leaves the folder's record naming the holder
+    if not take_over and held_by_another(root, expected):
         return expected
     # Either nothing is stored yet, or the account / folder changed under it.
     # Re-derive and re-write: a wiped VM home never mints a new id, and a moved

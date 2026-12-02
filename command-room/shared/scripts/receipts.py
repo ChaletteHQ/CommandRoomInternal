@@ -1600,6 +1600,68 @@ def receipt_errors_notice(receipt) -> Optional[str]:
     return f"{n} internal {noun} noted — details in the run receipt{where}."
 
 
+#: cr1#1464 P3: how many workspace days back the health check names a brief
+#: that left a section out (the same window as the morning email's notice).
+BRIEF_GAP_NOTICE_DAYS = 2
+_GAP_DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_GAP_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July",
+                    "August", "September", "October", "November", "December")
+_GAP_COUNT_WORDS = ("", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+def brief_gaps_notice(workspace_root, *, now_iso=None) -> dict:
+    """READ ONLY (cr1#1464 P3). The health check's line when the newest
+    Morning Brief, within `BRIEF_GAP_NOTICE_DAYS`, left something out
+    because a source could not be read: `{line, day, n}`, `line` empty when
+    there is nothing to say.
+
+    The brief says nothing about an unreachable source by ruling (R3,
+    2026-09-13) and names the health check as where the owner learns of it,
+    but nothing read what it recorded, so a section left out reached nobody.
+    It is recorded under `source_gaps`, never `errors` (a non-empty `errors`
+    prints a tail line in the chat under the shared output protocol). The line gives a count
+    and the day, never the recorded reasons (they can name tools). A newer
+    brief with no errors clears it. Never raises."""
+    empty = {"line": "", "day": None, "n": 0}
+    try:
+        from pathlib import Path
+
+        import cockpit_helpers as ch
+        from day_intent import workspace_today
+
+        root = Path(str(workspace_root))
+        now = ch._now(now_iso)
+        today = workspace_today(root, now=now)
+        tz = ch._workspace_tz(root)
+        newest = None
+        for r in iter_receipts(root, task_ids=["morning-brief"]):
+            # A fire that skipped a served slot built no brief: read past it,
+            # or a duplicate fire would clear the notice (review, cr1#1464 P3).
+            if (r.get("type") == "pack_run" and r.get("dt") is not None
+                    and str(r.get("status") or "").lower() != "skipped"):
+                newest = r if newest is None or r["dt"] >= newest["dt"] else newest
+        if newest is None:
+            return empty
+        day = newest["dt"].astimezone(tz).date()
+        if not 0 <= (today - day).days < BRIEF_GAP_NOTICE_DAYS:
+            return empty
+        raw = newest.get("raw") if isinstance(newest.get("raw"), dict) else {}
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+        gaps = data.get("source_gaps")
+        n = len(gaps) if isinstance(gaps, list) else 0
+        if not n:
+            return empty
+        said = ("this morning" if day == today else
+                f"on {_GAP_DAY_NAMES[day.weekday()]}, {_GAP_MONTH_NAMES[day.month - 1]} {day.day}")
+        count = _GAP_COUNT_WORDS[n] if n < len(_GAP_COUNT_WORDS) else str(n)
+        what, it = ("a source", "it") if n == 1 else (f"{count} sources", "they")
+        return {"line": (f"Your morning brief {said} left out what {what} would have shown, "
+                         f"because {it} could not be read."),
+                "day": day.isoformat(), "n": n}
+    except Exception:  # noqa: BLE001 - the health check keeps what it knows
+        return empty
+
+
 # ---------------------------------------------------------------------------
 # Per-brief prep receipts (v4.5.2 S1 — F-29 / F-29b)
 # ---------------------------------------------------------------------------

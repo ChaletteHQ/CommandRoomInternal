@@ -238,6 +238,42 @@ PAGE_MAX_DAYS = float(DEFAULT_CAP_DAYS)
 PAGE_ORDER_NEWEST_FIRST = "newest_first"
 PAGE_PART_HEAD = "head"
 PAGE_PART_BACKLOG = "backlog"
+# cr1#2179: a HEAD read reaches back this far before where it starts. A
+# meeting is listed by its start, so one still running at a pass (started
+# before that pass's end, not yet captured) would fall before the next head's
+# start and never be listed again. The head re-lists the last HEAD_OVERLAP of
+# meetings; the capture-once gate (`meeting_capture.already_processed`) skips
+# the ones already handled. Only the READ widens (`read_since`,
+# `read_since_aware` on a head page, which the capture's connector query
+# takes): the page's own `since`, the backlog and the marker are unchanged,
+# so a head that does not move never drifts back.
+HEAD_OVERLAP = _dt.timedelta(hours=3)
+#: cr1#2179 review S1: how long after its end a meeting whose notes are
+#: still being prepared stays owed. Past it, or once the notes are known
+#: never to come, the meeting is handled (skipped with its reason), so it
+#: never holds the head or the marker for good.
+PENDING_MEETING_HOURS = 24
+#: The three answers a listing gives about a meeting's notes.
+NOTES_READY, NOTES_PENDING, NOTES_NONE = "ready", "pending", "none"
+
+
+def meeting_owed(end, now, notes: str) -> bool:
+    """cr1#2179: True when a listed meeting is still owed and must not be
+    passed over or skipped: it has not ended (`end` after `now`), or its notes
+    are still being prepared (`NOTES_PENDING`) and it ended less than
+    `PENDING_MEETING_HOURS` ago. A meeting whose notes are ready is captured;
+    one whose notes will never come (`NOTES_NONE`: no transcript, or a deleted
+    one), or that is past the bound, is not owed. An unreadable `end` is owed
+    only while its notes are pending. PURE."""
+    e = _parse_iso_local(end) if not isinstance(end, _dt.datetime) else end
+    n = _parse_iso_local(now) if not isinstance(now, _dt.datetime) else now
+    if e is not None and n is not None and e > n:
+        return True
+    if notes != NOTES_PENDING:
+        return False
+    if e is None or n is None:
+        return True
+    return n - e < _dt.timedelta(hours=PENDING_MEETING_HOURS)
 
 
 def read_reached_end(flag):
@@ -909,13 +945,20 @@ def _newest_first_page(since: _dt.datetime, end: _dt.datetime, span: float,
     head_since, backlog_until = since, None
     if parts is not None:
         head_since, backlog_until = parts[0], parts[1]
+    cut = False
     if end - head_since > span_td:
         head_since = max(since, end - span_td)
         backlog_until = head_since
+        cut = True
     if backlog_until is not None and backlog_until <= since:
         backlog_until = None
     page = _page_dict(head_since, end, end, span, prev)
+    # cr1#2179: the read reaches back only where the head starts at the end
+    # of an earlier read; a head cut to its span has the backlog before it
+    read_since = head_since if cut else head_since - HEAD_OVERLAP
     page.update(order=PAGE_ORDER_NEWEST_FIRST, part=PAGE_PART_HEAD,
+                read_since=read_since.isoformat(),
+                read_since_aware=to_connector_iso(read_since),
                 last=backlog_until is None and head_since <= since,
                 head_until=to_connector_iso(end),
                 backlog_until=(to_connector_iso(backlog_until)

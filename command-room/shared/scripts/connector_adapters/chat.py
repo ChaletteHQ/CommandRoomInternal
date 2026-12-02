@@ -281,6 +281,7 @@ def plan_scan(provider: Optional[str], *, date_filtered: bool = True,
        "covers_channels": bool,
        "covers_dms": bool,
        "limits": {...},                # the probed caps that bound this mode
+       "oldest_first": bool,           # search mode only: reads oldest first (cr1#1919)
        "coverage_note": str|None,      # plain language, for the receipt
        "reason": str|None}             # why mode is `none`
 
@@ -334,6 +335,9 @@ def plan_scan(provider: Optional[str], *, date_filtered: bool = True,
             "covers_channels": bool(caps.get("channel_search")),
             "covers_dms": True,
             "limits": {k: facts[k] for k in ("page_size",) if k in facts},
+            # cr1#1919: the search can read oldest first, so a read that stops
+            # part way is a contiguous oldest slice the cursor may pass.
+            "oldest_first": bool(caps.get("oldest_first_search", False)),
             "coverage_note": None, "reason": None}
 
 

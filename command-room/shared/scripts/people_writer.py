@@ -367,7 +367,7 @@ def _load_entities(workspace_root: Path) -> dict:
     return read_entities_json(_entities_path(workspace_root))
 
 
-def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
+def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> Any:
     """Persist entities.json via the locked + parse-verified writer (v3.13.0+).
 
     Routes through atomic_write_json_locked so:
@@ -377,7 +377,12 @@ def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
         raises (the calling skill should retry or surface to the user)
       - the `holder` field in the lock file names the writing skill so any
         contention surfaces who's writing
+
+    Returns the contact file as it read just before this save (None when it
+    could not be read), for `_log_or_unsave`'s put-back (cr1#1552).
     """
+    from atomic_write import read_json_or_none
+    prior = read_json_or_none(_entities_path(workspace_root))
     data["version"] = int(data.get("version", 0)) + 1
     data["last_updated"] = _now_iso()
     data["last_writer"] = source_skill
@@ -386,6 +391,15 @@ def _save_entities(workspace_root: Path, data: dict, source_skill: str) -> None:
         data,
         holder=source_skill,
     )
+    return prior
+
+
+def _log_or_unsave(workspace_root: Path, data: dict, source_skill: str, prior: Any):
+    """cr1#1552 - the contact file and its log row land together or not at all
+    when the log refuses the row. `atomic_write.unsave_on_refusal` holds the
+    rule (shared with the org, thread and engagement writers, cr1#2280)."""
+    from atomic_write import unsave_on_refusal
+    return unsave_on_refusal(_entities_path(workspace_root), data, prior, source_skill)
 
 
 def _highest_on_file(people: list[dict]) -> int:
@@ -1226,10 +1240,11 @@ def create_person(
 
     people.append(record)
     _store_mark(data, int(PERSON_ID_RE.match(record["id"]).group(1)))
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "person_created", record, source_skill,
-               extra={"brain_batch_id": brain_batch_id,
-                      "brain_change_class": brain_change_class})
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "person_created", record, source_skill,
+                   extra={"brain_batch_id": brain_batch_id,
+                          "brain_change_class": brain_change_class})
     return record
 
 
@@ -1368,8 +1383,9 @@ def update_person(
             target[k] = v
 
     _validate_person(target)
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "person_updated", target, source_skill, before=before)
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "person_updated", target, source_skill, before=before)
     if not suppress_lineage:
         _emit_lineage_events(workspace_root, before, target, source_skill)
     return target
@@ -1613,7 +1629,7 @@ def _apply_rename(
     except ValueError as exc:
         raise PersonRecordNeedsRepairError(person_id, previous_name,
                                            str(exc)) from None
-    _save_entities(workspace_root, data, source_skill)
+    saved_from = _save_entities(workspace_root, data, source_skill)
 
     batch_id = None
     event_data = {
@@ -1640,7 +1656,8 @@ def _apply_rename(
         "data": event_data,
     }
     from event_gate import append_event
-    append_event(_events_path(workspace_root), [event], holder=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        append_event(_events_path(workspace_root), [event], holder=source_skill)
     return {"status": "renamed", "person_id": person_id,
             "canonical_name": new_name, "previous_name": previous_name,
             "aliases_added": added, "aliases_dropped": dropped,
@@ -1793,8 +1810,9 @@ def _write_record_aliases(workspace_root: Path, person_id: str, aliases: list,
         raise KeyError(f"no person with id {person_id!r}")
     before = dict(target)
     target["aliases"] = aliases
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "person_updated", target, source_skill, before=before)
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "person_updated", target, source_skill, before=before)
 
 
 def _record_holds(workspace_root: Path, person_id: str, alias_norm: str) -> bool:
@@ -2543,14 +2561,15 @@ def merge_person_into(
     people[:] = people_after
     _store_mark(data, high)
 
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(
-        workspace_root,
-        "person_merged",
-        keep,
-        source_skill,
-        before={"keep": before_keep, "duplicate": before_dup},
-    )
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(
+            workspace_root,
+            "person_merged",
+            keep,
+            source_skill,
+            before={"keep": before_keep, "duplicate": before_dup},
+        )
     return keep
 
 
@@ -2958,8 +2977,9 @@ def repair_person(
             del target[k]
 
     _validate_person(target)
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "person_repaired", target, source_skill, before=before)
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "person_repaired", target, source_skill, before=before)
     return target
 
 
@@ -3275,7 +3295,7 @@ def set_person_field(workspace_root: str | Path, person_id: str, *, field: str,
             target["emails"] = listed + [prior]
             emails_added = [prior]
     _validate_person(target)
-    _save_entities(workspace_root, data, source_skill)
+    saved_from = _save_entities(workspace_root, data, source_skill)
     event_data = {"person_id": person_id, "field": field, "value": new,
                   "prior_value": prior, "prior_present": present}
     if emails_added:
@@ -3289,9 +3309,10 @@ def set_person_field(workspace_root: str | Path, person_id: str, *, field: str,
         event_data["brain_batch_id"] = batch_id
         event_data["brain_change_class"] = FIELD_CHANGE_CLASS
     from event_gate import append_event
-    append_event(_events_path(workspace_root),
-                 [{"type": FIELD_CHANGE_CLASS, "source_skill": source_skill,
-                   "data": event_data}], holder=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        append_event(_events_path(workspace_root),
+                     [{"type": FIELD_CHANGE_CLASS, "source_skill": source_skill,
+                       "data": event_data}], holder=source_skill)
     if field in ("role", "primary_org_id"):
         _emit_lineage_events(workspace_root, before_rec, target, source_skill)
     return {"status": "cleared" if new is None else "set", "person_id": person_id,
@@ -3361,7 +3382,7 @@ def _change_phone(workspace_root: str | Path, person_id: str, phone, *,
             target.pop("phones", None)
         stored = mine[0]
     _validate_person(target)
-    _save_entities(workspace_root, data, source_skill)
+    saved_from = _save_entities(workspace_root, data, source_skill)
     event_data = {"person_id": person_id, "phone": stored, "phone_action": action}
     if reversal_of is not None:
         event_data["reversal_of"] = reversal_of
@@ -3372,9 +3393,10 @@ def _change_phone(workspace_root: str | Path, person_id: str, phone, *,
         event_data["brain_batch_id"] = batch_id
         event_data["brain_change_class"] = PHONE_CHANGE_CLASS
     from event_gate import append_event
-    append_event(_events_path(workspace_root),
-                 [{"type": PHONE_CHANGE_CLASS, "source_skill": source_skill,
-                   "data": event_data}], holder=source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        append_event(_events_path(workspace_root),
+                     [{"type": PHONE_CHANGE_CLASS, "source_skill": source_skill,
+                       "data": event_data}], holder=source_skill)
     return {"status": "attached" if action == "attach" else "removed",
             "person_id": person_id, "phone": stored, "batch_id": batch_id,
             "record": target}

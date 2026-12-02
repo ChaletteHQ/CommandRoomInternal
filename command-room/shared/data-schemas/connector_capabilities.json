@@ -45,7 +45,7 @@
         "mark_spam": false,
         "from_addressing": false
       },
-      "notes": "Native Gmail in a UUID env exposes NO send tool and NO whoami (H-A). Send routes through the Zapier dispatch leg; from-alias addressing is unavailable — outbound from a specific account degrades to paste (N4)."
+      "notes": "Native Gmail exposes `send_message` (it sends at once, no draft step; confirmed 2026-11-14, cr1#1249) but NO whoami (H-A): it cannot name its own account, so an address bound through it is never connector-confirmed. `send` stays false here: outbound from a specific account still routes through the Zapier dispatch leg or degrades to paste (N4); flipping it is the unbuilt Gmail capabilities spec's build. The morning message alone sends on Gmail (cr1#1249, 2026-12-01): when the From line of the account's own newest sent mail confirms the business address (morning_message.sent_mail_address), and only when the seam finds the send tool on that server."
     },
     "superhuman": {
       "category": "email",
@@ -102,7 +102,7 @@
         "mark_spam": false,
         "from_addressing": false
       },
-      "notes": "M's connected M365 MCP is READ-ONLY (no draft/send/create — H-F). The Outlook WRITE path therefore ships to clients UNTESTED by construction; gate any Outlook-write claim. A write-capable Outlook connector would detect draft/send=true at declaration and override this row."
+      "notes": "cr1#1249 (2026-12-01): the claude.ai Microsoft 365 connector now carries outlook_send_mail (sends at once, saved to Sent Items), outlook_create_draft / outlook_send_draft and get_me, and Graph grants it Mail.Send (checked with get_granted_scopes; nothing sent). `send` and `draft` stay false here: this row gates sending for every Outlook seat at once (the reasoning of the unbuilt Gmail capabilities spec applies the same way), so flipping them is its own build with a dogfood send. The morning message alone sends on Outlook (morning_message.SEAM_SEND_PROVIDERS): to the owner's own get_me-confirmed address, and only when the seam finds the send tool on that server; the Hub's own Microsoft 365 presses (cr1#1380, cr1#1387) find their tools directly. History: until 2026-12-01 this note read READ-ONLY (no draft/send/create, H-F)."
     },
     "zapier_gmail": {
       "category": "email-dispatch",
@@ -160,11 +160,12 @@
         "chat_resource_read": true,
         "send": true,
         "date_filtered_search": true,
+        "oldest_first_search": true,
         "thread_read": true,
         "ref_kinds": ["channel", "thread", "dm"],
         "chat_id_shape": "slack_channel_ts"
       },
-      "notes": "Channel read, threads and search are all first-class, and search accepts date operators, so the closure leg runs its window as ONE query per fire. `send` is TRUE as a fact about the connector; v1 declares no chat-send consumer, so nothing calls it (drafts route through the declared email backend). Provenance canonicalizes through connector_adapters/provenance._canon_slack — both `slack:<permalink>` and `slack:<team>/<channel>/<ts>` reduce to `slack:<channel>:<ts-digits>`."
+      "notes": "Channel read, threads and search are all first-class, and search accepts date operators, so the closure leg runs its window as ONE query per fire. `oldest_first_search` (cr1#1919): search sorts by time ascending (`sort=timestamp`, `sort_dir=asc`), so a read that stops part way has read a contiguous oldest slice and the cursor may advance to the newest message it read. `send` is TRUE as a fact about the connector; v1 declares no chat-send consumer, so nothing calls it (drafts route through the declared email backend). Provenance canonicalizes through connector_adapters/provenance._canon_slack — both `slack:<permalink>` and `slack:<team>/<channel>/<ts>` reduce to `slack:<channel>:<ts-digits>`."
     },
     "ms365_teams": {
       "category": "chat",
@@ -178,6 +179,7 @@
         "chat_resource_read": true,
         "send": false,
         "date_filtered_search": false,
+        "oldest_first_search": false,
         "thread_read": false,
         "ref_kinds": ["chat", "channel"],
         "chat_id_shape": "graph_chat_message"
@@ -261,7 +263,7 @@
     "$note": "Unknown-provider fallback (C4). At declaration an unrecognized server feature-detects into this shape (can it draft? send? create events?) rather than hard-failing. Absent booleans are treated as false (fail-closed).",
     "email": {"draft": false, "send": false, "reply_threaded": false, "from_addressing": false},
     "calendar": {"availability": false, "event_crud": false, "free_busy": false, "rsvp": false},
-    "chat": {"channel_search": false, "channel_list": false, "chat_resource_read": false, "send": false, "date_filtered_search": false, "thread_read": false},
+    "chat": {"channel_search": false, "channel_list": false, "chat_resource_read": false, "send": false, "date_filtered_search": false, "oldest_first_search": false, "thread_read": false},
     "docs": {"doc_create": false, "doc_read": false, "doc_export": false}
   }
 }

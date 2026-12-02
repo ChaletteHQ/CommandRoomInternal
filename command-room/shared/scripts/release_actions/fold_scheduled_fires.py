@@ -46,11 +46,11 @@ live scheduler: the `auto_apply` action contract (`release_actions/__init__.py`)
 hands this function `(events_jsonl_path, workspace_root, detector_context)`
 only — no MCP tool is reachable from inside a plain function, the same reason
 `schedule_proposals.plan_readiness_retirements` is documented PURE and leaves
-the disable call (`schedule_backend.plan_update`) to the bridge's own
+the disable call (the selected backend's `plan_update`) to the bridge's own
 SKILL.md prose. The live half of this fold is one short paragraph in
 `skills/command-room-update-bridge/SKILL.md` (the `fold1a_fire_fold_v1`
 migration, mirroring `readiness_retirement_v1`'s own two-step shape: the
-agent calls `schedule_backend.plan_update(enabled=False)` for whichever of the two
+agent calls the selected backend's `plan_update(enabled=False)` for whichever of the two
 ids `detector_context["task_records"]` shows registered+enabled, and ONLY
 after each call succeeds does it invoke `apply_plan` below — never the
 reverse order, per the codebase's own rule that an event claiming a task is
@@ -246,7 +246,7 @@ def plan(workspace_root, *, task_records=None) -> dict:
     the scheduler's own readback is in hand), it just cannot say which of the
     two ids are actually LIVE on this seat — `tasks_to_disable` is then both
     ids, and the bridge's own live-registration check is what narrows it
-    before the real `schedule_backend.plan_update` calls."""
+    before the real calls to the selected backend's `plan_update`."""
     ws = Path(workspace_root)
     base = {"status": "not_a_workspace", "tasks_to_disable": []}
     if not (ws / "_hq" / "data").is_dir():

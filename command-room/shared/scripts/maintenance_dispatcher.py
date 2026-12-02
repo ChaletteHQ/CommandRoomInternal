@@ -4177,7 +4177,12 @@ def _chat_steps(pair: str, fire: str = MAINT_FIRE) -> str:
         "load the chat connector with the host's tool search for the plan's "
         "`connector_queries`, then read the messages after `after` as the "
         "plan's `scan_plan` says (its `mode`; a `per_chat_scan` is partial "
-        "and its note rides the receipt), only the plan's `include` channels "
+        "and its note rides the receipt; when its `oldest_first` is true, "
+        "oldest first, e.g. Slack search `sort=timestamp`, `sort_dir=asc`, "
+        "staged in the order the search returned them; a date-only `after:` "
+        "returns messages at or before `after`'s own time first: drop them "
+        "and page past them, they do not count toward when the read stops), "
+        "only the plan's `include` channels "
         "when it lists any and never its `exclude` ones, `channel_name` the "
         "channel's own name and `chat_name` the group chat's own name, never "
         "a person's" + _drain_rule() + ". No connector in "
@@ -4201,6 +4206,8 @@ def _chat_steps(pair: str, fire: str = MAINT_FIRE) -> str:
                   '"name": "' + MAINT_CHAT_WRITER + '"}') +
         "      the file holds {\"exclude_captured_since\": <the plan's "
         "fire_start>, " + _READ_OUTCOME_FIELDS + "\"provider\": <the plan's>, "
+        "\"read_oldest_first\": <true only when the read went oldest first "
+        "because the plan's `scan_plan` `oldest_first` is true>, "
         "\"scan_plan\": <the "
         "plan's>, \"source_skill\": \"reconcile-chat\", \"user_chat_ids\": "
         "[<the user's own ids on that chat backend>], \"user_names\": [<the "
@@ -6486,29 +6493,51 @@ def left_unread_line(job_ids) -> str:
             "not complete. They stay due for the next run.")
 
 
-def maintenance_left_unread(workspace_root) -> list:
-    """The jobs the newest `maintenance_run` left unread (cr1#979), READ
-    ONLY, for the Hub. A fire that stood down behind another (cr1#772) ran
-    nothing and is read past. An unreadable book answers [], never raises."""
-    try:
-        from receipts import iter_receipts
+def _newest_run_data(workspace_root) -> Optional[dict]:
+    """The `data` of the newest `maintenance_run` that ran jobs, or None.
+    A fire that stood down behind another (cr1#772) ran nothing and is read
+    past. So is a fire that skipped for the minimum gap or found nothing due
+    (`skipped_min_gap`, cr1#1464 P3): it ran nothing either, and reading it
+    as the newest run erased what the run before it left unread. Raises
+    when the book cannot be read; each caller answers its own empty."""
+    from receipts import iter_receipts
 
-        rows = iter_receipts(workspace_root, task_ids=[MAINTENANCE_TASK_ID])
-    except Exception:  # noqa: BLE001
-        return []
     newest = None
-    for r in rows or []:
+    for r in iter_receipts(workspace_root, task_ids=[MAINTENANCE_TASK_ID]) or []:
         if (r.get("type") != RECEIPT_EVENT_TYPE or r.get("dt") is None
                 or _stood_down(r)):
             continue
-        if newest is None or r["dt"] >= newest["dt"]:
-            newest = r
-    if newest is None:
+        raw = r.get("raw") if isinstance(r.get("raw"), dict) else {}
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+        if data.get("skipped_min_gap") is True:
+            continue
+        if newest is None or r["dt"] >= newest[0]:
+            newest = (r["dt"], data)
+    return newest[1] if newest else None
+
+
+def maintenance_left_unread(workspace_root) -> list:
+    """The jobs the newest `maintenance_run` left unread (cr1#979), READ
+    ONLY, for the Hub. A run that ran nothing is read past
+    (`_newest_run_data`). An unreadable book answers [], never raises."""
+    try:
+        data = _newest_run_data(workspace_root)
+    except Exception:  # noqa: BLE001
         return []
-    raw = newest.get("raw") if isinstance(newest.get("raw"), dict) else {}
-    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-    left = data.get(LEFT_UNREAD_FIELD)
+    left = (data or {}).get(LEFT_UNREAD_FIELD)
     return [j for j in left if isinstance(j, str) and j] if isinstance(left, list) else []
+
+
+def maintenance_searches_empty(workspace_root) -> list:
+    """The connector categories whose tool searches loaded no tool on the
+    newest run that ran jobs (`connector_searches_empty`, cr1#1002), sorted,
+    READ ONLY, for the Hub (cr1#1464 P3: the field had no reader). An
+    unreadable book answers [], never raises."""
+    try:
+        data = _newest_run_data(workspace_root)
+    except Exception:  # noqa: BLE001
+        return []
+    return sorted(_searches_empty((data or {}).get(SEARCHES_EMPTY_FIELD)))
 
 
 #: cr1#1007: how many completed runs in a row must read nothing before a source
@@ -7242,6 +7271,7 @@ __all__ = [
     "LEFT_UNREAD_FIELD",
     "left_unread_line",
     "maintenance_left_unread",
+    "maintenance_searches_empty",
     "SOURCE_SILENT_RUNS",
     "SOURCE_SILENT_BASELINE_RUNS",
     "SOURCE_COUNT_FIELDS",

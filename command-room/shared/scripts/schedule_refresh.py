@@ -674,6 +674,21 @@ _PLUGIN_NOT_FOUND_RE = re.compile(
     r"For `ABORT_PLUGIN_NOT_FOUND`:\s*\n\s*\n(> [^\n]+)")
 
 
+#: cr1#1661: the template's sentence for a computer whose workspace did not start
+_WORKSPACE_NOT_STARTED_RE = re.compile(
+    r"For a workspace that did not start:\s*\n\s*\n(> [^\n]+)")
+
+
+def workspace_not_started_line(task_id: str, plugin_root=None) -> str:
+    """cr1#1661: the template's own sentence for a run whose computer could not
+    start its workspace (a second copy of the Claude app on one computer has
+    none of its own), read off the template as `plugin_not_found_line` is."""
+    m = _WORKSPACE_NOT_STARTED_RE.search(bootloader_template_body(plugin_root))
+    if not m:
+        raise ValueError("bootloader template lost its workspace-not-started sentence")
+    return m.group(1).replace("<TASK_ID>", task_id)
+
+
 def plugin_not_found_line(task_id: str, plugin_root=None) -> str:
     """The template's own plugin-not-found sentence for `task_id`, read off
     the template rather than typed here, so the stub and the body say it the
@@ -760,7 +775,16 @@ def compose_stub_body(task_id: str, *, workspace_basename: str,
         "",
         *_stub_bash_lines(rel, facts),
         "",
-        "If the output contains `ABORT_PLUGIN_NOT_FOUND`, or does not start "
+        # cr1#1661 (review of #2272, S1): FIRST, since the rule below also
+        # fires on no output: a bash that could not run at all is not a
+        # missing plugin
+        "If the bash could not run at all, because the tool answered that this "
+        "computer's workspace could not start, post exactly this as the whole "
+        "chat turn and STOP:",
+        "",
+        workspace_not_started_line(task_id, plugin_root),
+        "",
+        "Otherwise, if the output contains `ABORT_PLUGIN_NOT_FOUND`, or does not start "
         f"with the line `{FULL_BODY_TITLE}{task_id}`, post exactly this as the "
         "whole chat turn and STOP, improvising nothing:",
         "",
@@ -830,6 +854,14 @@ SILENT_BODY_TITLE = "# Command Room — "
 
 #: What a silent task's stub posts when no plugin is found. It names the one
 #: phrase that reaches schedule setup.
+#: cr1#1661: the background task's sentence for a computer whose workspace did not start
+SILENT_WORKSPACE_NOT_STARTED_LINE = (
+    "Command Room's background {name} task could not run: this copy of the "
+    "Claude app could not start its workspace on this computer, so nothing ran "
+    "and nothing changed. Run Command Room from the Claude app copy where your "
+    "folder already works, or sign this account in there; restarting this copy "
+    "does not change it."
+)
 SILENT_PLUGIN_NOT_FOUND_LINE = (
     "Command Room's background {name} task could not find the Command Room "
     "plugin in this run, so it did nothing. Open a new chat and say `set up "
@@ -886,7 +918,15 @@ def _compose_silent_stub(task_id: str, *, workspace_basename: str,
         "",
         *_stub_bash_lines(SILENT_STUB_REL, facts),
         "",
-        "If the output contains `ABORT_PLUGIN_NOT_FOUND`, or does not start "
+        # cr1#1661 (review of #2272, S1): FIRST, since the rule below also
+        # fires on no output
+        "If the bash could not run at all, because the tool answered that this "
+        "computer's workspace could not start, post exactly this as the whole "
+        "final message and STOP:",
+        "",
+        SILENT_WORKSPACE_NOT_STARTED_LINE.format(name=display_name),
+        "",
+        "Otherwise, if the output contains `ABORT_PLUGIN_NOT_FOUND`, or does not start "
         f"with `{title}`, post exactly this as the whole final "
         "message and STOP, improvising nothing:",
         "",

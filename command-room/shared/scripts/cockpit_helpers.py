@@ -1520,12 +1520,17 @@ def mail_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
     server = connector_display_name(sid) if sid and not _UUIDISH_RE.match(sid) else plan["server"]
     tools: List[str] = []
     for t in (plan["read"], plan["draft"], plan["send"], plan.get("thread"), plan.get("new_draft"),
-              plan.get("reply_all_draft"), plan.get("set_recipients"), plan.get("list")):
+              plan.get("reply_all_draft"), plan.get("set_recipients"), plan.get("list"), plan.get("discard")):
         if t and t not in tools:
             tools.append(t)
     out = {"provider": provider, "server": server, "read": plan["read"],
            "draft": plan["draft"], "send": plan["send"], "thread": plan.get("thread"),
            "new_draft": plan.get("new_draft"), "tools": tools, "admin_line": MAIL_ADMIN_LINE.get(provider)}
+    # The Undo of a draft the page itself put in Drafts (cr1#1745 follow-ups; the Inbox's Draft): the
+    # connector's delete-draft tool, by the draft's id. It was in MAIL_DIRECT but never reached the page,
+    # so neither Undo could show on a seat.
+    if plan.get("discard"):
+        out["discard"] = plan["discard"]
     if plan.get("reply_all_draft") and plan.get("set_recipients"):
         out["reply_all_draft"] = plan["reply_all_draft"]
         out["set_recipients"] = plan["set_recipients"]
@@ -2137,6 +2142,49 @@ def light_dead(doc: Dict[str, Any], now: _dt.datetime, *,
     return (now - at) >= _dt.timedelta(minutes=minutes), None
 
 
+#: cr1#2003 item 2 (decision 158hg): the lights set-up's Step 5 seeds, in order
+SEED_STATUS_LEGS = ("prep", "inbox", "update")
+SEED_STATUS_LINE = "Not run yet."
+
+
+def seed_status_plan(reads: Optional[Dict[str, Any]] = None, *, workspace_root=None,
+                     now_iso=None) -> Dict[str, Any]:
+    """PURE PLANNER (cr1#2003 item 2, decision 158hg): what set-up's Step 5
+    writes to each status light, so set-up never overwrites a run's live light
+    and a stuck one is still cleared (the reason cr1#925 made Step 5 never
+    skipped). `reads` holds each leg's light as the database tool's `get`
+    answered it (`{data, version}` or its fields with `version`), or None when
+    the document is missing. For each of `SEED_STATUS_LEGS`, in order:
+
+      * missing: one unpinned `set` of the idle light (the database refuses an
+        unpinned set on a document that exists, so it can only create);
+      * running and dead by `light_dead` (its own limit for that leg): one
+        `set` of the idle light pinned to the version read, so a run that
+        moved it since is never overwritten (the tool refuses the stale pin);
+      * anything else (idle, done, error, a live run, or a light read with no
+        version): nothing, and the leg is named in `kept`.
+
+    `{ok, ops, kept}`; each op is `{op, collection, doc_id, data}` with
+    `if_version` on a reset. Writes nothing."""
+    now = _now(now_iso)
+    given = reads if isinstance(reads, dict) else {}
+    ops: List[Dict[str, Any]] = []
+    kept: List[str] = []
+    for leg in SEED_STATUS_LEGS:
+        idle = status_doc(workspace_root, leg, "idle", SEED_STATUS_LINE, now_iso=_iso(now))
+        read = given.get(leg)
+        if read is None:
+            ops.append({"op": "set", "collection": "status", "doc_id": leg, "data": idle})
+            continue
+        light, version = _light_of(read)
+        minutes = RUNNING_TIMEOUT_BY_LEG.get(leg, RUNNING_TIMEOUT_MINUTES)
+        if version is not None and light_dead(light, now, minutes=minutes)[0]:
+            ops.append({"op": "set", "collection": "status", "doc_id": leg, "data": idle, "if_version": version})
+        else:
+            kept.append(leg)
+    return {"ok": True, "ops": ops, "kept": kept}
+
+
 def light_sighting(light_read: Any, *, now_iso=None,
                    minutes: int = RUNNING_TIMEOUT_MINUTES) -> Optional[Dict[str, Any]]:
     """158aj: PURE PLANNER. The record a stopper keeps of a running light whose
@@ -2529,6 +2577,17 @@ def _maintenance_trouble(workspace_root) -> Dict[str, Any]:
         notes.append({"kind": "look", "short": _few([task_display_name(j) for j in left], "did not run last time"),
                       "act": dict(NOTE_ACT_RUNNING), "line": bits[-1]})
     try:
+        # cr1#1464 P3: a connection whose tools did not load on the last run
+        # was on the receipt and read by nothing.
+        not_loaded = cr._labels(workspace_root, md.maintenance_searches_empty(workspace_root))
+    except Exception:  # noqa: BLE001
+        not_loaded = []
+    if not_loaded:
+        bits.append("Did not load on the last run: " + ", ".join(not_loaded) + ".")
+        # cr1#1590's note rows (merged with #1472): its own row, like the others
+        notes.append({"kind": "look", "short": _few(not_loaded, "did not load", many="connectors"),
+                      "act": dict(NOTE_ACT_RUNNING), "line": bits[-1]})
+    try:
         # cr1#1007: a source that usually brings items in and has read
         # nothing on its last runs, read live off the book.
         silent = md.maintenance_silent_sources(workspace_root)
@@ -2543,7 +2602,7 @@ def _maintenance_trouble(workspace_root) -> Dict[str, Any]:
     # line and its typed-phrase advice are no client's to see; the field stays
     # empty for the released pages, which read `mt.chats.line`.
     return {"failing": failing, "unread": unread, "left_unread": left,
-            "silent": silent, "chats": {}, "line": " ".join(b for b in bits if b), "notes": notes}
+            "silent": silent, "not_loaded": not_loaded, "chats": {}, "line": " ".join(b for b in bits if b), "notes": notes}
 
 
 #: cr1#1489: the two phrases the hidden chat-capture rows offered (#1500).
@@ -2704,7 +2763,10 @@ def schedule_holder_status(workspace_root, env: Optional[Dict[str, str]] = None
     `line`), `computer` the holder's plain name or None, `account` `this` /
     `other` / None (relative to the reader; the account is never named),
     `pending` True while a hand-over has not yet taken effect. None when
-    nothing is declared. READ ONLY, never raises."""
+    nothing is declared. cr1#1464 P2: `line` also carries the health check's
+    two-computer sentences (`task_watchdog.two_computer_lines`), when a copy
+    on a computer that does not hold the schedules keeps stopping or the
+    holder did not run a slot. READ ONLY, never raises."""
     try:
         import schedule_config as _sc
         import schedule_holder as _sh
@@ -2724,10 +2786,17 @@ def schedule_holder_status(workspace_root, env: Optional[Dict[str, str]] = None
     for key, said in _sh.ACCOUNT_WORDS.items():
         if words == said:
             account = key
+    line = lines[0]
+    try:
+        trouble = _tw.two_computer_lines(workspace_root)
+    except Exception:  # noqa: BLE001 - the note keeps the holder sentence
+        trouble = []
+    if trouble:
+        line = " ".join([line] + list(trouble))
     computer = held.get("device")
     # cr1#1641 item 17 (cr1#1645): the few words name no machine; the sentence
     # naming the computer stays behind the information mark.
-    return {"line": lines[0], "short": HOLDER_SHORT if computer else "", "computer": computer,
+    return {"line": line, "short": HOLDER_SHORT if computer else "", "computer": computer,
             "account": account, "pending": bool(held.get("pending"))}
 
 
@@ -2804,7 +2873,7 @@ def _maintenance_doc(workspace_root=None, *, now_iso=None) -> Dict[str, Any]:
     doc = status_doc(workspace_root, "maintenance", "idle", MAINTENANCE_NONE_LINE, now_iso=now)
     doc.update({"finished_at": None, "last_completed": {}, "hours_behind": None,
                 "behind_hours": START_MAINTENANCE_BEHIND_HOURS, "failing": [], "unread": [],
-                "left_unread": [], "silent": [], "chats": {}, "apply_line": "", "apply_at": None,
+                "left_unread": [], "silent": [], "not_loaded": [], "chats": {}, "apply_line": "", "apply_at": None,
                 "inbox_line": "", "inbox_at": None, "notes": [], "apply_short": "", "apply_act": None,
                 "inbox_short": "", "inbox_act": None})
     if not workspace_root or not (Path(str(workspace_root)) / "_hq" / "data").is_dir():
@@ -2868,6 +2937,7 @@ def _maintenance_doc(workspace_root=None, *, now_iso=None) -> Dict[str, Any]:
         "line": " ".join(x for x in (MAINTENANCE_DONE_LINE, trouble["line"]) if x),
         "failing": trouble["failing"], "unread": trouble["unread"],
         "left_unread": trouble["left_unread"], "silent": trouble["silent"],
+        "not_loaded": trouble.get("not_loaded") or [],
         "chats": trouble.get("chats") or {},
         "notes": trouble.get("notes") or [],
         "fired_via": fired_via, "fired_at": fired_at,
@@ -9824,7 +9894,7 @@ def _norm(text: str) -> str:
 
 def feed_inbox(workspace_root=None, page_html: str = "", *, fire_stamp: str = "",
                items: Optional[List[Dict[str, Any]]] = None,
-               page_rel: Optional[str] = None, now_iso=None) -> Dict[str, Any]:
+               page_rel: Optional[str] = None, now_iso=None, week: bool = False) -> Dict[str, Any]:
     """The Inbox tab: the rows of the page the inbox leg just landed, each
     keeping that page's own number, joined to the fetched thread (`items`,
     the same list the leg handed `run_inbox_surface`) by subject when the
@@ -9923,7 +9993,7 @@ def feed_inbox(workspace_root=None, page_html: str = "", *, fire_stamp: str = ""
     doc = {"generated_at": _iso(_now(now_iso)), "fire_stamp": fire_stamp,
            "page_rel": page_rel, "header": parser.header, "items": rows,
            "n_items": len(rows), "n_drafted": sum(1 for r in rows if r["draft"]["body"]),
-           "filtered": feed_filtered(workspace_root, items)}
+           "filtered": feed_filtered(workspace_root, items, week=week)}
     # Ruling 207: while the off-limits list cannot be read, the run's rows are listed as any other mail,
     # but ADD-ONLY: they ride `items_unread`, so a released page (which reads `items` and knows nothing
     # of an unread list) lists and answers none of them. Each is marked, with no draft and no Send or
@@ -9971,7 +10041,7 @@ FILTERED_HANDLED_WHY = "you already replied on another thread"
 FILTERED_DROPPED_WHY = "you dropped this thread"
 
 
-def feed_filtered(workspace_root, items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+def feed_filtered(workspace_root, items: Optional[List[Dict[str, Any]]] = None, *, week: bool = False) -> Dict[str, Any]:
     """READ. The Inbox tab's Filtered list (cr1#1169): every fetched thread
     the inbox read set aside, grouped by why, each row with its reason and its
     source (the thread, and the rule when a rule set it aside). Computed from
@@ -10055,7 +10125,12 @@ def feed_filtered(workspace_root, items: Optional[List[Dict[str, Any]]] = None) 
             r["actions"] = [a for a in actions
                             if (a != "never" or r["sender"]) and (a == "never" or r["thread_id"])]
         groups.append({"key": key, "label": label, "n": len(rows), "rows": rows[:FILTERED_CAP]})
-    return {"groups": groups, "n": sum(g["n"] for g in groups), "personal_not_read": personal}
+    out = {"groups": groups, "n": sum(g["n"] for g in groups), "personal_not_read": personal}
+    if week:
+        # cr1#2218 review S1: every set-aside thread, before the FILTERED_CAP cut, for the week's count only;
+        # the inbox part takes this key off before the feed is kept (never on the page)
+        out["_week_threads"] = [r["thread_id"] for key, _l, _a in FILTERED_GROUPS for r in buckets[key] if r.get("thread_id")]
+    return out
 
 
 #: cr1#1892: the Filtered list when who is hidden cannot be read (decision 155e).
@@ -10261,6 +10336,19 @@ def _lapsed(choice: Dict[str, Any], now: _dt.datetime) -> bool:
         return True
     age = (now - created).total_seconds()
     return age > SEND_RUN_MAX_AGE_S or age < -CLOCK_SKEW_LOG_S
+
+
+def _press_lead_s(choice: Dict[str, Any], now: _dt.datetime) -> Optional[int]:
+    """cr1#1922: how far a press's own `created_at` (the page's clock) leads
+    this run's clock, in whole seconds, when that lead is more than
+    `CLOCK_SKEW_LOG_S`; else None. The lapse that follows from it records the
+    lead as `clock_skew_s`, so the page clock's drift is logged as the run's
+    is. Pure."""
+    created = _parse(choice.get("created_at"))
+    if created is None:
+        return None
+    lead = (created - now).total_seconds()
+    return int(round(lead)) if lead > CLOCK_SKEW_LOG_S else None
 
 
 def _expired(choice: Dict[str, Any], now: _dt.datetime) -> bool:
@@ -10524,6 +10612,10 @@ def _page_record_due(c: Dict[str, Any]) -> bool:
     only ever a draft (cr1#1539). One rule, read by both, so they cannot drift.
     Pure."""
     if not c.get("by_page") or c.get("book_recorded"):
+        return False
+    # review S1 of #2249: a draft the page is taking back with Undo (marked before the delete) is left
+    # for the page to finish; it becomes undone, or goes back to applied if the delete is refused
+    if c.get("undoing"):
         return False
     # cr1#1745 (review round 1, item 3): a follow-up draft the owner took
     # back with Undo is no draft: nothing is recorded for it, and its
@@ -11293,8 +11385,10 @@ def plan_apply(workspace_root=None, choices: Optional[List[Dict[str, Any]]] = No
             # stale claim is left to the call right before the token
             taken_over = verb == "send" and not before_send and bool(str(raw.get(SEND_TAKEN_OVER_FIELD) or "").strip())
             if verb in RUN_EFFECT_VERBS and not taken_over and _lapsed(raw, now):
+                lead = _press_lead_s(raw, now)   # cr1#1922: the page clock's lead, logged
                 refused.append({"id": cid, "outcome": "lapsed", "reason": "lapsed",
-                                "line": SEND_LAPSED_LINE if verb == "send" else EFFECT_LAPSED_LINE})
+                                "line": SEND_LAPSED_LINE if verb == "send" else EFFECT_LAPSED_LINE,
+                                **({"clock_skew_s": lead} if lead is not None else {})})
                 continue
             stamp = str(raw.get("fire_stamp") or "")
             if before_send and (not str(inbox_fire_stamp or "").strip() or not stamp.strip()):
@@ -17316,7 +17410,9 @@ def apply_run(workspace_root, waiting: Optional[List[Any]] = None,
     for r in _keep([x for x in plan.get("refused") or [] if isinstance(x, dict) and x.get("id")]):
         if isinstance(r, dict) and r.get("id"):
             results[str(r["id"])] = {"outcome": r.get("outcome") or "refused", "line": r.get("line") or "",
-                                     **({"reason": r["reason"]} if r.get("reason") == "lapsed" else {})}
+                                     **({"reason": r["reason"]} if r.get("reason") == "lapsed" else {}),
+                                     **({"clock_skew_s": r["clock_skew_s"]}
+                                        if isinstance(r.get("clock_skew_s"), int) else {})}
 
     def _take(kind: str, rows: List[Dict[str, Any]], answer: Dict[str, Any]) -> None:
         got = {str(x.get("id")): x for x in (answer.get("results") or [])
@@ -17692,7 +17788,7 @@ def apply_repin(workspace_root=None, writes: Optional[List[Dict[str, Any]]] = No
 MORNING_CREATED_PAUSED_LINE = ("Hub Morning was set up paused, because Hub Prep, Hub Inbox or Morning Brief "
                                "was paused. Press Go on the Hub to switch it on.")
 UPDATE_CREATED_PAUSED_LINE = ("Hub Update was set up paused, because Hub Apply or Hub Refresh was paused. "
-                              "Press Update now on the Hub to switch it on.")
+                              "Press Go on the Hub to switch it on.")
 NO_SCHEDULER_LINE = ("No scheduler is reachable from this chat, so the Hub task "
                      "was not registered; say `set up my hub` in the Claude app.")
 LEGACY_SCHEDULER_LINE = ("The Hub needs the cloud scheduler, which this computer's "
@@ -20847,9 +20943,26 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
             def _feed() -> Dict[str, Any]:
                 html = (Path(str(workspace_root)) / rel).read_text(encoding="utf-8")
                 return feed_inbox(workspace_root, html, fire_stamp=str(fire_started_at or ""),
-                                  items=items, page_rel=rel, now_iso=now_s)
+                                  items=items, page_rel=rel, now_iso=now_s, week=True)
 
             _one_call_build(built, report, "feed/inbox", _feed)
+            # cr1#2218: the week of filtered mail beside the Inbox filter. This read's Filtered threads go in a
+            # small hashed store; the week's count rides the feed. A held list writes nothing and shows no
+            # count; a failure here never stops the inbox run.
+            try:
+                import hub_filtered_week as hfw
+
+                fdoc = (built.get("feed/inbox") or {}).get("filtered")
+                if isinstance(fdoc, dict):
+                    # review S1: the uncut list of this read's set-aside threads, taken off the feed here
+                    n_week = hfw.record(workspace_root, fdoc, _now(now_s), threads=fdoc.pop("_week_threads", None))
+                    if n_week is not None:
+                        fdoc["n_week"] = n_week
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                # the uncut list never reaches the page, whatever happened above
+                ((built.get("feed/inbox") or {}).get("filtered") or {}).pop("_week_threads", None)
             # cr1#1786 (ruling 127f): what the Urgent ranking needs from this
             # read, walled, for every Update to re-rank; a failure here never
             # stops the inbox run (Urgent keeps its last base). Review round 1

@@ -12,7 +12,7 @@ Per-workspace schedule customization. Built v2.14.10+ alongside the schedule_con
 
 1. Reads the registration-aware schedule view: `load_schedule_view()` merges built-in defaults with the user's overrides from `_hq/data/entities.json` (`workspace.schedule_config` — a SPARSE override store: an entry means "the operator customized this"; missing means "default") and partitions against the registered-task set. **No task renders as scheduled unless it is actually registered** — a default entry alone does not imply registration (the pre-Phase-3 render showed relationship-moves as an enabled Sunday task on workspaces where it was never added: a ghost).
 2. Shows the current state in plain English (cron-to-english helper), in two groups: **Registered** and **Available, not added**.
-3. Parses what the user wants to change — natural-language patterns, listed below. User-requested times mean the WORKSPACE timezone (what "8am" means to the user); the stored cron is that same workspace wall clock, and ONE conversion happens at write time, to whichever clock the seat's scheduler actually evaluates in. **Which clock that is depends on the seat (TZ1, 2026-09-20), and nothing here decides it twice:** on a legacy desktop seat it is the machine clock (R8, confirmed live 2026-07-01 — `schedule_config.workspace_time_to_machine`); on a merged/cloud seat the trigger's cron is UTC and `schedule_backend.plan_create` / `plan_update` project the workspace-local cron onto UTC, so `workspace_time_to_machine(backend_id="cloud")` returns the time UNCHANGED rather than adding a container's offset on top. Lateness and slot math on a cloud seat reads the workspace zone through `shared/scripts/clock_policy.py`, never the host clock.
+3. Parses what the user wants to change — natural-language patterns, listed below. User-requested times mean the WORKSPACE timezone (what "8am" means to the user); the stored cron is that same workspace wall clock, and ONE conversion happens at write time, to whichever clock the seat's scheduler actually evaluates in. **Which clock that is depends on the seat (TZ1, 2026-09-20), and nothing here decides it twice:** on a legacy desktop seat it is the machine clock (R8, confirmed live 2026-07-01 — `schedule_config.workspace_time_to_machine`); on a merged/cloud seat the trigger's cron is UTC and the selected backend's `plan_create` / `plan_update`, chosen from this session's scheduler tool names, project the workspace-local cron onto UTC, so `workspace_time_to_machine(backend_id="cloud")` returns the time UNCHANGED rather than adding a container's offset on top. Lateness and slot math on a cloud seat reads the workspace zone through `shared/scripts/clock_policy.py`, never the host clock.
 4. Atomic-writes the updated config to entities.json.
 5. **Pushes the new cadence to the live chat itself** through the schedule backend seam (Step 7). Cron re-anchoring for a CUSTOMIZED task is THIS skill's job; the registration skill never re-anchors a customer-customized cron. The one exception (BRIDGESIL1, 2026-08-27) is a task whose cron is NOT customized — no `cron` override recorded here at all AND the live cron is one core itself shipped (`schedule_config.SHIPPED_CRON_HISTORY`; a live cron core never shipped is an out-of-band customization and is always preserved) — and core shipped a new default cron for it: `enable-command-room-schedules` Step 1.C2 silently carries an uncustomized cron forward to core's current default, receipted (`schedule_refreshed`) and announced once on the next morning brief, never through this skill. The moment this skill writes a `cron` override for that task, it is customized again and BRIDGESIL1's silent path stops touching it, permanently, until the customer clears the override (`back to defaults`).
 
@@ -165,7 +165,11 @@ Stop. No changes, no prompt for input.
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -444,7 +448,11 @@ an empty workspace path (fix round 2, review finding R-F1).
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -534,7 +542,11 @@ changes (cron, enable/disable a whole task).
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

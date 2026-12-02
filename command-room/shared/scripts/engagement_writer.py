@@ -111,11 +111,21 @@ def _load_entities(ws: Path) -> dict:
     return read_entities_json(_entities_path(ws))
 
 
-def _save_entities(ws: Path, data: dict, source_skill: str) -> None:
+def _log_or_unsave(workspace_root, data: dict, source_skill: str, prior: Any):
+    """cr1#2280 - entities.json goes back when the log refuses the row that
+    follows the save (`atomic_write.unsave_on_refusal`, the cr1#1552 rule)."""
+    from atomic_write import unsave_on_refusal
+    return unsave_on_refusal(_entities_path(workspace_root), data, prior, source_skill)
+
+
+def _save_entities(ws: Path, data: dict, source_skill: str) -> Any:
+    from atomic_write import read_json_or_none
+    prior = read_json_or_none(_entities_path(ws))
     data["version"] = int(data.get("version", 0)) + 1
     data["last_updated"] = _now_iso()
     data["last_writer"] = source_skill
     atomic_write_json_locked(_entities_path(ws), data, holder=source_skill)
+    return prior
 
 
 def _next_engagement_id(engagements: list[dict]) -> str:
@@ -239,8 +249,9 @@ def create_engagement(
 
     _validate_engagement(record)
     engagements.append(record)
-    _save_entities(ws, data, source_skill)
-    _log_event(ws, "engagement_created", record, source_skill)
+    saved_from = _save_entities(ws, data, source_skill)
+    with _log_or_unsave(ws, data, source_skill, saved_from):
+        _log_event(ws, "engagement_created", record, source_skill)
     return record
 
 
@@ -257,8 +268,9 @@ def update_engagement(workspace_root, engagement_id: str, *, source_skill: str =
             raise ValueError(f"{k} is immutable on an engagement")
         rec[k] = v
     _validate_engagement(rec)
-    _save_entities(ws, data, source_skill)
-    _log_event(ws, "engagement_updated", rec, source_skill, before=before)
+    saved_from = _save_entities(ws, data, source_skill)
+    with _log_or_unsave(ws, data, source_skill, saved_from):
+        _log_event(ws, "engagement_updated", rec, source_skill, before=before)
     return rec
 
 

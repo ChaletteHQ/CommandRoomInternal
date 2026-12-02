@@ -801,6 +801,9 @@ def _is_write_class_tool(tool_id: str) -> bool:
     that change something spell no write verb; they are named in
     `_WRITE_CLASS_TOOL_NAMES` (158jc) and matched as a run of words (158jo)."""
     toks = _op_tokens(_op_segment_of(tool_id))
+    # cr1#1964: `share_point_files_search` spells the product, not the verb
+    toks = tuple(t for i, t in enumerate(toks)
+                 if not (t == "share" and toks[i + 1:i + 2] == ("point",)))
     for name in _WRITE_CLASS_TOOL_NAMES:
         run = _op_tokens(name)
         if run and any(toks[i:i + len(run)] == run for i in range(len(toks) - len(run) + 1)):
@@ -808,11 +811,26 @@ def _is_write_class_tool(tool_id: str) -> bool:
     return any(tok in _WRITE_CLASS_TOOL_OPS for tok in toks)
 
 
+def _operation_intends_write(operation: str) -> bool:
+    """cr1#1964: does the operation the caller asked for intend a change? Read
+    from the operation's WORDS, never its letters: `list_shared` and
+    `shared_with_me` are reads (their letters spell `share`)."""
+    toks = set(_op_tokens(operation))
+    return bool(toks & (set(_WRITE_INTENT_OPS) | _WRITE_CLASS_TOOL_OPS))
+
+
 def _soft_match_refused(operation: str, tool_id: str) -> bool:
-    """R-D2: a READ operation never soft-matches onto a tool that writes,
-    sends or removes. An operation that plainly intends a change may."""
+    """R-D2: a READ operation never lands on a tool that writes, sends or
+    removes, by a guess or by an exact match (cr1#1964). An operation that
+    plainly intends a change may."""
     return (_is_write_class_tool(tool_id)
-            and not _spells_any(operation, _WRITE_INTENT_OPS))
+            and not _operation_intends_write(operation))
+
+
+def _drive_exact_refused(operation: str, tool_id: str) -> bool:
+    """cr1#1964: the drive seam's exact match is held to the same read/write
+    fence as its guess (its own name so a removal proof can take it out alone)."""
+    return _soft_match_refused(operation, tool_id)
 
 
 # ---------------------------------------------------------------------------
@@ -1885,6 +1903,11 @@ def discover_drive_tool(
         # DISC1 site 7 of 8 — operation segment only.
         tid_norm = _norm_op_segment(t.tool_id)
         if op_norm in tid_norm:
+            if _drive_exact_refused(operation, t.tool_id):
+                # cr1#1964: the exact path is fenced too: `item` is a piece of
+                # `sharepoint_copy_item`, and a read never lands on it
+                refused_write = True
+                continue
             if prefer_family is None:
                 return DiscoveryResult(
                     tool_id=t.tool_id,

@@ -150,6 +150,8 @@ log_receipt(WORKSPACE_ROOT, "stalled-projects",
 
 **Nag-dedup rule:** before rendering, read the previous `stalled-projects` receipt (`receipts.iter_receipts(WORKSPACE_ROOT, task_ids=["stalled-projects"])`, newest first). A project in the prior receipt's `flagged_thread_ids` that is flagged again is a REPEAT — render it with "still quiet — flagged last scan too" instead of a fresh alarm, and honor any active snooze regardless. Empty scans write the receipt too (`surfaced=0`) — a scan that finds nothing still happened.
 
+**Say what this fire wrote, in one line (cr1#1558).** Even when the owner only asked a question ("what is slipping"), a Detect fire writes this receipt, so the answer ends with one plain line naming every write this fire made, counted from the door's answers: the scan record (the receipt, when it answered `ok: true`) and the settings saved on a first fire. For example: "Saved to your folder: this scan's record." A write that answered `ok: false` is said by its own `line` instead, and names only that write; never say nothing saved when another write landed.
+
 ### Tune mode — re-run questionnaire with current values pre-filled
 
 When the user fires a tune trigger (after seeing output OR proactively later):
@@ -395,7 +397,11 @@ Propagated by `scripts/dev/propagate_access_preamble.py`; the canonical copy is 
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

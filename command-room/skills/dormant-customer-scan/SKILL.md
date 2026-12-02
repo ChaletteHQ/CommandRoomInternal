@@ -153,7 +153,11 @@ If the live-check helper isn't available (sandbox / connector failure), you stil
    #    runtime is absent, or its manifest_sha is not this plugin's -- the version
    #    alone no longer changes between builds) is a STOP: run the update-bridge
    #    install step once, resolve and compare again, and if it still lags say
-   #    `lags_line` and stop. There is no container fallback.
+   #    `lags_line` and stop. There is no container fallback. When the install
+   #    step brought it current, say that step's one line once in this answer
+   #    ("Command Room's runtime <version> is installed in your workspace."),
+   #    after anything the task must show first, even when the owner only
+   #    asked a question: the folder is never updated silently (cr1#1558).
    #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
    #    CONTEXT, always, one call: `plan run_helper` with name
    #    `context_loader:load_context` and args {"workspace_root": "<WS>",
@@ -232,13 +236,14 @@ If the live-check helper isn't available (sandbox / connector failure), you stil
 6. **Rank.**
    - Sort by (historical revenue × dormancy score), descending
    - Top 20 in the primary list, rest in an appendix
-7. **Write the report.**
+7. **Write the report: only when asked, or on a scheduled run (cr1#1558).** A question ("who went dark", "who has gone quiet") gets its answer in the chat: the headline below and the top of the ranked list, inline, ending with one line offering the file: "Say save it for the report." Make the report only when the owner says "save it" or "make the report", or asks for a document outright, or on a scheduled scan that makes one. Making no file also skips this step's file card, the visual pass and the exemplar check, which all follow a save. When a report is asked for:
    - Save to `_hq/dormant/DORMANT_SCAN_[YYYY-MM-DD].docx` (per CONTRACT Rule 27 — no .md deliverables). Route through `shared/scripts/brief_writer.py` for layout consistency — that route is mandatory, not a preference (DOCFENCE1):
      - **NEVER hand-roll the report** with the generic `anthropic-skills:docx` skill, `python-docx` directly, or docx-js. Those paths bypass every gate and ship a substandard or PII-leaking scan (the v3.20.0 failure mode) — and this report is a list of named customers with revenue attached, which is exactly what the leak scan exists to catch.
      - **NEVER create, render, copy, upload, or update the report — or any part, derivative, or restatement of it ("the top ten", "a summary") — through Claude Docs (the built-in docs / artifact page), Google Docs, Google Drive, or ANY other document/file connector** (Slides, Sheets, Notion, OneDrive, Dropbox: the ban is on the connector delivery path, not one vendor's API quirk). It fails twice at once: the connector path bypasses every gate, AND a connector-created file lands at that connector's default location with no folder control — for a Google Doc, and for a parentless Drive upload of the canonical `.docx` itself, that is My Drive root, not `_hq/dormant/` (the 2026-07-24 root-drop incident). Not exceptions: "for mobile", "for sharing", "so sales can work the list", "as a copy alongside the canonical file" — **nor a direct instruction**: "put the dormant list in a Google Sheet" is a request this gate refuses, not an override. Hand back the canonical file's link.
-   - Return file link + 1-line headline ("12 customers have gone quiet. Top 3 by revenue: Acme Co ([amount], last touch 89 days ago), Northstar Partners ([amount], 67 days), Acme Logistics ([amount], 52 days).")
+   - Return file link (when a report was made) + 1-line headline ("12 customers have gone quiet. Top 3 by revenue: Acme Co ([amount], last touch 89 days ago), Northstar Partners ([amount], 67 days), Acme Logistics ([amount], 52 days).")
 8. **Write the scan receipt (v4.5.2 R1 — REQUIRED, every run).** The dogfood found this scan surfacing 4 dormant accounts and leaving zero substrate trace (FINDINGS F-57) — the next scan couldn't dedup its own nags and value receipts couldn't count the work. One line via the canonical helper: `from receipts import log_receipt; log_receipt(WORKSPACE_ROOT, "dormant-scan", fired_via="manual", surfaced=n_flagged, extra_data={"flagged_entity_ids": [...], "live_check_dropped": n_dropped})` — `"scheduled"` for fired_via when configured as a recurring scan. The `flagged_entity_ids` list is what the next scan reads to avoid re-nagging.
-9. **A refused record is said (cr1#615).** When the scan receipt or a dormancy signal answers `ok: false`, say its `line` once, beside the scan's answer, and keep the answer. Never reply as if it saved.
+9. **A refused record is said (cr1#615).** When the scan receipt or a dormancy signal answers `ok: false`, say its `line` once, beside the scan's answer, and keep the answer. Never reply as if it saved. The refusal names only the record that was refused: never say the scan's records "didn't save" when other records from this run did (cr1#1558, where five quiet-customer notes landed while the answer said nothing saved).
+10. **Say what this run wrote, in one line (cr1#1558).** Even when the owner only asked a question, this run writes to the folder, so the answer ends with one plain line naming every write, counted from the door's answers and never estimated: the quiet-customer notes (each dormancy signal whose answer was `ok: true` with a seq; one with no seq wrote nothing), the scan record (the receipt, when it answered `ok: true`), the report (the saved file), and the settings saved on a first fire. For example: "Saved to your folder: 5 quiet-customer notes, this scan's record and the report." A record that was refused leaves this line and is said by step 9. Nothing written means no line. The Sessions lens writes nothing and says nothing here.
 
 ## Executive Output Standard (EXEC1, v3.20.0+)
 
@@ -562,7 +567,11 @@ data_view = {
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

@@ -2613,6 +2613,68 @@ def atomic_write_json_locked(
 _REV_SIDECAR_NAMES = ("entities.json", "aliases.json")
 
 
+def read_json_or_none(path: str | Path) -> Any:
+    """The JSON at `path` as it reads now, or None when it cannot be read.
+    The `prior` half of `unsave_on_refusal` (cr1#1552, cr1#2280)."""
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+class _SaveUndoSkipped(Exception):
+    """The file no longer holds this save (another writer saved after it),
+    so it is left alone."""
+
+
+@contextmanager
+def unsave_on_refusal(path: str | Path, data: dict, prior: Any, holder: str):
+    """cr1#1552, cr1#2280 - a record file and its log row land together or not
+    at all, when the log REFUSES the row.
+
+    The entity writers (people, org, thread, engagement) save `entities.json`
+    first and append their event second. Wrap that append in this, right after
+    the save, with `data` the dict just saved (stamped `version`,
+    `last_updated`, `last_writer`) and `prior` the file as it read just before
+    the save (`read_json_or_none`). When the append raises an error carrying
+    `cr_refusal_reason` (the stale-copy guard, a lost lease, a lease module
+    that cannot load, a missing or misplaced log folder: nothing was
+    appended, and the door tells the owner nothing was saved), the file is
+    put back to `prior` and the refusal re-raised.
+
+    Any other failure is left as it was (cr1#824's rule: a log that fails
+    after the save leaves the record changed; the row may have landed).
+
+    The put-back is a compare-and-swap under the file's own lock: it runs only
+    while the file still carries this save's stamp, so a change another
+    writer saved in between is never undone. When that check or the put-back
+    fails, the file is left as it is, said on stderr, and the caller still
+    hears the original refusal."""
+    ours = (data.get("version"), data.get("last_updated"), data.get("last_writer"))
+    try:
+        yield
+    except Exception as exc:
+        if prior is not None and getattr(exc, "cr_refusal_reason", None):
+            def _still_ours(_p):
+                cur = read_json_or_none(_p)
+                if not isinstance(cur, dict):
+                    raise _SaveUndoSkipped("unreadable")
+                if (cur.get("version"), cur.get("last_updated"),
+                        cur.get("last_writer")) != ours:
+                    raise _SaveUndoSkipped("changed since")
+            try:
+                atomic_write_json_locked(path, prior, holder=f"{holder}:unsave",
+                                         precheck=_still_ours)
+            except Exception as undo_exc:  # noqa: BLE001 - the refusal is what the caller hears
+                import sys as _sys
+                _sys.stderr.write(
+                    f"[{holder}] the log refused the change and "
+                    f"{Path(path).name} could not be put back "
+                    f"({type(undo_exc).__name__}: {undo_exc}); it now runs "
+                    f"ahead of the log\n")
+        raise
+
+
 def _rev_sidecar_path(path: Path) -> Path:
     return path.with_name(path.name + ".rev")
 

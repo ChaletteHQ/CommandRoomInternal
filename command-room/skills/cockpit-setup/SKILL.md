@@ -46,6 +46,17 @@ and finds the workspace. Every access-layer line below is rendered with
 `workspace_access.py plan` on the merged seat and run here on every other
 seat, exactly as the preamble says.
 
+**When this computer's workspace does not start (cr1#1661).** If the first
+command that reaches the folder cannot run at all (the tool answers that the
+workspace, or the computer's environment, could not start), stop here: register
+nothing, publish nothing, and say exactly this, as the whole answer:
+"I couldn't set up the Hub: this copy of the Claude app could not start its
+workspace on this computer, so nothing ran and nothing changed. Set up the Hub
+from the Claude app copy where your folder already works, or sign this account
+in there; restarting this copy does not change it." Do not retry it, and do not
+say to quit or reopen the app: a second copy of the app on one computer has no
+workspace of its own, and a restart does not give it one.
+
 ## Step 1: One account, end to end
 
 ```bash
@@ -351,11 +362,31 @@ Then record the address:
 python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"basename": "<basename>", "plugin_version": "<the installed plugin version>", "published_at": "<now ISO>", "server": "<the server name passed in Step 3>", "trigger_id": "<the cockpit-update trigger id>", "url": "<the published page address>", "workspace_root": "<WS>"}, "name": "cockpit_helpers:save_config"}'
 ```
 
+**On a first set-up, give the Update task its page address now (cr1#2003).**
+When Step 1 found no stored `url` and `save_config` above answered `ok: true`,
+this runs; otherwise skip it. Step 2 planned `cockpit-update` before the
+page had an address, so its stub carries no `cr-page` and every fire would
+run the whole bootloader until the next "update my hub". Once the address is
+recorded above, read the trigger listing again (every page, as in Step 2)
+and run Step 2's planner line once more, unchanged. It now reads the saved
+address. Act on ONE plan only, the one for `cockpit-update`: an `update`
+(execute its `tool` with its `args`, then land its `landing`, exactly as Step
+2 says), or `current: true` (nothing to call). Act on no other plan, and on
+none of `stale`, `after_morning_tasks` or `after_morning`, this second time:
+Step 2 already did. **A `create` is never run here:** if the `cockpit-update`
+plan answers `create` (the listing has not caught up with Step 2's task, or
+Step 2's create was refused), call nothing and say nothing about it, so no
+second Update task (a second hourly writer to the book) is ever registered;
+the next "update my hub" gives the task its address. On `rebuild`, `update`, or a `set up` with a stored `url`,
+skip this: Step 2 already planned with the address.
+
 ## Step 5: Seed the page's database
 
-This step runs on every set-up, rebuild and update; it is never skipped to
-keep the page's current lights (cr1#925). The next run of each task fills
-them again.
+This step runs on every set-up, rebuild and update; it is never skipped
+(cr1#925), so a light left running by a stopped run is cleared. It never
+overwrites a light a run is using (cr1#2003 item 2): a missing light is
+created, a stuck one is reset, and every other is kept. The next run of each
+task fills them again.
 
 Load the artifact database tool (`ArtifactData`; a listed deferred tool is
 loaded, never read as absent). With the page's `url`:
@@ -363,12 +394,21 @@ loaded, never read as absent). With the page's `url`:
 - `set` on `config/page`: `{"basename", "server", "plugin_version",
   "published_at", "trigger_ids": {"cockpit-prep", "cockpit-inbox",
   "cockpit-update"}}` with the Step 2 and Step 3 values;
-- `set` on `status/<leg>` for each of `prep`, `inbox`, `update`,
-  the document from one `cockpit_helpers:status_doc` call each with
-  `state: "idle"` and `line: "Not run yet."`.
+- the three lights, never over a run's live one (cr1#2003 item 2, decision
+  158hg): `get` each of `status/prep`, `status/inbox` and `status/update`
+  (its answer as it came, with its version, or `null` when the document is
+  missing), then ONE `run_helper` call of `cockpit_helpers:seed_status_plan`
+  with `{"reads": {"prep": <answer or null>, "inbox": <answer or null>,
+  "update": <answer or null>}, "workspace_root": "<WS>"}`, and run each of
+  its `ops`, in order, exactly as returned: a `set` with no `if_version`
+  creates a missing light; a `set` with `if_version` resets a light still
+  marked running past its own limit, pinned to the version you read. Never
+  write a light the plan leaves out (`kept`: an idle, done or error light, or
+  a live run's), and never drop or change an `if_version`. A pinned set the
+  tool refuses for its version is left alone: a run moved that light since.
 
 Then one functional check: `list` the `status` collection and confirm the
-three documents are there. If the tool is absent in this chat, say so in the
+three documents are there (a light the plan kept is there already). If the tool is absent in this chat, say so in the
 final line; the page still works and its first run seeds the lights.
 
 Then publish the off-limits list on its own (cr1#1765), so the page's live
@@ -573,7 +613,7 @@ summary of what was registered.
 - **It never republishes itself.** A task writes feeds; only this skill
   republishes the page. Go's first press each day fires prep, inbox and
   the update at once, so the three lights fill side by side; a later press
-  ("Update now") fires the update alone, and a press made while one runs
+  of Go (it reads Go all day, cr1#2206) fires the update alone, and a press made while one runs
   starts one more when it ends (cr1#1722).
 - **Its data lives on claude.ai**, readable by the owner alone under the
   page's rules: ids, titles, drafts, status lines and times, and the short
@@ -605,7 +645,11 @@ Propagated by `scripts/dev/propagate_access_preamble.py`; the canonical copy is 
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

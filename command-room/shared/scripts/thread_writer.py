@@ -314,11 +314,21 @@ def _load_entities(ws: Path) -> dict:
     return read_entities_json(_entities_path(ws))
 
 
-def _save_entities(ws: Path, data: dict, source_skill: str) -> None:
+def _log_or_unsave(workspace_root, data: dict, source_skill: str, prior: Any):
+    """cr1#2280 - entities.json goes back when the log refuses the row that
+    follows the save (`atomic_write.unsave_on_refusal`, the cr1#1552 rule)."""
+    from atomic_write import unsave_on_refusal
+    return unsave_on_refusal(_entities_path(workspace_root), data, prior, source_skill)
+
+
+def _save_entities(ws: Path, data: dict, source_skill: str) -> Any:
+    from atomic_write import read_json_or_none
+    prior = read_json_or_none(_entities_path(ws))
     data["version"] = int(data.get("version", 0)) + 1
     data["last_updated"] = _now_iso()
     data["last_writer"] = source_skill
     atomic_write_json_locked(_entities_path(ws), data, holder=source_skill)
+    return prior
 
 
 def _slugify(s: str) -> str:
@@ -1097,8 +1107,9 @@ def create_thread(workspace_root: str | Path, *,
     _validate_thread(record)
 
     threads.append(record)
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "thread_created", record, source_skill)
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "thread_created", record, source_skill)
     return record
 
 
@@ -1122,6 +1133,7 @@ def update_thread(workspace_root: str | Path, thread_id: str, *,
     coerced = _coerce(target)
     target.clear(); target.update(coerced)
     _validate_thread(target)
-    _save_entities(workspace_root, data, source_skill)
-    _log_event(workspace_root, "thread_updated", target, source_skill)
+    saved_from = _save_entities(workspace_root, data, source_skill)
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        _log_event(workspace_root, "thread_updated", target, source_skill)
     return target

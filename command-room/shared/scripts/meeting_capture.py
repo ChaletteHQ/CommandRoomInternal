@@ -2587,6 +2587,16 @@ def attribute_owner(item: dict, *, tclass, turn_label, person, parties,
     # itself resolved, which is what the floor then judges.
     if person == PERSON_FIRST_WEAK:
         return _fallback()
+    # cr1#2196 (c): `Me:` (and `Microphone:`) is the voice of whoever RECORDED the note. When the
+    # record says that was not the user (a teammate's note of a meeting the user was on), neither
+    # `Me:` nor `Them:` says which party is the user, so the marker certifies no owner: what the
+    # extractor resolved to someone else stands as `inferred`, else nobody (the row then asks).
+    if label in ("me", "them") and (parties or {}).get("recorded_by_user") is False:
+        if person in (PERSON_FIRST, PERSON_SECOND):
+            if extracted and extracted != user_id:
+                return (extracted, BASIS_INFERRED)
+            return ("", BASIS_UNKNOWN)
+        return _fallback()
     if label == "me" and user_id:
         if person == PERSON_FIRST:
             return (user_id, BASIS_SPEAKER)
@@ -2763,7 +2773,8 @@ def attribute_item(item: dict, *, tclass, hay_spans, turns, transcript_text,
     user_id = parties.get("user_id")
     label_low = str(turn_label or "").strip().lower()
     asks_other = bool(user_id) and person == PERSON_SECOND and (
-        label_low == "me" or _resolve_label(turn_label, parties) == user_id
+        (label_low == "me" and parties.get("recorded_by_user") is not False)  # cr1#2196 (c)
+        or _resolve_label(turn_label, parties) == user_id
     ) and _is_request_to_other(words or (item or {}).get("evidence") or "")
     if asks_other and not owner and voc:
         asked = _first_name_match(voc, parties)
@@ -4875,6 +4886,7 @@ def route_meeting_captures(
     now_iso: Optional[str] = None,
     meeting_person_ids=None,
     bind_threads: bool = True,
+    recorded_by_user: Optional[bool] = None,
 ) -> dict:
     """THE meeting-capture admission path. Both meeting legs call this — it is
     the one place the floor, the fusion guardrail and party-only scoping run,
@@ -5065,6 +5077,9 @@ def route_meeting_captures(
         workspace_root=workspace_root, attendee_records=attendee_records,
         meeting_person_ids=meeting_person_ids, user_id=ctx.get("user_id"),
         user_names=ctx.get("user_names") or ())
+    # cr1#2196 (c): who recorded the note, as the attendance record says (`captured_by_me`). Only
+    # an explicit False changes anything: then `Me:` is a teammate's voice, never the user's.
+    parties["recorded_by_user"] = recorded_by_user
     n_questions = 0
     n_owner_changed = 0
     n_self_ref = 0
@@ -5450,6 +5465,7 @@ def route_meeting_captures(
             workspace_root=workspace_root, attendee_records=attendee_records,
             meeting_person_ids=meeting_person_ids, user_id=ctx.get("user_id"),
             user_names=ctx.get("user_names") or ())
+        parties["recorded_by_user"] = recorded_by_user  # cr1#2196 (c)
 
     # PASS 3 — build the survivors, in batch order.
     for idx, item in enumerate(staged):

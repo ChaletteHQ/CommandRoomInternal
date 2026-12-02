@@ -57,6 +57,8 @@ SKIP_LINES = {
     "no_hub": "There is no Hub on this computer yet, so there is nothing to link to.",
     "no_owner_address": "Your business email is not set as the one business-primary account, so nothing was sent.",
     "unverified_binding": "Your mail connector has not confirmed your business address itself, so nothing was sent.",
+    # cr1#1249: Gmail has no "who am I" tool; its address is confirmed from its own Sent mail or not at all
+    "address_unconfirmed": "Gmail cannot confirm your business address yet, so nothing was sent.",
     "walled": "Your business mailbox is switched off for Command Room, so nothing was sent.",
     "read_only": "Your mail connector cannot send from Command Room, so nothing was sent.",
     "no_send_tool": "The mail connector's send was not available on this run, so nothing was sent.",
@@ -299,7 +301,56 @@ def sentence_parts(today: Optional[Dict[str, Any]], plate: Optional[Dict[str, An
 # who it may go to: the owner's own business address, verified
 # ---------------------------------------------------------------------------
 
-def owner_address(workspace_root, entities: Optional[dict] = None) -> Dict[str, Any]:
+#: cr1#1249 (Coord M30's call under ruling 245, 2026-12-01): native Gmail has
+#: no "who am I" tool, so its address is confirmed from the From line of the
+#: account's own Sent mail. The run reads the newest SENT_SAMPLE_MAX sent
+#: messages; fewer than SENT_SAMPLE_MIN, or no single From holding more than
+#: half of those read, confirms nothing.
+SENT_SAMPLE_MAX = 20
+SENT_SAMPLE_MIN = 3
+#: Providers whose address can be confirmed from Sent mail: no whoami, and a
+#: send tool the seam must still find on the bound server (Gmail's
+#: `send_message`, cr1#1249's 2026-11-14 note). Their manifest `send` stays
+#: false because the Zapier leg and the draft protocol branch on it; for the
+#: morning message only, the seam's resolved send tool decides.
+SENT_MAIL_PROVIDERS = ("gmail",)
+#: cr1#1249: providers whose manifest `send` stays false (it gates every
+#: seat's sending at once) but whose connector now carries a send tool beside
+#: a whoami, so a `connector_asserted` binding on one may carry the morning
+#: message alone; the seam must still find the send tool on that server.
+#: Microsoft 365: `outlook_send_mail`, `get_me`, Mail.Send granted (2026-12-01).
+SEAM_SEND_PROVIDERS = ("outlook",)
+
+
+def _addr_of(v: Any) -> str:
+    """The bare address in a From value (`Sam Sample <name@example.com>` or `name@example.com`), lowercased; '' when none."""
+    s = str(v or "")
+    m = re.search(r"<([^<>@\s]+@[^<>\s]+)>", s) or re.search(r"([^<>@\s,;\"']+@[^<>@\s,;\"']+)", s)
+    return m.group(1).strip().lower().rstrip(".") if m else ""
+
+
+def sent_mail_address(sent_from: Any) -> Dict[str, Any]:
+    """`{ok, address, n, top}` or `{ok: False, reason: "address_unconfirmed", n, top}`.
+    `sent_from` is the From line of each of the account's newest sent
+    messages, newest first, as the run read them; only the first
+    SENT_SAMPLE_MAX count. Confirmed only when at least SENT_SAMPLE_MIN were
+    read and one address holds a strict majority of them. PURE."""
+    rows = [_addr_of(x) for x in (sent_from if isinstance(sent_from, list) else [])[:SENT_SAMPLE_MAX]]
+    n = len(rows)
+    counts: Dict[str, int] = {}
+    for a in rows:
+        if a:
+            counts[a] = counts.get(a, 0) + 1
+    if not counts:
+        return {"ok": False, "reason": "address_unconfirmed", "n": n, "top": 0}
+    address, top = max(sorted(counts.items()), key=lambda kv: kv[1])
+    if n < SENT_SAMPLE_MIN or top * 2 <= n:
+        return {"ok": False, "reason": "address_unconfirmed", "n": n, "top": top}
+    return {"ok": True, "address": address, "n": n, "top": top}
+
+
+def owner_address(workspace_root, entities: Optional[dict] = None,
+                  sent_from: Optional[List[Any]] = None) -> Dict[str, Any]:
     """`{ok, address, server_id, provider}` or `{ok: False, reason}`. The ONE
     business-primary account in the account map, not dialled off, with a
     binding whose address the connector itself returned
@@ -325,9 +376,19 @@ def owner_address(workspace_root, entities: Optional[dict] = None) -> Dict[str, 
         return {"ok": False, "reason": "walled"}
     binds = [b for b in (acc.get("bindings") or []) if isinstance(b, dict) and b.get("server_id")
              and b.get("binding_verified") == cc.BINDING_CONNECTOR_ASSERTED]
-    if not binds:
-        return {"ok": False, "reason": "unverified_binding"}
-    sendable = [b for b in binds if supports(b.get("provider"), "send", category="email")]
+    # cr1#1249: a Gmail binding is never connector_asserted (no whoami); it
+    # counts only when the account's own Sent mail names this very address
+    gmail = [b for b in (acc.get("bindings") or []) if isinstance(b, dict) and b.get("server_id")
+             and str(b.get("provider") or "").lower() in SENT_MAIL_PROVIDERS and b not in binds]
+    by_sent: List[Dict[str, Any]] = []
+    if gmail:
+        seen = sent_mail_address(sent_from)
+        if seen.get("ok") and seen["address"] == address:
+            by_sent = gmail
+    if not binds and not by_sent:
+        return {"ok": False, "reason": "address_unconfirmed" if gmail else "unverified_binding"}
+    sendable = [b for b in binds if supports(b.get("provider"), "send", category="email")
+                or str(b.get("provider") or "").lower() in SEAM_SEND_PROVIDERS] + by_sent
     if not sendable:
         return {"ok": False, "reason": "read_only"}
     try:
@@ -384,11 +445,83 @@ def sent_on(workspace_root, day: str) -> bool:
     return bool(st["sent"] or st["claim"])
 
 
+#: cr1#1464 P3: a skip reason that is never news (another run already sent).
+_QUIET_SKIPS = frozenset({"already_sent"})
+#: How many workspace days back the health check looks for an unsent morning.
+NOTICE_DAYS = 2
+#: The health check's word for `busy` when nothing else sent that morning:
+#: the lock was left over, not another run sending.
+NOTICE_BUSY_LINE = ("An earlier run's lock was still in place, so nothing was sent. "
+                    "If this is still here tomorrow, say `report a bug`.")
+_DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
+                "September", "October", "November", "December")
+
+
+def unsent_notice(workspace_root, *, now_iso=None) -> Dict[str, Any]:
+    """READ ONLY (cr1#1464 P3). The health check's line for the newest
+    morning, within `NOTICE_DAYS`, whose email did not go out: `{line, day,
+    reason}`, `line` empty when there is nothing to say. Before this,
+    `morning_message_skipped` had no reader and the morning run says nothing
+    in chat, so a morning email that never went out reached nobody.
+
+    The newest day with any morning-message row decides: sent that day ->
+    nothing; else the first skip reason that is news (`already_sent` never
+    is). `busy` is said only when no run claimed that day, because a run that
+    claimed it records its own outcome. Never raises; names no address."""
+    empty = {"line": "", "day": None, "reason": None}
+    try:
+        import cockpit_helpers as ch
+        from events_io import load_events_org_scoped
+
+        root = Path(str(workspace_root))
+        now = ch._now(now_iso)
+        today = _dt.date.fromisoformat(_day_of(root, now))
+        window = {(today - _dt.timedelta(days=n)).isoformat() for n in range(NOTICE_DAYS)}
+        days: Dict[str, Dict[str, Any]] = {}
+        for ev in load_events_org_scoped(str(root), drop_personal=False)[0]:
+            if not isinstance(ev, dict) or ev.get("type") not in (SENT_TYPE, CLAIM_TYPE, SKIPPED_TYPE):
+                continue
+            d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            day = str(d.get("day") or "")
+            if day not in window:
+                continue
+            st = days.setdefault(day, {"sent": False, "claim": False, "reasons": []})
+            if ev["type"] == SENT_TYPE:
+                st["sent"] = True
+            elif ev["type"] == CLAIM_TYPE:
+                st["claim"] = True
+            else:
+                st["reasons"].append(str(d.get("reason") or ""))
+        if not days:
+            return empty
+        day = max(days)
+        st = days[day]
+        if st["sent"]:
+            return empty
+        news = [r for r in st["reasons"] if r in SKIP_LINES and r not in _QUIET_SKIPS]
+        reason = next((r for r in reversed(news) if r != "busy"), None)
+        if reason is None and "busy" in news and not st["claim"]:
+            reason = "busy"
+        if reason is None:
+            return empty
+        when = _dt.date.fromisoformat(day)
+        said = ("this morning" if when == today else
+                f"on {_DAY_NAMES[when.weekday()]}, {_MONTH_NAMES[when.month - 1]} {when.day}")
+        why = NOTICE_BUSY_LINE if reason == "busy" else SKIP_LINES[reason]
+        return {"line": f"Your morning email from Command Room did not go out {said}. {why}",
+                "day": day, "reason": reason}
+    except Exception:  # noqa: BLE001 - the health check keeps what it knows
+        return empty
+
+
 def digest(plan: Dict[str, Any]) -> str:
     """The seal on a plan: what it says and to whom. A plan whose recipient,
     server, day, subject or body was changed after `plan_send` no longer
     matches its claim."""
     keys = ("purpose", "day", "to", "server_id", "subject", "body")
+    if plan.get("sent_from") is not None:
+        keys = keys + ("sent_from",)   # cr1#1249: the Sent-mail sample a Gmail plan rests on
     raw = json.dumps({k: plan.get(k) for k in keys}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -404,7 +537,7 @@ def check_self_send(workspace_root, plan: Any, *, server_id: Optional[str] = Non
     try:
         if not isinstance(plan, dict) or plan.get("purpose") != PURPOSE or plan.get("send") is not True:
             return {"ok": False, "reason": "not_the_morning_message"}
-        own = owner_address(workspace_root)
+        own = owner_address(workspace_root, sent_from=plan.get("sent_from"))
         if not own.get("ok"):
             return {"ok": False, "reason": own.get("reason")}
         if str(plan.get("to") or "").strip().lower() != own["address"] or plan.get("server_id") != own["server_id"]:
@@ -518,38 +651,96 @@ def _hide_personal(plate: Any, personal: Optional[set]) -> Any:
 
 class _Lock:
     """One morning message at a time on this computer: an exclusive lock
-    file beside the log, reclaimed when older than `LOCK_STALE_S`."""
+    file beside the log, reclaimed when older than `LOCK_STALE_S`.
+
+    cr1#1464 P3: some folders refuse deletes (moves are allowed). Before
+    this, the lock a run could not delete stayed, and every later morning
+    found it, failed to delete it again and stopped as `busy`, so the owner
+    never got the message again. Now a lock is always taken away by moving
+    it aside under a unique name first (a move works on those folders too),
+    then deleting the moved copy when the folder allows it. A reclaim checks
+    the copy it moved: when that copy turns out fresh, another run took the
+    lock in between, so it is put back and this run answers busy. Each lock
+    carries its own token, and a run only ever removes the lock it wrote."""
 
     def __init__(self, root: Path):
         self.path = root / "_hq" / "data" / ".morning_message.lock"
         self.held = False
+        self.token = ""
+
+    def _move_aside(self) -> Optional[Path]:
+        """Move the lock file to a unique name: the moved path, or None when
+        it is gone already or the folder refuses the move too."""
+        import time
+        import uuid
+        aside = self.path.with_name(f"{self.path.name}.stale.{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}")
+        try:
+            self.path.rename(aside)
+        except OSError:
+            return None
+        return aside
+
+    @staticmethod
+    def _drop(moved: Path) -> None:
+        try:
+            moved.unlink()
+        except OSError:
+            pass  # a folder that refuses deletes keeps the moved copy; cleanup archives `*.lock.stale.*`
+
+    def _reclaim(self) -> bool:
+        """Take away a stale lock. False when it could not be moved, or when
+        the lock moved was fresh (another run's): that one is put back."""
+        import time
+        moved = self._move_aside()
+        if moved is None:
+            return not self.path.exists()
+        try:
+            fresh = time.time() - moved.stat().st_mtime <= LOCK_STALE_S
+        except OSError:
+            fresh = False
+        if fresh:
+            if not self.path.exists():
+                try:
+                    moved.rename(self.path)
+                except OSError:
+                    pass
+            return False
+        self._drop(moved)
+        return True
 
     def __enter__(self):
         import os
         import time
-        for _ in range(2):
+        import uuid
+        for _ in range(3):
             try:
                 fd = os.open(str(self.path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode())
+                token = f"{os.getpid()}-{uuid.uuid4().hex}"
+                os.write(fd, token.encode())
                 os.close(fd)
-                self.held = True
+                self.held, self.token = True, token
                 return self
             except FileExistsError:
                 try:
-                    if time.time() - self.path.stat().st_mtime > LOCK_STALE_S:
-                        self.path.unlink()
-                        continue
+                    age = time.time() - self.path.stat().st_mtime
                 except OSError:
-                    pass
+                    continue  # it went away between the two calls: try again
+                if age > LOCK_STALE_S and self._reclaim():
+                    continue
                 return self
         return self
 
     def __exit__(self, *exc):
-        if self.held:
-            try:
-                self.path.unlink()
-            except OSError:
-                pass
+        if not self.held:
+            return False
+        try:
+            mine = self.path.read_text(encoding="utf-8") == self.token
+        except OSError:
+            mine = False
+        if mine:
+            moved = self._move_aside()
+            if moved is not None:
+                self._drop(moved)
         return False
 
 
@@ -566,7 +757,7 @@ def hub_address(workspace_root) -> Dict[str, Any]:
 
 
 def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str, Any]]] = None,
-              inbox: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+              inbox: Optional[Dict[str, Any]] = None, sent_from: Optional[List[Any]] = None) -> Dict[str, Any]:
     """A WRITER. This morning's message, planned and CLAIMED: `{send: True,
     purpose, day, to, server_id, provider, subject, body, n_need}` or
     `{send: False, reason, line, day}`.
@@ -579,7 +770,11 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
     mints display numbers). `meetings` is the calendar the run read; a
     meeting on a personal calendar never reaches the email. `inbox` is the
     Hub's `feed/inbox` document as read, or null (the count then leaves the
-    Inbox out, as the page does without that feed). Nothing is sent here."""
+    Inbox out, as the page does without that feed). `sent_from` (cr1#1249):
+    on a Gmail seat, the From line of each of the account's newest sent
+    messages as the run read them (see `sent_mail_address`); the plan carries
+    it, sealed, so the seam and the record re-derive the same address.
+    Nothing is sent here."""
     import cockpit_helpers as ch
     from event_gate import append_event
 
@@ -603,7 +798,8 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
             hub = ch.hub_pointer(root)
             if not hub.get("found"):
                 return skip("no_hub")
-            own = owner_address(root)
+            sample = [str(x)[:320] for x in sent_from[:SENT_SAMPLE_MAX]] if isinstance(sent_from, list) else None
+            own = owner_address(root, sent_from=sample)
             if not own.get("ok"):
                 if own.get("reason") == "refused":
                     # cr1#1877: the refusal's own line, said as it is
@@ -632,6 +828,8 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
             plan = {"send": True, "purpose": PURPOSE, "day": day, "to": own["address"],
                     "server_id": own["server_id"], "provider": own.get("provider"), "subject": msg["subject"],
                     "body": msg["body"], "n_need": len(items)}
+            if sample is not None and str(own.get("provider") or "").lower() in SENT_MAIL_PROVIDERS:
+                plan["sent_from"] = sample
             append_event(root / "_hq" / "data" / "events.jsonl",
                          {"type": CLAIM_TYPE, "source_skill": SOURCE_SKILL,
                           "data": {"day": day, "digest": digest(plan)}}, holder="morning_message")
@@ -662,7 +860,7 @@ def record(workspace_root, plan: Optional[Dict[str, Any]], *, sent: bool, via: O
             return {"ok": False, "written": False, "reason": "unreadable"}
         if st["sent"]:
             return {"ok": True, "written": False, "reason": "already_sent"}
-        own = owner_address(root)
+        own = owner_address(root, sent_from=plan.get("sent_from"))
         if plan.get("send") is not True or not own.get("ok") \
                 or str(plan.get("to") or "").strip().lower() != own["address"]:
             return {"ok": False, "written": False, "reason": "not_the_owner"}

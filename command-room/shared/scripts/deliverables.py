@@ -1052,7 +1052,16 @@ def _land_bytes(rel: str, payload: bytes, *, create_parents: Optional[bool],
         except OSError as exc:
             return _refuse("land", ctx, "write_failed", rel=rel, detail=str(exc))
     elif not target.parent.is_dir():
-        return _refuse("land", ctx, _wa.R_MISSING_PARENT, rel=rel)
+        # cr1#1518: FOLDERGUARD keeps a missing PROJECT folder from being
+        # invented, but a project whose own folder exists gets its
+        # `deliverables/` (and `memos/`) made, since nothing else makes them.
+        top = Path(str(ctx["vm_path"])) / Path(rel).parts[0] if Path(rel).parts else None
+        if top is None or len(Path(rel).parts) < 3 or not top.is_dir():
+            return _refuse("land", ctx, _wa.R_MISSING_PARENT, rel=rel)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return _refuse("land", ctx, "write_failed", rel=rel, detail=str(exc))
     before = _mtime_ns(target)
     try:
         _atomic_write_bytes(target, payload)

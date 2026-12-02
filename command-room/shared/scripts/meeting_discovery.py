@@ -148,12 +148,39 @@ def _first(raw: dict, keys) -> Any:
     return None
 
 
+#: cr1#2196: the spellings a flag arrives in as TEXT. The transcript backend
+#: answers in XML, so a record built from it can carry `"false"`, and
+#: `bool("false")` is True: a teammate's note read as the user's own, and its
+#: tasks booked on the user's list. Only these words count; any other text is
+#: "the backend did not say" (None), which routes to non_attendee.
+_TRUE_WORDS = frozenset({"true", "1", "yes"})
+_FALSE_WORDS = frozenset({"false", "0", "no", ""})
+
+
+def _flag(value) -> Optional[bool]:
+    """One flag value read strictly (cr1#2196): a real bool as it is, a whole
+    number 0 or 1, or one of the words above; anything else is None."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in _TRUE_WORDS:
+            return True
+        if word in _FALSE_WORDS:
+            return False
+    return None
+
+
 def _tri_state(raw: dict, keys) -> Optional[bool]:
     """True / False / None — None means the backend did not say, which is a
-    DIFFERENT thing from saying no and is what `certain` reports on."""
+    DIFFERENT thing from saying no and is what `certain` reports on. Read
+    strictly (`_flag`, cr1#2196): text that is not a yes or no word is None,
+    never a truthy string."""
     for k in keys:
         if k in raw and raw[k] is not None:
-            return bool(raw[k])
+            return _flag(raw[k])
     return None
 
 
@@ -1069,6 +1096,8 @@ def shadow_route_meeting(*, meeting, items=(), transcript_text=None,
         # cr1#208: a binding question is a write, and this lane writes
         # nothing while it is in shadow.
         bind_threads=not shadow_mode_enabled(),
+        # cr1#2196 review S2: a teammate's note: its `Me:` is never the user
+        recorded_by_user=m.get("captured_by_me"),
     )
 
     candidates: List[dict] = []

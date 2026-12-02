@@ -1143,6 +1143,366 @@ def platform_decline(rec, *, last_fired=None, now=None,
 
 
 # ---------------------------------------------------------------------------
+# cr1#1464 P2: two computers on one folder. A stopped fire and an absent
+# schedule holder reach the owner within ONE slot.
+#
+# The field shape: the schedules moved to a second computer on purpose; the
+# first computer's chats stayed switched on and stopped at every fire, each
+# leaving one `fire_stopped` row (cr1#603), and the watchdog said nothing: the
+# holder's receipts were fresh, so the chat read `ok`. Then the holder went
+# offline and the chat needed two missed slots to read `late`, whose
+# receipt-gap branch never read the stop. Both facts are on the book after one
+# slot; this block reads them.
+# ---------------------------------------------------------------------------
+
+#: The scheduler's own word for "the computer this chat is bound to was not
+#: there when it was due" (recorded on a device-bound task, MOBILE_ARCHITECTURE
+#: 2026-09-09). Read by vocabulary, like a decline, never by one key.
+DEVICE_ABSENT_REASONS: frozenset = frozenset({"device_absent"})
+_ABSENT_REASON_KEYS = ("reason", "skipReason", "skip_reason",
+                       "suspension_reason", "suspensionReason")
+#: Keys a record may carry its own suspension time under (a flat shape).
+_ABSENT_TS_KEYS = ("suspended_at", "suspendedAt", "suspension_at",
+                   "suspensionAt")
+
+
+def _absent_reason(row) -> bool:
+    if not isinstance(row, dict):
+        return False
+    for key in _ABSENT_REASON_KEYS:
+        value = row.get(key)
+        if isinstance(value, str) and value.strip().lower() in DEVICE_ABSENT_REASONS:
+            return True
+    return False
+
+
+def device_absence(rec, *, last_fired=None, expected_latest=None,
+                   not_before=None, tolerance=None, now=None) -> Optional[dict]:
+    """`{reason: "device_absent", at}` when the scheduler's own record says
+    this chat's computer was absent at a slot nothing has served since, else
+    None (cr1#1464 P2 (b)). Read only; never raises.
+
+    The rows are the ones `_decline_rows` reads (a skip list, a run list), plus
+    a flat `suspension_reason` on the record itself. An absence with no time
+    of its own stands for the latest expected slot. It is history when a
+    receipt landed at or after it (within `tolerance`), or when it is older
+    than `not_before` (the task's own second-most-recent slot, the same floor
+    a decline uses)."""
+    try:
+        if not isinstance(rec, dict):
+            return None
+        tol = tolerance if tolerance is not None else _FIRE_GRACE
+        candidates: list = []
+        for key in _DECLINE_LIST_KEYS:
+            value = rec.get(key)
+            if isinstance(value, list):
+                candidates.extend(value)
+            elif isinstance(value, dict):
+                candidates.append(value)
+        candidates.append({k: rec.get(k) for k in _ABSENT_REASON_KEYS
+                           + _ABSENT_TS_KEYS})
+        found = False
+        newest_dt = None
+        for row in candidates:
+            if not _absent_reason(row):
+                continue
+            found = True
+            for key in _DECLINE_TS_KEYS + _ABSENT_TS_KEYS:
+                dt = _to_local_naive(parse_ts(str(row.get(key) or "")))
+                if dt is not None:
+                    if newest_dt is None or dt > newest_dt:
+                        newest_dt = dt
+                    break
+        if not found:
+            return None
+        when = newest_dt or expected_latest
+        if when is None:
+            return None
+        if last_fired is not None and last_fired >= when - tol:
+            return None
+        if not_before is not None and when < not_before:
+            return None
+        # Review round 1: inside the slot's own tolerance another copy may
+        # still be running it; say nothing until that window has passed.
+        if now is not None and now < when + tol:
+            return None
+        return {"reason": "device_absent",
+                "at": newest_dt.isoformat() if newest_dt else None}
+    except Exception:  # noqa: BLE001 - a health read never breaks a surface
+        return None
+
+
+def fire_stops(workspace_root, task_ids=None) -> dict:
+    """`{task_id: {"own": stop|None, "foreign": stop|None}}`, the newest
+    recorded stop per task in ONE pass over the merged book (every
+    computer's log, cr1#1061). A stop is `{abort_code, at (local naive),
+    at_raw, foreign}`. "foreign" is a stop a fire made on a computer or
+    account that does not hold the schedules: its row says `foreign`, or its
+    code is `foreign_scheduled_writer`.
+
+    A foreign stop from before the current declaration took effect (its
+    `declared_at`, or a hand-over's `effective_at`) is not read: while a
+    hand-over is pending the incoming computer's fires stop BY DESIGN, and
+    telling the owner to switch those copies off would undo the move he made.
+    Read only; never raises."""
+    want = None
+    if task_ids is not None:
+        want = {_normalize_task_id(t) or t for t in task_ids}
+    out: dict = {}
+    cutoff = None
+    try:
+        from receipts import FIRE_STOPPED_TYPE as _stop_type
+    except Exception:  # noqa: BLE001 - the contract's one spelling, or none
+        return out
+    try:
+        from schedule_config import scheduled_writer as _declared
+
+        decl = _declared(workspace_root) or {}
+        for key in ("declared_at", "effective_at"):
+            when = parse_ts(str(decl.get(key) or ""))
+            if when is not None and (cutoff is None or when > cutoff):
+                cutoff = when
+    except Exception:  # noqa: BLE001 - no declaration, nothing to hold back
+        cutoff = None
+    try:
+        for ev in _iter_events(workspace_root):
+            if not isinstance(ev, dict) or ev.get("type") != _stop_type:
+                continue
+            data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            tid = _normalize_task_id(data.get("task_id")) or data.get("task_id")
+            if not tid or (want is not None and tid not in want):
+                continue
+            raw = parse_ts(str(ev.get("ts") or ""))
+            at = _to_local_naive(raw)
+            if at is None:
+                continue
+            code = str(data.get("abort_code") or "").strip().lower()
+            foreign = (data.get("foreign") is True
+                       or code == "foreign_scheduled_writer")
+            if foreign and cutoff is not None and raw is not None and raw <= cutoff:
+                continue
+            slot = out.setdefault(tid, {"own": None, "foreign": None})
+            side = "foreign" if foreign else "own"
+            cur = slot[side]
+            if cur is None or at >= cur["at"]:
+                slot[side] = {"abort_code": code or None, "at": at,
+                              "at_raw": raw.isoformat() if raw else None,
+                              "foreign": foreign}
+    except Exception:  # noqa: BLE001 - an unreadable book proves nothing
+        return out
+    return out
+
+
+def _merge_stops(found: dict, ids) -> dict:
+    """One task's newest own and foreign stop across its serving ids."""
+    merged = {"own": None, "foreign": None}
+    for t in ids:
+        slot = found.get(t) or {}
+        for side in ("own", "foreign"):
+            s = slot.get(side)
+            if s and (merged[side] is None or s["at"] > merged[side]["at"]):
+                merged[side] = s
+    return merged
+
+
+def stop_finding(stops, *, last_fired=None, not_before=None,
+                 tolerance=None, now=None, latest=None) -> Optional[dict]:
+    """What one task's newest stops mean now (cr1#1464 P2 (a)), or None.
+
+      stopped        this computer's own fire stopped, and nothing ran after
+      holder_missed  a fire on a computer that does not hold the schedules
+                     stopped, and the holder ran nothing at that slot either
+      elsewhere      that copy stopped while the holder served the slot
+
+    A stop is served by a receipt at or after it, less `tolerance` (two
+    computers fire the same slot within moments of each other). A stop older
+    than `not_before` (the task's second-most-recent slot) is history. The
+    holder's own stop wins over another computer's: it says why.
+
+    Review round 1: another computer's stop lands within seconds of the slot
+    while the holder's run, which writes its receipt only at its end, may
+    still be going. Until `now` is past the stop by `tolerance`, an unserved
+    foreign stop reads `elsewhere`, never `holder_missed`. And `elsewhere`
+    reads only a stop at or after the `latest` slot (less `tolerance`, once
+    that slot is past it): a copy still switched on stops at every slot, so
+    a copy the owner already switched off is not named for two more slots."""
+    if not isinstance(stops, dict):
+        return None
+    tol = tolerance if tolerance is not None else _FIRE_GRACE
+
+    def _in_flight(st):
+        return now is not None and now < st["at"] + tol
+
+    def _fresh(s):
+        return bool(s) and (not_before is None or s["at"] >= not_before)
+
+    def _served(s):
+        return last_fired is not None and last_fired >= s["at"] - tol
+
+    def _out(kind, s):
+        return {"kind": kind, "abort_code": s.get("abort_code"),
+                "at": s["at"].isoformat(), "at_raw": s.get("at_raw"),
+                "foreign": bool(s.get("foreign"))}
+
+    own, other = stops.get("own"), stops.get("foreign")
+    if _fresh(own) and not _served(own):
+        return _out("stopped", own)
+    if _fresh(other):
+        if not _served(other) and not _in_flight(other):
+            return _out("holder_missed", other)
+        floor = None
+        if latest is not None and (now is None or now >= latest + tol):
+            floor = latest - tol
+        if floor is None or other["at"] >= floor:
+            return _out("elsewhere", other)
+    return None
+
+
+def _slot_tolerance(recent) -> _dt.timedelta:
+    """How far apart two fires of ONE slot may land: the dispatch grace, but
+    never more than half the gap between the task's last two slots, so an
+    hourly chat's previous slot never serves this one."""
+    if len(recent) >= 2:
+        return min(_FIRE_GRACE, (recent[0] - recent[1]) / 2)
+    return _FIRE_GRACE
+
+
+#: The sentences (cr1#1464 P2). Facts and the one action; the computer is
+#: named by its role, because the holder's own name is the info line's job
+#: (`scheduled_writer_lines`).
+ABSENT_LINE = ("Your {name} task did not run {when}: a computer it is set up "
+               "on was off or offline then. Check that {holder} is on and "
+               "awake, then {action} to catch it up.")
+STOPPED_LINE = ("Your {name} task's last run {when} stopped before it started "
+                "because {why}. {action} to catch it up.")
+HOLDER_MISSED_LINE = ("Your {name} task did not run {when} on the computer that "
+                      "holds your scheduled chats; a copy on another computer "
+                      "stopped instead, because {why}. Check that {holder} is "
+                      "on and awake, then {action} to catch it up.")
+ELSEWHERE_LINE = ("A copy of your {name} task on a computer that does not hold "
+                  "your scheduled chats is still switched on and stopped {when}. "
+                  "Keep the one on {holder}; switch the other copy off in the "
+                  "Scheduled list on the other computer. Your {name} task "
+                  "itself is running.")
+#: How the sentences name the holder: by the declared computer name when the
+#: declaration carries one (review round 1: on one folder path the two
+#: Scheduled lists look alike, so "that computer" alone is not enough).
+HOLDER_NAMED = "{device}, the computer that holds your scheduled chats"
+HOLDER_NAMELESS = "the computer that holds your scheduled chats"
+
+
+def holder_phrase(workspace_root) -> str:
+    """The holder as the sentences say it, at this moment (a pending hand-over
+    honoured, `schedule_holder.holder_now`). Never raises."""
+    try:
+        from schedule_config import scheduled_writer
+        import schedule_holder as _sh
+
+        held = _sh.holder_now(scheduled_writer(workspace_root)) or {}
+        device = str(held.get("device") or "").strip()
+    except Exception:  # noqa: BLE001
+        device = ""
+    return HOLDER_NAMED.format(device=device) if device else HOLDER_NAMELESS
+
+
+def _when(iso) -> str:
+    try:
+        return _human_time(_dt.datetime.fromisoformat(iso))
+    except (TypeError, ValueError):
+        return "at its last time"
+
+
+def stop_line(r: dict, workspace_root=None) -> str:
+    """The one sentence for a report's absence or stop finding, else ""."""
+    name = _spoken_name(r)
+    holder = holder_phrase(workspace_root) if workspace_root else HOLDER_NAMELESS
+    task = r.get("task")
+    absent = r.get("absent")
+    if absent:
+        when = _when(absent.get("at") or r.get("expected"))
+        return ABSENT_LINE.format(name=name, when=when, holder=holder,
+                                  action=typed_action(task))
+    stop = r.get("stop") or {}
+    kind = stop.get("kind")
+    if not kind:
+        return ""
+    try:
+        from receipts import fire_stop_reason_words
+        why = fire_stop_reason_words(stop.get("abort_code"))
+    except Exception:  # noqa: BLE001
+        why = "it stopped before it started"
+    when = _when(stop.get("at"))
+    if kind == "stopped":
+        return STOPPED_LINE.format(name=name, when=when, why=why,
+                                   action=typed_action(task, capital=True))
+    if kind == "holder_missed":
+        return HOLDER_MISSED_LINE.format(name=name, when=when, why=why,
+                                         holder=holder, action=typed_action(task))
+    if kind == "elsewhere":
+        return ELSEWHERE_LINE.format(name=name, when=when, holder=holder)
+    return ""
+
+
+def two_computer_lines(workspace_root, *, now=None, device_path=None) -> list:
+    """The two-computer stop findings alone, for the Hub's schedule note
+    (cr1#1464 P2): a copy on a computer that does not hold the schedules that
+    keeps stopping, or a slot the holder did not run. One pass for the stops,
+    and one for the receipts only when a stop exists, never the whole health
+    check, so a seat with no stop pays one pass and says nothing. Read only;
+    never raises."""
+    try:
+        now = now or _now_local()
+        found = fire_stops(workspace_root)
+        if not found:
+            return []
+        entities = Path(workspace_root) / "_hq" / "data" / "entities.json"
+        try:
+            config = load_schedule_config(entities)
+        except Exception:  # noqa: BLE001
+            config = {}
+        # Review round 1: a retired chat is never run by the holder, so a
+        # stop on it is not a missed run; the health check skips it too.
+        # The Hub's tasks only when this seat has the Hub, by the health check's
+        # own rule (`check_tasks`): a Hub seat runs no Morning Brief chat
+        # (cr1#1722 decision E), so assuming the Hub dropped that chat's stops.
+        ws_config = read_workspace_config(workspace_root)
+        raw = ws_config.get("registered_taskIds")
+        trig = ws_config.get("triggers")
+        hub = seat_has_hub(None, registered_ids=set(raw) if isinstance(raw, list) else set(),
+                           trigger_map=trig if isinstance(trig, dict) else {},
+                           device_path=device_path)
+        specs = seat_task_specs(config or {}, hub=hub)
+        asked = {tid: serving_task_ids(tid) for tid in sorted(specs)
+                 if any(t in found for t in serving_task_ids(tid))}
+        if not asked:
+            return []
+        fired = last_receipts(workspace_root,
+                              sorted({t for ids in asked.values() for t in ids}))
+        lines = []
+        for tid, ids in asked.items():
+            try:
+                recent = effective_fires(specs[tid]["cron"], now=now, count=2)
+            except CronParseError:
+                recent = []
+            floor = (recent[1] - _FIRE_GRACE if len(recent) >= 2
+                     else now - _VANTAGE_FRESH)
+            last = max((fired.get(t) for t in ids if fired.get(t) is not None),
+                       default=None)
+            finding = stop_finding(_merge_stops(found, ids), last_fired=last,
+                                   not_before=floor,
+                                   tolerance=_slot_tolerance(recent), now=now,
+                                   latest=recent[0] if recent else None)
+            if finding and finding["kind"] in ("elsewhere", "holder_missed"):
+                line = stop_line({"task": tid, "display_name": task_display_name(tid),
+                                  "stop": finding}, workspace_root)
+                if line:
+                    lines.append(line)
+        return lines
+    except Exception:  # noqa: BLE001 - the note keeps what it knows
+        return []
+
+
+# ---------------------------------------------------------------------------
 # HEALTH3 (Train 2b §3, F-T2-7, walk row 2 (a) and (d)): the health check
 # reads the APP's last-run time, and only from THIS seat's records.
 #
@@ -1655,6 +2015,8 @@ def check_tasks(
         signals = late_signals(workspace_root, receipt_ids)
     except Exception:
         signals = {}
+    # cr1#1464 P2: every recorded stop, one pass, merged over every computer.
+    stops_found = fire_stops(workspace_root, receipt_ids)
     registered_at = parse_ts(ws_config.get("registered_at") or "")
     registered_at = _to_local_naive(registered_at)
     # HEALTH3 MUST 2: each task's own newest registration on this seat.
@@ -1796,6 +2158,29 @@ def check_tasks(
             and RECEIPT_SPECS.get(tid, {}).get("types")
         )
 
+        # cr1#1464 P2: a recorded stop or an absent computer is said after ONE
+        # slot, whatever the status, on the same floor a decline uses. The
+        # first-run window stays quiet, an unregistered chat is someone
+        # else's render, and a decline already says why.
+        stop = absent = None
+        if status not in ("not_registered", "never_fired", "platform_declined"):
+            tol = _slot_tolerance(recent)
+            stop = stop_finding(_merge_stops(stops_found, serving[tid]),
+                                last_fired=last_fired, not_before=decline_floor,
+                                tolerance=tol, now=now, latest=expected_latest)
+            # Every listed copy of this chat is asked, not only the one read
+            # for `lastRunAt`: on two computers the absent one may be either.
+            for cand in (task_records or []):
+                if not isinstance(cand, dict) or cand.get("taskId") not in serving[tid]:
+                    continue
+                found = device_absence(cand, last_fired=last_fired,
+                                       expected_latest=expected_latest,
+                                       not_before=decline_floor, tolerance=tol,
+                                       now=now)
+                if found and (absent is None or (found.get("at") or "")
+                              > (absent.get("at") or "")):
+                    absent = found
+
         # Late-serve detection (R3 — F-43 P1b/P2c): does the NEWEST fire
         # evidence say this slot was served late? Signals only count when
         # they belong to the newest fire — an old late_fire with a normal
@@ -1913,6 +2298,11 @@ def check_tasks(
             # every workspace with no rename outstanding. Renders that name
             # the task must say the name the customer's Scheduled list shows.
             "served_by": served_by,
+            # cr1#1464 P2: `{kind, abort_code, at, at_raw, foreign}` for a
+            # recorded stop (`stop_finding`), `{reason, at}` for an absent
+            # computer (`device_absence`); None on every quiet seat.
+            "stop": stop,
+            "absent": absent,
         })
     return reports
 
@@ -3374,6 +3764,29 @@ def scheduled_writer_lines(workspace_root, env=None) -> list:
     return [held_by_line(held.get("device"), words)]
 
 
+#: cr1#1559: the folder's writer record names an account that does not hold
+#: the schedules (an older run from another account rewrote it).
+WRITER_RECORD_DISAGREES_LINE = ("This folder's writer record names a different account from the one that "
+                                "holds the schedules. Scheduled runs are not affected; the record is put "
+                                "right the next time the holder runs.")
+
+
+def writer_record_lines(workspace_root) -> list:
+    """cr1#1559: one sentence when `_hq/.system/writer_identity.json` names a
+    writer that is not the declared holder of the schedules, else []. Read
+    only; never raises."""
+    try:
+        import writer_identity as _wi
+
+        stored = _wi._read_stored(_wi.identity_path(workspace_root))
+        ident = str((stored or {}).get("writer_id") or "").strip()
+        if not ident:
+            return []
+        return [WRITER_RECORD_DISAGREES_LINE] if _wi.held_by_another(Path(str(workspace_root)), ident) else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
 #: cr1#1139: how far back the accounts line looks.
 ACCOUNTS_WINDOW_DAYS = 30
 
@@ -3459,7 +3872,9 @@ def report_is_problem(r: dict) -> bool:
     that is not registered is skipped before this is asked."""
     return (r.get("status") in ("late", "never_authorized", "not_registered",
                                 "platform_declined", "switched_off")
-            or bool(r.get("receipt_gap")))
+            or bool(r.get("receipt_gap"))
+            # cr1#1464 P2: a stopped fire, or a schedule holder that is absent
+            or bool(r.get("stop")) or bool(r.get("absent")))
 
 
 def health_verdict(workspace_root, *, task_records=None, now=None,
@@ -3543,7 +3958,10 @@ def health_verdict(workspace_root, *, task_records=None, now=None,
             "task_failures": [],
             "duplicates": {},
             "summary_line": vantage["line"],
-            "lines": [],
+            # cr1#1464 P2: the two-computer stops are book facts, not
+            # scheduler facts, so they are said even when the scheduler
+            # cannot be seen from this chat.
+            "lines": two_computer_lines(workspace_root, now=now, device_path=device_path),
             "info_lines": [],
             "stamp_lines": [],
             "foreign_records": seat["foreign_records"],
@@ -3598,6 +4016,8 @@ def health_verdict(workspace_root, *, task_records=None, now=None,
         info_lines.append(_off_line)
     # cr1#605: which computer holds the schedules, from the declaration.
     info_lines += scheduled_writer_lines(workspace_root)
+    # cr1#1559: the folder's writer record and the schedules' holder disagree
+    info_lines += writer_record_lines(workspace_root)
     # cr1#1139: every account that writes here, when there is more than one.
     info_lines += writing_accounts_lines(workspace_root, now=now)
 
@@ -3972,6 +4392,12 @@ def plain_english_lines(reports, *, binding=None, include_ok: bool = False,
                 stamp_phrase = " " + _human_time(_dt.datetime.fromisoformat(r["last_run_at"]))
             except ValueError:
                 stamp_phrase = ""
+        _stop_kind = (r.get("stop") or {}).get("kind")
+        if _stop_kind == "elsewhere":
+            # cr1#1464 P2: the holder serves this chat; a copy on a computer
+            # that does not hold the schedules keeps stopping. Its own line,
+            # beside whatever the task itself earns.
+            lines.append(stop_line(dict(r, absent=None), workspace_path))
         if r["status"] == "switched_off":
             lines.append(switched_off_line(
                 name, can_pause=_pause_offer_allowed(
@@ -3984,6 +4410,11 @@ def plain_english_lines(reports, *, binding=None, include_ok: bool = False,
             # computer here would send them to fix something that is not
             # broken — the failure mode F16 is the sentence-level twin of.
             lines.append(platform_declined_line(name, r["task"]))
+        elif r.get("absent") or _stop_kind in ("stopped", "holder_missed"):
+            # cr1#1464 P2: what the book or the scheduler recorded wins over
+            # every sentence below, the receipt-gap ones included, after one
+            # slot: it is the reason, where they can only say the symptom.
+            lines.append(stop_line(r, workspace_path))
         elif r["status"] == "never_authorized":
             if backend == "cloud":
                 # COPY1 — one sentence for both halves on a cloud seat, and it
@@ -4116,6 +4547,17 @@ __all__ = [
     "VANTAGE_UNREACHABLE",
     "platform_decline",
     "platform_declined_line",
+    # cr1#1464 P2 - two computers on one folder.
+    "ABSENT_LINE",
+    "DEVICE_ABSENT_REASONS",
+    "ELSEWHERE_LINE",
+    "HOLDER_MISSED_LINE",
+    "STOPPED_LINE",
+    "device_absence",
+    "fire_stops",
+    "stop_finding",
+    "stop_line",
+    "two_computer_lines",
     "truth_line",
     "typed_action",
     "typed_phrase",

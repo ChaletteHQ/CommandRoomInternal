@@ -262,9 +262,12 @@ def _capture_window(workspace_root: str, out: Dict[str, Any], *,
         # time fence stop on older meetings, never on today's; else
         # `oldest_first`, as the close and every backlog page always have.
         "meeting_order": page_item_order(page),
-        "start": page["since"],
+        # cr1#2179: a newest page's read reaches back HEAD_OVERLAP, so a
+        # meeting still running at the last pass is listed again; the
+        # capture-once gate skips the ones already handled
+        "start": page.get("read_since") or page["since"],
         "end": page["until"],
-        "start_aware": page["since_aware"],
+        "start_aware": page.get("read_since_aware") or page["since_aware"],
         "end_aware": page["until_aware"],
         "days": page["days"],
         "extended": page["days"] * 24.0 > floor_h,
@@ -316,7 +319,10 @@ def dedup_meetings(workspace_root: str,
     prior = processed_index(workspace_root, include_bare_meetings=False)
     keys = ("source_ref", "classification", "classification_reason",
             "certain", "action", "duplicate_of", "note_owner")
-    return _jsonable([{k: d[k] for k in keys}
+    # cr1#2196 review S1: who recorded the note, as the strict read gives it
+    # (True / False / None), for Phase 4 step 5's `recorded_by_user`.
+    return _jsonable([dict({k: d[k] for k in keys},
+                           recorded_by_user=(d.get("meeting") or {}).get("captured_by_me"))
                       for d in _dedup(list(records or []), processed=prior,
                                       skip_tests=True,
                                       user_emails=user_emails_of(
@@ -1718,6 +1724,7 @@ def reconcile_chat_staged(workspace_root: str, *,
                           user_names: Optional[List[str]] = None,
                           fire: str = "end-of-day",
                           read_complete: Optional[bool] = None,
+                          read_oldest_first: Optional[bool] = None,
                           ) -> Dict[str, Any]:
     """Phase A's chat leg, by path: a WRITER, on the write list only
     (EODHARD3 MUST 1 and 2). The chat batch staged raw (kind
@@ -1736,7 +1743,11 @@ def reconcile_chat_staged(workspace_root: str, *,
     `user_names`, the user's own ids and names on the chat backend, are
     handed on by name too, as the inline writer took them; without them the
     leg can never tell the user's own messages from anyone else's. None is
-    the writer's own default (an empty tuple)."""
+    the writer's own default (an empty tuple).
+
+    cr1#1919: `read_oldest_first`, True when the read went oldest first on a
+    backend whose plan says it can, is handed on by name; None is the
+    writer's own default (a partial read holds the cursor)."""
     from chat_reconcile import reconcile_chat_and_receipt
 
     _stage_dir(fire)
@@ -1753,7 +1764,8 @@ def reconcile_chat_staged(workspace_root: str, *,
         user_names=tuple(user_names or ()),
         source_skill=source_skill, fired_via=fired_via,
         exclude_captured_since=exclude_captured_since,
-        fetch_blocked=fetch_blocked, read_complete=read_complete))
+        fetch_blocked=fetch_blocked, read_complete=read_complete,
+        read_oldest_first=read_oldest_first))
 
 
 def inbound_mail_staged(workspace_root: str, *,

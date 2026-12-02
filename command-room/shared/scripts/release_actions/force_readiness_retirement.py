@@ -21,7 +21,7 @@ does not re-implement a line of it.
 It is NOT the pause. Nothing under `shared/scripts/` may reach a live
 scheduler — that is a shipped battery guard, and `plan_readiness_retirements`
 names the scheduler tool in prose for exactly that reason. The pause is
-`schedule_backend.plan_update(taskId, enabled=False)`, which only the
+the selected backend's `plan_update(taskId, enabled=False)`, which only the
 bridge can put in front of a live scheduler, and the substrate record
 (`schedule_proposals.log_readiness_retirement`) is written AFTER that call
 succeeds, never before: an event claiming a task is off while it still fires

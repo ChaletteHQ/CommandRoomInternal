@@ -132,6 +132,10 @@ def self_report(workspace_root: str, *, since_iso: str = "",
     return _jsonable({"feed": feed["lines"], "queue": queue})
 
 
+#: cr1#1464 P3: the all-clear opening a health line must not sit under.
+_ALL_RUNNING = "Everything's running. "
+
+
 @answers
 def health_report(workspace_root: str, *,
                   task_records: Optional[List[Dict[str, Any]]] = None,
@@ -177,10 +181,33 @@ def health_report(workspace_root: str, *,
              if not _sc.is_shelved(t)]
     dark = ta._strip_private(ta.classify_dark_surfaces(
         workspace_root, now=now or ta._now_local(), task_records=own))
+    lines = list(verdict["lines"])
+    summary = verdict["summary_line"]
+    # cr1#1464 P3: a morning email that did not go out, and a brief that left
+    # a source out, had no reader at all.
+    notices = []
+    try:
+        import morning_message as _mm
+
+        notices.append(_mm.unsent_notice(workspace_root, now_iso=now_iso).get("line"))
+    except Exception:  # noqa: BLE001 - the health check keeps what it knows
+        pass
+    try:
+        import receipts as _rc
+
+        notices.append(_rc.brief_gaps_notice(workspace_root, now_iso=now_iso).get("line"))
+    except Exception:  # noqa: BLE001
+        pass
+    notices = [n for n in notices if isinstance(n, str) and n]
+    if notices:
+        lines.extend(notices)
+        # "Everything's running." would contradict the lines below it.
+        if isinstance(summary, str) and summary.startswith(_ALL_RUNNING):
+            summary = summary[len(_ALL_RUNNING):]
     return _jsonable({
         "vantage": verdict["vantage"],
-        "summary_line": verdict["summary_line"],
-        "lines": verdict["lines"],
+        "summary_line": summary,
+        "lines": lines,
         "info_lines": verdict["info_lines"],
         "reports": verdict["reports"],
         # cr1#931: each task this seat runs more than once; its line is

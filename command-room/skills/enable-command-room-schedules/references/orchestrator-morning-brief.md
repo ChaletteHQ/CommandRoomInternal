@@ -357,6 +357,12 @@ log_combined_receipt(
         # the section genuinely did not render.
         "needs_attention_ids": [...],
         "events_captured": N,
+        # cr1#1464 P3 — one short reason per source this fire could not read
+        # and whose section it left out (Phase 7). The health check names
+        # the count to the owner; the brief itself never does, so this is
+        # never `errors` (a non-empty `errors` prints a tail line under the
+        # shared chat protocol). OMIT the key when every source was read.
+        "source_gaps": [...],
         # SPEC MORNCAP1 — the pack's `n_prior_captures_narrated`, copied
         # VERBATIM. Zero-written, NEVER omitted: 0 when nothing was pending,
         # never a dropped key just because the section didn't render. This
@@ -392,6 +398,8 @@ The Hub does not wait to be remembered: each morning the owner gets ONE short em
 ```bash
 python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"inbox": <feed/inbox as read, or null>, "meetings": [<today's calendar events as the gather read them, each {meeting_id, title, start, end, calendar, others}, solo blocks included>], "now_iso": "<now ISO>", "workspace_root": "<WS>"}, "name": "morning_message:plan_send"}'
 ```
+
+**On a Gmail work mail seat** (cr1#1249; Gmail cannot name its own account): before planning, search the work mail connector's sent mail, read only, for the account's newest 20 sent messages, newest first. Read the From line of each and nothing else. Pass each From exactly as the tool returned it, in `"sent_from": [...]` beside `inbox`. Never type one, fill one in, correct one or add one. If the search cannot be limited to sent mail, pass no `sent_from` at all. Never pass it on any other seat. The plan confirms the address only when at least 3 were read and one From holds more than half of them; otherwise it answers `address_unconfirmed` and sends nothing.
 
 `others` is how many people besides the owner are on the event: `0` for a block with nobody else on it, left out when the calendar does not say. A timed `0` reads as hours blocked, never as a meeting (cr1#1293). Pass the solo blocks Step A's prep filter skips as well, so the email shows the hours blocked as the Hub does.
 
@@ -483,7 +491,7 @@ The write is deliberately not movement, so asking about a quiet item does not ma
 
 Degradation and hard failure are different things, and the merged fire has to keep telling them apart now that it writes deliverables as well as a digest.
 
-- **Connector flake / one source unreachable** — degrade gracefully, and **say nothing about it in the digest** (M's ruling R3, 2026-09-13 — SPEC SURFACEFIX1 5.1). Leave the section that leg would have filled out of the brief, carry the reason into the receipt's `errors[]` and the pack's `connector_gaps`, and finish the fire. The health check and the weekly maintenance report are where a reader learns a leg was not read; the brief never carries a reachability line of any shape. A prep leg that could not read the calendar is a whole-leg degrade (Phase 2.95), not a failure of the fire.
+- **Connector flake / one source unreachable** — degrade gracefully, and **say nothing about it in the digest** (M's ruling R3, 2026-09-13 — SPEC SURFACEFIX1 5.1). Leave the section that leg would have filled out of the brief, carry the reason into the receipt's `source_gaps` (Phase 5; never `errors`, whose non-empty value the shared chat protocol prints as a tail line) and the pack's `connector_gaps`, and finish the fire. The health check and the weekly maintenance report are where a reader learns a leg was not read; the brief never carries a reachability line of any shape. A prep leg that could not read the calendar is a whole-leg degrade (Phase 2.95), not a failure of the fire.
 - **Hard failure** (entities.json malformed, the workspace unwritable — the fire genuinely cannot proceed): stop, append a `scheduled_task_failure` event carrying the diagnostic verbatim, and surface ONE plain-English line ("Couldn't write this morning's brief — the workspace data looks corrupt. Run `weekly cleanup` to diagnose."). That event is the dead-letter the watchdog reads (`task_watchdog.check_task_failures`) — without it a fire that died mid-run leaves no trace anywhere, which is the silent-death class this whole merge exists to shrink.
 
 NEVER silent-retry. NEVER expose tool names or error-class strings in chat.
@@ -531,7 +539,11 @@ Propagated by `scripts/dev/propagate_access_preamble.py`; the canonical copy is 
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

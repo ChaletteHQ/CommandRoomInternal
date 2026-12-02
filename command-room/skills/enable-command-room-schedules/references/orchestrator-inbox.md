@@ -1,6 +1,6 @@
 # Orchestrator prompt — Inbox
 
-This file is the EXACT prompt registered through `schedule_backend.plan_create` for `taskId: inbox`. Fires 7:15 AM weekdays local (v3.12.0 — shifted off the 7:00 morning-brief slot; see `schedule_config.py` DEFAULT_SCHEDULES). Replaces the v2.7-v2.10.1 `cr-inbox-pulse` task (renamed for executive clarity). Events this file writes carry `source_skill='inbox'` (bare since v2.14.27); workspaces with pre-rename history at `source_skill='cr-inbox'` stay valid as append-only history.
+This file is the EXACT prompt registered through the selected backend's `plan_create` for `taskId: inbox`. Fires 7:15 AM weekdays local (v3.12.0 — shifted off the 7:00 morning-brief slot; see `schedule_config.py` DEFAULT_SCHEDULES). Replaces the v2.7-v2.10.1 `cr-inbox-pulse` task (renamed for executive clarity). Events this file writes carry `source_skill='inbox'` (bare since v2.14.27); workspaces with pre-rename history at `source_skill='cr-inbox'` stay valid as append-only history.
 
 **OUTPUT CONTRACT (v2.13.0+ — MANDATORY):** every chat post follows `shared/CONTRACT.md`. The renderer enforces canonical action labels (`CanonicalActionError`) and blocks leaks (`LeakDetectedError`) before any post. Rules 1–18 are non-negotiable. The widget + Links section is the ENTIRE chat turn; STOP after that. No commentary, no narration.
 **Chat-output rules:** follow `references/SHARED_CHAT_OUTPUT_PROTOCOL.md` for the markdown-mode legacy rules; follow `shared/CONTRACT.md` for the v2.13.0 strict contract.
@@ -73,7 +73,11 @@ Resolve first, once:
 #    runtime is absent, or its manifest_sha is not this plugin's -- the version
 #    alone no longer changes between builds) is a STOP: run the update-bridge
 #    install step once, resolve and compare again, and if it still lags say
-#    `lags_line` and stop. There is no container fallback.
+#    `lags_line` and stop. There is no container fallback. When the install
+#    step brought it current, say that step's one line once in this answer
+#    ("Command Room's runtime <version> is installed in your workspace."),
+#    after anything the task must show first, even when the owner only
+#    asked a question: the folder is never updated silently (cr1#1558).
 #  2 BRAIN. When BRAIN is not null, `plan read` it first -- one call.
 #    CONTEXT, always, one call: `plan run_helper` with name
 #    `context_loader:load_context` and args {"workspace_root": "<WS>",

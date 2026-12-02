@@ -244,7 +244,7 @@ Brief content = MEETING SUBSTANCE ONLY. Forwardable to a third party without red
 
 ## Rule 16 — Self-refresh after every plugin upgrade
 
-After installing a new plugin version, the user MUST run `set up command room schedules` to refresh registered prompts. The skill compares each registered prompt against the current orchestrator file content and overwrites stale ones through the seam (`schedule_backend.plan_update`, executed by the skill; on a legacy seat the shim spells the old verb). v2.11.4+ self-refresh logic is the only path that propagates orchestrator changes to the scheduled-task DB.
+After installing a new plugin version, the user MUST run `set up command room schedules` to refresh registered prompts. The skill compares each registered prompt against the current orchestrator file content and overwrites stale ones through the seam (the selected backend's `plan_update`, the backend chosen from the session's scheduler tool names, executed by the skill; on a legacy seat the shim spells the old verb). v2.11.4+ self-refresh logic is the only path that propagates orchestrator changes to the scheduled-task DB.
 
 Without this step, users see old formatting on the tasks the trigger didn't refresh — which has been a recurring source of confusion in M's testing.
 

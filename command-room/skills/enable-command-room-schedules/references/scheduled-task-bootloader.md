@@ -177,6 +177,14 @@ For `ABORT_ENV_UNKNOWN`:
 
 > ⚠️ Command Room's scheduled chat `<TASK_ID>` could not tell which environment it is running in, so it did nothing. Open a new chat and say `health check`.
 
+If the bash could not run at all (the tool answered that this computer's workspace or its environment could not start, and the bash printed nothing), post the message below and STOP (cr1#1661). Do NOT retry, and do NOT say to restart the app.
+
+(This sentence is what every stub posts when its bash could not run at all: `schedule_refresh.workspace_not_started_line` reads it from here, cr1#1661.)
+
+For a workspace that did not start:
+
+> ⚠️ Command Room's scheduled chat `<TASK_ID>` could not run: this copy of the Claude app could not start its workspace on this computer, so nothing ran and nothing changed. Run Command Room from the Claude app copy where your folder already works, or sign this account in there; restarting this copy does not change it.
+
 ## Step 1.3 — Resolve the workspace
 
 `$CR_ENV` and this run's tool list decide which of THREE shapes this is. Take exactly one branch, and take the FIRST one that matches, reading down.
