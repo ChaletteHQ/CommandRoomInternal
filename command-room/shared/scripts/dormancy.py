@@ -132,6 +132,26 @@ def emit_dormancy_signal(
     return written[0].get("seq") if written else None
 
 
+def dormancy_signal_row(
+    workspace_root, entity_id: str, entity_type: str, gap_days: float,
+    baseline_days: Optional[float], source_skill: str,
+) -> Optional[dict]:
+    """cr1#1558: the `dormancy_signal` a detector would record, built in memory
+    and written NOWHERE, so a question can rank who has gone quiet without
+    writing to the folder (relationship-moves hands these to
+    `compute_relationship_moves(signals=...)`). The same gates as
+    `emit_dormancy_signal`: a personal tie, or a gap with no score, answers
+    None. READ-ONLY (it reads entities.json for the tie, like the writer)."""
+    if entity_type == "person" and _is_personal_tie(workspace_root, entity_id):
+        return None
+    score = normalize_score(gap_days, baseline_days)
+    if score is None:
+        return None
+    return {"ts": _now_iso(), "type": "dormancy_signal", "source_skill": source_skill, "in_memory": True,
+            "data": {"entity_id": entity_id, "entity_type": entity_type,
+                     "gap_days": gap_days, "baseline_days": baseline_days, "score": round(score, 4)}}
+
+
 def load_dormancy_signals(workspace_root, window_days: int = 14) -> List[dict]:
     """Return the max-score `dormancy_signal` per entity within the window, dropping
     any entity that has a NEWER eligible interaction than its signal (contrary
@@ -357,7 +377,7 @@ def record_just_busy(
 
 
 __all__ = [
-    "normalize_score", "emit_dormancy_signal", "load_dormancy_signals",
+    "normalize_score", "emit_dormancy_signal", "dormancy_signal_row", "load_dormancy_signals",
     "cadence_override_days", "effective_baseline", "record_just_busy",
 ]
 

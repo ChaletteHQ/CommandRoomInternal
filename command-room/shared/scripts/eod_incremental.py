@@ -762,6 +762,9 @@ def prior_briefed_refs(workspace_root, *, now=None) -> list:
 
     rows: list = []
     briefs: dict = {}
+    # cr1#2418: every past-meetings `meeting` event per derived ref, with or
+    # without a brief_path, for the title a receipt did not carry.
+    metas: dict = {}
     try:
         import events_io
         from connector_adapters.provenance import dedup_key_of
@@ -775,6 +778,15 @@ def prior_briefed_refs(workspace_root, *, now=None) -> list:
             if etype == "meeting":
                 ref = str(data.get("source_ref") or "").strip()
                 path = str(data.get("brief_path") or "").strip()
+                if ref:
+                    metas.setdefault(dedup_key_of(ref) or ref, []).append({
+                        "brief_path": path,
+                        "title": str(data.get("title") or "").strip(),
+                        "calendar_title": str(data.get("calendar_title") or "").strip(),
+                        "calendar": str(data.get("calendar") or "").strip().lower(),
+                        "person_ids": [str(p) for p in (ev.get("person_ids") or []) if p],
+                        "attendees": [str(a) for a in (data.get("attendees") or []) if a],
+                        "working_session": data.get("working_session") is True})
                 if ref and path:
                     # G30: stored refs join by DERIVED identity, never raw —
                     # a legacy lowercased row and a case-preserved one are
@@ -833,6 +845,12 @@ def prior_briefed_refs(workspace_root, *, now=None) -> list:
         if not info:
             continue  # no brief on record → nothing to link (never a guess)
         seen.add(key)
+        meta = _pick_meta(metas.get(key) or [], info["brief_path"])
+        # cr1#2418: the receipt's title (the skills pass one from now on) or,
+        # without one, the meeting event's; screened whichever it is (review
+        # M1 of #2445), so a personal or off-limits meeting is never named
+        title = info.get("title") or _fallback_title(meta)
+        info = dict(info, title=_screened_title(workspace_root, meta, title))
         # meeting_ts always comes off the `meeting` event (the only writer
         # that carries the meeting's own start time) — even when brief_path
         # was read off the meeting_processed row instead.
@@ -841,7 +859,68 @@ def prior_briefed_refs(workspace_root, *, now=None) -> list:
                     "title": info.get("title") or "",
                     "processed_at": row["processed_at"],
                     "meeting_ts": (briefs.get(key) or {}).get("meeting_ts")})
+        if meta and meta.get("working_session"):
+            out[-1]["working_session"] = True   # cr1#2418: a dictation, for its label
     return out
+
+
+def _pick_meta(metas: list, brief_path: str) -> Optional[dict]:
+    """cr1#2418: of the `meeting` events on one ref, the one the row's brief
+    came from (same brief_path), else the newest, so a title and its link are
+    one meeting."""
+    same = [m for m in metas if brief_path and m.get("brief_path") == brief_path]
+    return (same or metas)[-1] if metas else None
+
+
+def _fallback_title(meta: Optional[dict]) -> str:
+    """cr1#2418: the title for a briefed meeting whose receipt carried none
+    (the skills never passed one, so every such row read "Untitled
+    meeting"): the chosen `meeting` event's own `title`, else its
+    `calendar_title`. Unscreened: `_screened_title` judges it."""
+    if not meta:
+        return ""
+    return meta.get("title") or meta.get("calendar_title") or ""
+
+
+def _screened_title(workspace_root, meta: Optional[dict], title: str) -> str:
+    """cr1#2418 (review M1 of #2445): a briefed meeting's title, whatever its
+    source, or "" (the row then reads "Untitled meeting", or "Working
+    session" for a dictation). Nothing for a meeting on the personal
+    calendar, or with anyone off limits on it (by person or address), or
+    while the off-limits list cannot be read, or a title that names anyone
+    hidden (the drafts' held-words screen in title mode,
+    `followup_draft.title_hidden`, which holds when who is hidden cannot be
+    read), or on any error. With no meeting event on record, the list and the
+    held words still judge it."""
+    title = str(title or "").strip()
+    if not title:
+        return ""
+    meta = meta or {}
+    if meta.get("calendar") == "personal":
+        return ""
+    try:
+        import account_scope_gate as asg
+        if not asg.off_limits_readable(workspace_root):
+            return ""
+        off_addrs = {str(a).strip().lower() for a in asg.off_limits_senders(workspace_root) or ()}
+        off_ids = {str(p) for p in asg.off_limits_person_ids(workspace_root) or ()}
+    except Exception:  # noqa: BLE001 - fail closed: no title
+        return ""
+    if off_ids & set(meta.get("person_ids") or []):
+        return ""
+    for a in meta.get("attendees") or []:
+        addr = a.strip().lower()
+        if "<" in addr and addr.endswith(">"):
+            addr = addr[addr.rindex("<") + 1:-1].strip()
+        if addr in off_addrs:
+            return ""
+    try:
+        import followup_draft
+        if followup_draft.title_hidden(title, followup_draft.hidden_words(workspace_root)):
+            return ""
+    except Exception:  # noqa: BLE001 - fail closed: no title
+        return ""
+    return title
 
 
 def briefed_since_last_close(workspace_root, *, now=None) -> list:

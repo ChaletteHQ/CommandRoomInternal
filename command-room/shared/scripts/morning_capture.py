@@ -330,7 +330,9 @@ def narrated_since_close(workspace_root, *, now=None, cap: int = CAP,
         counts = _row_counts(workspace_root, row.get("source_ref"))
         phrase = _counts_phrase(counts.get("commitment", 0),
                                 counts.get("decision", 0))
-        title = row.get("title") or "Untitled meeting"
+        # cr1#2418: a dictation with no title at all is a working session
+        title = row.get("title") or ("Working session" if row.get("working_session")
+                                     else "Untitled meeting")
         brief_path = row.get("brief_path") or ""
         template = (LABEL_RECOVERED
                    if _is_recovered(row.get("meeting_ts"),

@@ -15,7 +15,7 @@ The on-demand face of the scheduled-task watchdog (`shared/scripts/task_watchdog
 
 ## Writer Contract
 
-The health check (Steps 1–3) and the self-report read (Step 4) are read-only — no events, no config, no files. The Staff Meeting surface (Step 5) writes exactly three things, all through canonical helpers: the widget file persisted by `widget_transport.render_and_persist` itself, and the `staff-meeting` fire receipt via `receipts.log_receipt`. (Until WRAPSTAFF1 4.7 it also appended `relationship_move_suggested` events; the moves section left this surface, so it no longer writes them — the standalone relationship-moves skill still owns that emission and its 7-day exclusion window.) Nothing else — every mutation on a queue item happens later, through apply-choices dispatch, on the user's click.
+The health check (Steps 1–3) and the self-report read (Step 4) are read-only — no events, no config, no files. The alarm lines are asked with `"sweep": false` (cr1#2387), so a health question never rewrites or moves an alert file; the brief and Maintenance sweep them. The one exception is not this skill's: a log-clobber marker whose condition has already cleared archives itself when it is read, so a false alarm cannot keep showing. The Staff Meeting surface (Step 5) writes exactly three things, all through canonical helpers: the widget file persisted by `widget_transport.render_and_persist` itself, and the `staff-meeting` fire receipt via `receipts.log_receipt`. (Until WRAPSTAFF1 4.7 it also appended `relationship_move_suggested` events; the moves section left this surface, so it no longer writes them — the standalone relationship-moves skill still owns that emission and its 7-day exclusion window.) Nothing else — every mutation on a queue item happens later, through apply-choices dispatch, on the user's click.
 
 <!-- SCHEDULER DISCOVERY >>> -->
 ```text
@@ -281,7 +281,7 @@ python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"w
 ```
 
 ```bash
-python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"workspace_root": "<WS>"}, "name": "substrate_health:substrate_alarm_lines"}'
+python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"sweep": false, "workspace_root": "<WS>"}, "name": "substrate_health:substrate_alarm_lines"}'
 ```
 
 The first answer carries `integ` (`org_writer.count_failing_orgs(ws)`),

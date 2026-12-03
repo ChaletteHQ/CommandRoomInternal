@@ -5,8 +5,8 @@ a hand-written person.
 
 The safe rule (brain-substrate-drift audit, 2026-05-30): a hand People row that
 does NOT match anyone in the event-derived roster is treated as durable /
-manually-tracked (e.g. a framework author referenced for context, like Geoff
-Woods — "his book is the framework", zero events). Such rows are RELOCATED into
+manually-tracked (e.g. a framework author referenced for context — "their book is the
+framework", zero events). Such rows are RELOCATED into
 a preserved "Manually tracked" list under the same heading, never dropped. The
 generated block then keeps itself current on every `go [project]`.
 

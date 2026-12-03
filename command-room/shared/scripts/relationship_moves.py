@@ -226,7 +226,7 @@ def _recently_excluded(workspace_root, within_days: int = 7) -> set:
 def compute_relationship_moves(
     workspace_root, *, top_n: int = 3, thread_totals: Optional[Dict[str, float]] = None,
     commitment_overdue: Optional[Dict[str, float]] = None, now: Optional[str] = None,
-    emit: bool = True,
+    emit: bool = True, signals: Optional[List[dict]] = None,
 ) -> List[dict]:
     """Load dormancy signals, score, dedupe, emit one `relationship_move_suggested`
     per returned candidate. `thread_totals` (thread-resurrection Phase 2 math, done
@@ -245,12 +245,20 @@ def compute_relationship_moves(
 
     LIFECYCLE1 §7c — the resolved primary user is dropped at the same
     boundary: a weekly outreach pack that tells the CEO to reach out to
-    himself is not a ranking bug, it is a candidate-set bug."""
-    try:
-        import dormancy
-        signals = dormancy.load_dormancy_signals(workspace_root)
-    except Exception:
-        signals = []
+    himself is not a ranking bug, it is a candidate-set bug.
+
+    cr1#1558: `signals` given = the dormancy signals a question computed in
+    memory (`dormancy.dormancy_signal_row`), ranked in place of the saved
+    ones, so a seat with no saved scan still gets an answer; with
+    `emit=False` nothing at all is written."""
+    if signals is None:
+        try:
+            import dormancy
+            signals = dormancy.load_dormancy_signals(workspace_root)
+        except Exception:
+            signals = []
+    else:
+        signals = [s for s in signals if isinstance(s, dict)]
     now_dt = _parse_ts(now or _now_iso())
     commits = commitment_overdue if commitment_overdue is not None else _load_overdue(workspace_root, now_dt)
     ranked = score_candidates(signals, thread_totals or {}, commits, now=now)

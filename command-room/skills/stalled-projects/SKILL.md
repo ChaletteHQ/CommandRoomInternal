@@ -97,13 +97,17 @@ flags, dropped = apply_live_check(flags, live_signals)
 # Render widget with flags (or "nothing's stalled — nice work" if empty);
 # mention dropped false-positives in one honest line each
 
-# SCAN RECEIPT (v4.5.2 C3 — REQUIRED, every Detect fire; see "Scan receipt")
-log_receipt(workspace_root, "stalled-projects", fired_via="manual",
-            surfaced=len(flags),
-            extra_data={"flagged_thread_ids": [f["thread_id"] for f in flags],
-                        "live_check_dropped": len(dropped)})
+# cr1#1558: a question writes nothing; a scheduled fire or the owner's "save it" saves
+saves = fired_via == "scheduled" or owner_said_save_it
 
-if is_first_fire:
+# SCAN RECEIPT (v4.5.2 C3 — REQUIRED on every Detect fire that saves; see "Scan receipt")
+if saves:
+    log_receipt(workspace_root, "stalled-projects", fired_via=fired_via,
+                surfaced=len(flags),
+                extra_data={"flagged_thread_ids": [f["thread_id"] for f in flags],
+                            "live_check_dropped": len(dropped)})
+
+if is_first_fire and saves:
     # Auto-save defaults so subsequent fires skip this branch
     save_skill_config(workspace_root, "stalled-projects", DEFAULT_CONFIG)
     # Append one-time tune offer below the widget
@@ -119,7 +123,7 @@ which setting that maps to.
 """)
 ```
 
-**Subsequent fires:** config exists → load it → run detection → live-check gate → render widget → scan receipt. No footer, no nag.
+**Subsequent fires:** config exists → load it → run detection → live-check gate → render widget → scan receipt (on a fire that saves). No footer, no nag.
 
 ### Live-check gate (v4.5.2 C3 — MUST, before anything renders as quiet)
 
@@ -150,7 +154,9 @@ log_receipt(WORKSPACE_ROOT, "stalled-projects",
 
 **Nag-dedup rule:** before rendering, read the previous `stalled-projects` receipt (`receipts.iter_receipts(WORKSPACE_ROOT, task_ids=["stalled-projects"])`, newest first). A project in the prior receipt's `flagged_thread_ids` that is flagged again is a REPEAT — render it with "still quiet — flagged last scan too" instead of a fresh alarm, and honor any active snooze regardless. Empty scans write the receipt too (`surfaced=0`) — a scan that finds nothing still happened.
 
-**Say what this fire wrote, in one line (cr1#1558).** Even when the owner only asked a question ("what is slipping"), a Detect fire writes this receipt, so the answer ends with one plain line naming every write this fire made, counted from the door's answers: the scan record (the receipt, when it answered `ok: true`) and the settings saved on a first fire. For example: "Saved to your folder: this scan's record." A write that answered `ok: false` is said by its own `line` instead, and names only that write; never say nothing saved when another write landed.
+**A question writes nothing (cr1#1558).** A Detect fire started by a question ("what is slipping", "what's stalled") writes no scan record and saves no settings: it runs on the defaults in memory, shows no first-run footer, and ends with "Say save it to keep this scan's record." The receipt, and a first fire's settings, are written on a scheduled fire or when the owner says "save it". The nag-dedup still reads the last saved record.
+
+**Say what this fire wrote, in one line (cr1#1558).** A fire that saves ends its answer with one plain line naming every write this fire made, counted from the door's answers: the scan record (the receipt, when it answered `ok: true`) and the settings saved on a first fire. For example: "Saved to your folder: this scan's record." A write that answered `ok: false` is said by its own `line` instead, and names only that write; never say nothing saved when another write landed.
 
 ### Tune mode — re-run questionnaire with current values pre-filled
 

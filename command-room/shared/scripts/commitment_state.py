@@ -593,6 +593,10 @@ def plan_fields(plan) -> dict:
 TIME_PLANNED_TYPE = "time_planned"
 TIME_PLAN_REMOVED_TYPE = "time_plan_removed"
 TIME_PLAN_CLASS = "time_planned"
+#: g112: a block the one-time bring-over (g118) made from an old plan names
+#: that plan's batch here, so the old plan's Put it back takes the block back
+#: too (`brain_undo._in_batch`) and the page shows it under that plan.
+PLAN_OF_KEY = "plan_of"
 _PLAN_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -630,12 +634,13 @@ def plan_blocks(events) -> dict:
             continue
         if cid not in out or ev["seq"] > out[cid]["seq"]:
             out[cid] = {"day": day, "at": f["plan_at"], "minutes": f["plan_minutes"],
-                        "batch": str(d.get("brain_batch_id") or ""), "seq": ev["seq"]}
+                        "batch": str(d.get("brain_batch_id") or ""), "seq": ev["seq"],
+                        "plan_of": str(d.get(PLAN_OF_KEY) or "")}
     return out
 
 
 def plan_time(workspace_root, commitment_id, *, day: str, plan: dict, actor_id: str,
-              source_skill: str, brain_batch_id: str) -> dict:
+              source_skill: str, brain_batch_id: str, plan_of: str = "") -> dict:
     """WRITE. cr1#2210: plan time for one OPEN item on the Week, and nothing
     else: ONE `time_planned` row (`plan_day`, `plan_at`, `plan_minutes`, the
     plan's batch with change class `time_planned`, so the plan's Put it back
@@ -679,6 +684,8 @@ def plan_time(workspace_root, commitment_id, *, day: str, plan: dict, actor_id: 
                      "brain_batch_id": batch, "brain_change_class": TIME_PLAN_CLASS,
                      "source_ref": f"user:week_plan:{batch}"},
         }
+        if plan_of:
+            ev["data"][PLAN_OF_KEY] = str(plan_of)
         landed = append_event(events_path, [ev], holder=source_skill)
     row = (landed[0] if isinstance(landed, list) and landed else {}) or {}
     return {"status": "planned", "commitment_id": cid, "day": day, **f, "seq": row.get("seq")}

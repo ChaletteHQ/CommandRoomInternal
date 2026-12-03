@@ -39,9 +39,9 @@ Every `set` or `update` on a document that already exists is pinned with `if_ver
 One receipt for the run, through the writer, with the task id and the counts the light says:
 
 ```bash
-python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"counts": {"<leg>": <its counts>}, "fired_via": "<scheduled or manual, from step 0>", "legs": ["<leg>"], "task_id": "<this task id>", "workspace_root": "<WS>"}, "name": "cockpit_helpers:log_run_receipt"}'
+python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"counts": {"<leg>": <its counts>}, "fired_via": "<scheduled or manual, from step 0>", "legs": ["<leg>"], "status": "<complete, or error when the light ended in error, or partial when the page tool was absent>", "task_id": "<this task id>", "workspace_root": "<WS>"}, "name": "cockpit_helpers:log_run_receipt"}'
 ```
 
-The writer composes the run's ONE `pack_run` receipt under this task's id, with `receipts`' own vocabularies, machine and model fields and slot provenance, and appends it through the one append path. Never a second receipt call, never a hand-rolled receipt JSON. The one exception is `cockpit-inbox`: its Phase 5 call composes the Inbox chain's receipt under that task's id, so it skips this call and does the final response only.
+`status` is the leg's own ending (cr1#1466 F-5): `complete` when the light ended `done`, `error` when it ended `error`, `partial` when the page tool was absent. The health check names a Hub task whose newest receipt is not `complete`, so a refused leg is seen there and not only on the page. The writer composes the run's ONE `pack_run` receipt under this task's id, with `receipts`' own vocabularies, machine and model fields and slot provenance, and appends it through the one append path. Never a second receipt call, never a hand-rolled receipt JSON. The one exception is `cockpit-inbox`: its Phase 5 call composes the Inbox chain's receipt under that task's id, so it skips this call and does the final response only.
 
 The final response is the light's own sentence, one line, and nothing else: no summary, no file names, no note about tools. Nothing a status document says (Maintenance's line or its notes included) is repeated in chat; the page shows those (cr1#1489).

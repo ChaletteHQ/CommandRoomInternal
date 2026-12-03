@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.21 (2026-12-03)
+
+Work streams with their own pages, Work search by person, a fuller Inbox, blocks on the Week, and privacy fixes underneath. After updating, choose Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.20 (2026-12-02)
 
 A send you can undo for ten seconds, a calmer Inbox with Forward, one guided clean-up of a big backlog, and fixes underneath. After updating, choose Finish update on the Hub and reload the Hub tab.

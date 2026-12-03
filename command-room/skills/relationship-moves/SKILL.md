@@ -121,10 +121,19 @@ from relationship_moves import compute_relationship_moves
 #   project +2, relationship-tier +2/+1, multi-turn <=+3, direction +1). Never
 #   recompute thread scores ad-hoc inside this skill; {} simply zeroes the
 #   thread_context term and the blend renormalizes.
-moves = compute_relationship_moves("<abs workspace root>", top_n=3, thread_totals=thread_totals)
+# cr1#1558: emit=False on a question (nothing is written); True on a scheduled pack or the owner's "save it"
+saves = fired_via == "scheduled" or owner_said_save_it
+# cr1#1558: on a question, the quiet-customer signals computed in memory (see "What the moves read");
+#   None on a run that saves, which reads the saved ones
+moves = compute_relationship_moves("<abs workspace root>", top_n=3, thread_totals=thread_totals, emit=saves,
+                                   signals=None if saves else in_memory_signals)
 ```
 
-`compute_relationship_moves` appends one `relationship_move_suggested` event per returned candidate (you do not write it yourself). **Say that write in one line (cr1#1558):** the answer ends with one plain line naming it, counted from the moves returned, never estimated (for example "Saved to your folder: 3 suggested moves."); no moves returned means no line. A refused write is said by its own `line` and names only that write.
+`compute_relationship_moves` appends one `relationship_move_suggested` event per returned candidate when `emit` is true (you do not write it yourself). **A question writes nothing (cr1#1558):** when the owner only asked ("who should I reach out to"), pass `emit=False`, so no move is recorded, and end with "Say save it to keep these suggestions." A scheduled pack, or the owner's "save it", passes `emit=True`.
+
+**What the moves read (cr1#1558).** On a question the moves never wait on a saved scan: run the dormant-customer-scan people lens's detection in memory (its steps 1 to 4 with `DEFAULTS`, the live check included, and its personal-tie and account-owner skips), build each flagged person's signal with `dormancy.dormancy_signal_row(workspace_root, entity_id, "person", gap_days, baseline_days, "dormant-customer-scan")` (it writes nothing, and answers None for a personal tie), and pass the list as `in_memory_signals`. Nothing is written: no signal, no move. A scheduled pack, or the owner's "save it", reads the scan's saved signals instead and records the moves. Only when even the in-memory scan cannot run (no mail, calendar or saved history to read), say so plainly: "I could not check who has gone quiet just now, so I have no one to suggest."
+
+**Say that write in one line (cr1#1558):** when the moves were recorded, the answer ends with one plain line naming it, counted from the moves returned, never estimated (for example "Saved to your folder: 3 suggested moves."); no moves returned means no line. A refused write is said by its own `line` and names only that write.
 
 ### Step 3 — Draft the top-3 openers (email-writer chain)
 

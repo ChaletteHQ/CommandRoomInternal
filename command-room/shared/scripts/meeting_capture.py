@@ -1567,6 +1567,19 @@ FLOOR_NOT_ACCEPTED = "discussed, never accepted as a commitment"
 #       rest of the transcript before writing it.
 FLOOR_DONE_IN_MEETING = "already done during the call, nothing left afterwards"
 FLOOR_SUPERSEDED_IN_MEETING = "taken back later in the same conversation"
+# cr1#2418 — the line itself is not a sentence anyone finished: too short, cut
+# off mid-sentence, or garbled by a repeat ("Update your update your hub.",
+# "<name>, I'll reply to"). Read off the saved evidence only, so a row with no
+# evidence, or a paraphrase that says so, is judged as before. Held for review
+# like every floor verdict, and never lifted to observed (see
+# `admit_meeting_capture` and the dictation loop in `route_meeting_captures`).
+# Three sentences, one per rule, so the review row says why it was held and
+# the owner can decide in one tap (Coord M30 on the #2418 plan); one stable
+# code, `FLOOR_FRAGMENT`, for the tally.
+FLOOR_FRAGMENT_SHORT = "held: the line is too short to be a promise"
+FLOOR_FRAGMENT_CUT = "held: the line stops mid-sentence"
+FLOOR_FRAGMENT_GARBLED = "held: the line is garbled, words repeated"
+FLOOR_FRAGMENTS = frozenset((FLOOR_FRAGMENT_SHORT, FLOOR_FRAGMENT_CUT, FLOOR_FRAGMENT_GARBLED))
 # EXTRACT1 dragger 2 (2026-09-04) — the NON-COMMISSIVE speech acts the W34
 # census found read as promises.
 #
@@ -1619,6 +1632,7 @@ FLOOR_CODE_RETOLD = "FLOOR_RETOLD"
 FLOOR_CODE_NOT_ACCEPTED = "FLOOR_NOT_ACCEPTED"
 FLOOR_CODE_DONE_IN_MEETING = "FLOOR_DONE_IN_MEETING"
 FLOOR_CODE_SUPERSEDED_IN_MEETING = "FLOOR_SUPERSEDED_IN_MEETING"
+FLOOR_CODE_FRAGMENT = "FLOOR_FRAGMENT"
 # The stable names for the LABEL (not floor codes — the floor's code table
 # below is exactly the shipped one).
 SPEECH_ACT_CODES = {
@@ -1639,6 +1653,9 @@ FLOOR_CODES = {
     FLOOR_NOT_ACCEPTED: FLOOR_CODE_NOT_ACCEPTED,
     FLOOR_DONE_IN_MEETING: FLOOR_CODE_DONE_IN_MEETING,
     FLOOR_SUPERSEDED_IN_MEETING: FLOOR_CODE_SUPERSEDED_IN_MEETING,
+    FLOOR_FRAGMENT_SHORT: FLOOR_CODE_FRAGMENT,
+    FLOOR_FRAGMENT_CUT: FLOOR_CODE_FRAGMENT,
+    FLOOR_FRAGMENT_GARBLED: FLOOR_CODE_FRAGMENT,
 }
 # EXTRACT1 dragger 3 — how the row's `evidence` relates to the transcript.
 # `verbatim`: the words locate in the transcript (the span is real).
@@ -3071,6 +3088,44 @@ def _floor_tokens(text) -> list:
     ]
 
 
+# cr1#2418: the fragment test. Every token counts ("I'll stop by" is three
+# and passes; "Will do" is two); a line ending on one of these words was cut off, and these
+# only: "that", "so", "by" and "on" end real promises ("I'll take care of
+# that", "I'll stop by"), so they are not here (review P2 of the #2418 plan).
+FRAGMENT_MIN_TOKENS = 3
+_FRAGMENT_DANGLING = frozenset((
+    "to", "the", "a", "an", "and", "or", "of", "for", "with", "about", "from",
+    "at", "my", "your", "our", "their", "if", "but",
+))
+# A transcript's own mark for a line that stopped: a trailing comma, dash or
+# ellipsis.
+_FRAGMENT_TRAILING_RE = re.compile(r"(?:,|-|\u2013|\u2014|\.\.\.|\u2026)\s*$")
+# A repeat counts as garbled on a short line only, or when it is most of the
+# line: a stutter in a long sentence ("we can we can get it to you Friday")
+# is how people talk.
+FRAGMENT_SHORT_LINE = 8
+
+
+def fragment_reason(evidence) -> str:
+    """cr1#2418. The fragment rule's own sentence (one of `FLOOR_FRAGMENTS`)
+    when the saved evidence is not a finished line, else "". Pure. Empty
+    evidence is "" (nothing to read)."""
+    text = str(evidence or "").strip()
+    if not text:
+        return ""
+    toks = _WORD_RE.findall(text.lower())
+    if len(toks) < FRAGMENT_MIN_TOKENS:
+        return FLOOR_FRAGMENT_SHORT
+    if toks[-1] in _FRAGMENT_DANGLING or _FRAGMENT_TRAILING_RE.search(text):
+        return FLOOR_FRAGMENT_CUT
+    n = len(toks)
+    for k in range(2, n // 2 + 1):
+        for i in range(0, n - 2 * k + 1):
+            if toks[i:i + k] == toks[i + k:i + 2 * k] and (n <= FRAGMENT_SHORT_LINE or 2 * k * 2 >= n):
+                return FLOOR_FRAGMENT_GARBLED
+    return ""
+
+
 def _probe_data(item: dict) -> dict:
     """The `data`-shaped probe the pure floor/relevance tests read, built from
     a builder-kwargs item. Never appended — construction only."""
@@ -3145,6 +3200,15 @@ def capture_floor_reason(data: dict) -> str:
 
     if not _has_owner_signal(data):
         return FLOOR_NO_OWNER
+
+    # cr1#2418: a line nobody finished is no promise, whatever it names. Right
+    # after the owner test, so it masks the reasons below in `floor_reasons`
+    # (one reason per row). A paraphrase that says so is not the speaker's
+    # line, so this does not read it.
+    if str(data.get("evidence_kind") or "") != EVIDENCE_PARAPHRASE:
+        frag = fragment_reason(evidence)
+        if frag:
+            return frag
 
     # (2) a concrete deliverable — a specific artifact or decision, not
     # "circle back".
@@ -4597,6 +4661,8 @@ def admit_meeting_capture(
         owner = str(data.get("owner_id") or "")
         someone_else_owes = bool(owner and user_id and owner != user_id)
         tier = TIER_OBSERVED if (someone_else_owes and not rail) else TIER_REVIEW
+        if floor in FLOOR_FRAGMENTS:
+            tier = TIER_REVIEW   # cr1#2418: held for the owner, never observed
         # ATTRIB1-B D11 — an ASIDE: the user's own item whose ONLY floor
         # failure is the consequence test (no date, no counterparty, no
         # consequence language — the rail already said no date/money). It
@@ -5244,6 +5310,8 @@ def route_meeting_captures(
                 continue
             if _rail(_probe_data(item)):
                 continue
+            if verdict.get("floor_reason") in FLOOR_FRAGMENTS:
+                continue   # cr1#2418: a fragment stays held for review, dictated or not
             verdict["tier"] = TIER_OBSERVED
             verdict["reason"] = WORKING_SESSION_REASON
             verdict["working_session"] = True

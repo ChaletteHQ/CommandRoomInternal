@@ -1093,7 +1093,7 @@ VERBS = {"boot": v_boot, "claim": v_claim, "run": v_run, "build": v_build, "fini
 #: turn file passes only options its verb reads (158lw).
 PARSE_FLAGS = {"--sha": "sha", "--run-id": "run_id", "--nonce": "nonce",
                "--boot": "boot", "--reads": "reads", "--page": "page", "--token": "token", "--parts": "parts",
-               "--base": "base", "--next": "next"}
+               "--base": "base", "--next": "next", "--refused": "refused"}
 PARSE_SWITCHES = {"--again": "again", "--continue": "continue", "--reclaim": "reclaim", "--slow": "slow"}
 
 
@@ -1529,20 +1529,40 @@ def c_c1(c: Cont) -> Dict[str, Any]:
     c.save(rid, state)
     if reclaim:
         c.device("claim", "--again", "--run-id", rid, "--sha", sha)
+        why = _claim_refused(c)
+        if why is not None:
+            # cr1#2336: the reclaim follows T5 (the page is claimed), so there
+            # is no fallback: the answer itself sends the turn to the error
+            # path, and no COMMIT is left to send for an in1 nothing will read.
+            return {"ok": False, "reason": "device_refused:" + why, "next": "fail stopped", "run_id": rid}
     else:
         c.device("claim", "--run-id", rid, "--sha", sha)
-        if c.lines and c.lines[-1].startswith("DEVICE_REFUSED "):
+        why = _claim_refused(c)
+        if why is not None:
             # Slimming P3: the door would not render the device claim (no
             # writer to name, for one). Nothing is on the page or the computer
             # yet, so this falls back here, and CLAIM is never printed: the
             # refusal lands before T5 by the script's answer, not by the turn
             # list's DEVICE_REFUSED rule alone.
-            why = json.loads(c.lines[-1].partition(" ")[2]).get("reason")
-            c.lines = [ln for ln in c.lines if ln.partition(" ")[0] not in ("CLAIM", "LATER", "COMMIT")]
-            return {"ok": True, "fallback": True, "reason": "device_refused:" + str(why)}
+            return {"ok": True, "fallback": True, "reason": "device_refused:" + why}
     return {"ok": True, "run_id": rid, "waiting": len(waiting), "page_actions": len(page_actions),
             "sends": body.get("sends") or "", "held_back": held_back, "next": "send CLAIM alone; on its yes, LATER, COMMIT, then the DEVICE line"
             if not reclaim else "COMMIT, then the DEVICE line"}
+
+
+def _claim_refused(c: Cont) -> Optional[str]:
+    """When the door refused the device claim c1 just asked for (its last line
+    is `DEVICE_REFUSED`), its reason, after taking back the CLAIM, LATER and
+    COMMIT lines that claim would have followed; else None (slimming P3,
+    cr1#2336)."""
+    if not (c.lines and c.lines[-1].startswith("DEVICE_REFUSED ")):
+        return None
+    try:
+        why = json.loads(c.lines[-1].partition(" ")[2]).get("reason")
+    except (ValueError, AttributeError):
+        why = None
+    c.lines = [ln for ln in c.lines if ln.partition(" ")[0] not in ("CLAIM", "LATER", "COMMIT")]
+    return str(why or "unknown")
 
 
 def c_c2(c: Cont) -> Dict[str, Any]:
@@ -1691,10 +1711,35 @@ def c_reads_dir(c: Cont) -> Dict[str, Any]:
             "next": "save every page read of this run under `reads`, and pass it as --reads"}
 
 
+#: cr1#2364: the error path's own `fail` line was refused by the door (no
+#: writer to name), so nothing ran on the computer: no receipt, no light.
+REFUSED_FAIL_LINE = "The update stopped, and this computer could not record why; the next update tries again."
+_REFUSED_REASON_RE = re.compile(r"[a-z][a-z0-9_]{0,59}")
+
+
 def c_light_guard(c: Cont) -> Dict[str, Any]:
     rid = str(c.opts.get("run_id") or "")
     reads = c.reads()
-    if _own_light(c, reads, rid) is None:
+    refused = str(c.opts.get("refused") or "").strip()
+    own = _own_light(c, reads, rid)
+    if refused:
+        # cr1#2364: the door refused the error path's `fail` line, so the
+        # device wrote no receipt and printed no LIGHT. This verb needs no
+        # writer: it prints the error light itself, on this run's own light
+        # only, and the fixed line the turn replies with.
+        why = refused if _REFUSED_REASON_RE.fullmatch(refused) else "unknown"
+        if own is None:
+            return {"ok": True, "set_light": False, "run_id": rid, "line": REFUSED_FAIL_LINE,
+                    "next": "reply with the line; set no light"}
+        light = c.ch.status_doc(None, "update", "error", REFUSED_FAIL_LINE, run_id=rid or None,
+                                limits=dict(c.ch.UPDATE_LIMITS_SCRIPT), path="script",
+                                stop_reason="device_refused:" + why)
+        if isinstance(own.get("full_at"), str) and own.get("full_at"):
+            light["full_at"] = own["full_at"]  # cr1#1809: the last whole rebuild is carried on
+        c.emit("LIGHT", light)
+        return {"ok": True, "set_light": True, "run_id": rid, "line": REFUSED_FAIL_LINE,
+                "next": "set the LIGHT printed here on status/update; reply with the line"}
+    if own is None:
         return {"ok": True, "set_light": False, "run_id": rid, "next": "reply with the line; set no light"}
     return {"ok": True, "set_light": True, "run_id": rid, "next": "set the LIGHT the device printed on status/update"}
 

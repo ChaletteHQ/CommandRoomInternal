@@ -1453,6 +1453,7 @@ class CloudTriggersBackend:
         folders: Optional[list] = None,
         on_date=None,
         run_once_at: Optional[str] = None,
+        no_schedule: bool = False,
     ) -> Planned:
         shelved = _shelved_refusal(task_id)
         if shelved is not None:
@@ -1476,6 +1477,11 @@ class CloudTriggersBackend:
             # A one-shot (the old `recurrence: "once"` + `fireAt`) registers as
             # a single future instant, not a cron.
             args["run_once_at"] = run_once_at
+            cron_utc = None
+        elif no_schedule:
+            # cr1#1801 (ruling 132b): a task that only ever runs when it is
+            # fired (Hub Work). Neither a cron nor an instant is sent.
+            cron_local = None
             cron_utc = None
         else:
             gap = min_gap_minutes(cron_local or "")

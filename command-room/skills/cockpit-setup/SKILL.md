@@ -123,7 +123,7 @@ once, every page, the way that skill's Step 1.B does. Pass each row as
 else from the row: the door refuses a computer path, and a prompt is too long
 for this line (cr1#733). The planner places each task by its exact name, or a
 renamed chat by the trigger id in the stored map, so no normalising call is
-needed. Then plan them all in one call (the Hub's two tasks, then the chats that survive: Maintenance, and Morning Brief only when Hub Morning could not be planned):
+needed. Then plan them all in one call (the Hub's two tasks, then the chats that survive: Maintenance, and Morning Brief only when Hub Morning could not be planned). The plans also carry the Hub's two optional tasks, Hub Drafts (cr1#2209) and Hub Work (cr1#1801), each made switched off with its `switch_off` call and its own line, as below:
 
 ```bash
 python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"discover_block": "<the discovery block, as the schedules skill obtains it>", "plugin_version": "<the installed plugin version>", "registered": [<the listing rows, those four fields>], "tools": [<this session's tool names>], "tz_name": "<the workspace timezone>", "workspace_root": "<WS>", "writer_pair": ["<the CR_WRITER_ID this run's rendered lines carry>", "<the CR_WRITER_DERIVATION they carry>"]}, "name": "cockpit_helpers:plan_cockpit_registration"}'

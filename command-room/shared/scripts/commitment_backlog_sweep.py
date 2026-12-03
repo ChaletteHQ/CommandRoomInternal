@@ -1974,16 +1974,137 @@ def _configured_age_out_days(workspace_root) -> Optional[int]:
         return None
 
 
-def _amnesty_preview(rows, threshold_days) -> str:
-    """The short prose list under the confirm — oldest first, titles and days."""
+# ---------------------------------------------------------------------------
+# cr1#2339 — the previews pass the Hub's off-limits screen
+# ---------------------------------------------------------------------------
+#
+# A preview line names an item. It may do so only where the Hub would: the
+# item is not on the personal side and nobody it is about (its owner, any
+# counterparty) is off limits. That is the Hub piles' own fence
+# (`hub_work.fence`), read the way `hub_edit._off_limits_item` reads a row.
+# A held line is counted, never named. When the fence cannot be read, no line
+# is named and the preview does not say why (ruling 215). The plans' rows,
+# counts and confirms are unchanged: a bulk press still reaches what it
+# counted, and the screen decides only what a preview may name.
+
+#: Passed for "no screen given" (a direct caller of a preview builder): the
+#: old behaviour. The plans always pass a screen.
+_UNSCREENED = object()
+
+PREVIEW_HELD_LINE_ONE = ("1 more is not named here: it is about someone off limits "
+                         "or on your personal side.")
+PREVIEW_HELD_LINE = ("{n} more are not named here: they are about someone off "
+                     "limits or on your personal side.")
+PREVIEW_UNREAD_LINE_ONE = "1 item, not named here just now."
+PREVIEW_UNREAD_LINE = "{n} items, not named here just now."
+
+
+def preview_held_line(n) -> str:
+    """The fixed, name-free line for `n` held preview lines ("" for none)."""
+    n = int(n or 0)
+    return "" if n <= 0 else PREVIEW_HELD_LINE_ONE if n == 1 else PREVIEW_HELD_LINE.format(n=n)
+
+
+def preview_unread_line(n) -> str:
+    """Ruling 215: the line for a pile whose fence could not be read. A count
+    and nothing else: no names and no reason."""
+    n = int(n or 0)
+    return "" if n <= 0 else PREVIEW_UNREAD_LINE_ONE if n == 1 else PREVIEW_UNREAD_LINE.format(n=n)
+
+
+def preview_screen(workspace_root) -> Optional[set]:
+    """The commitment ids a preview may name, or None when the fence cannot
+    be read (then a preview names nothing).
+
+    The Hub's rule: an item on the personal side (`fence()["personal"]`) is
+    held, and so is one whose owner or any counterparty is off limits
+    (`fence()["off"]`). Read over the open list the plans themselves read
+    (`load_open_commitments`, the unconfirmed half included). An id not on
+    that list is held: a preview never names what the screen did not see."""
+    try:
+        import hub_work
+        from commitment_parties import counterparty_ids
+
+        wall = hub_work.fence(workspace_root)
+        if wall is None:
+            return None
+        personal = {str(i) for i in wall.get("personal") or set()}
+        off = {str(i) for i in wall.get("off") or set()}
+        events_path = Path(workspace_root) / "_hq" / "data" / "events.jsonl"
+        opens = load_open_commitments(str(events_path), workspace_root=workspace_root)
+        may: set = set()
+        for ev in opens or []:
+            if not isinstance(ev, dict):
+                continue
+            cid = _cid(ev)
+            if not cid or cid in personal:
+                continue
+            d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            who = {str(v) for v in (d.get("owner_id"), ev.get("owner_id"), ev.get("counterparty_id"),
+                                    _owner_id(ev)) if v}
+            who |= {str(v) for v in counterparty_ids(ev) if v}
+            if who & off:
+                continue
+            may.add(cid)
+        return may
+    except Exception:  # noqa: BLE001 - fail closed: nothing is named
+        return None
+
+
+def _screened(rows, screen) -> tuple:
+    """`(shown, n_held, unread)`: the rows a preview may name, how many it
+    may not, and whether the fence could not be read."""
+    rows = list(rows or [])
+    if screen is _UNSCREENED:
+        return rows, 0, False
+    if screen is None:
+        return [], len(rows), True
+    shown = [r for r in rows if str(r.get("commitment_id") or r.get("id") or "") in screen]
+    return shown, len(rows) - len(shown), False
+
+
+def _held_rows(rows, screen) -> list:
+    """cr1#2380: the plan's rows as the model may read them. A row the screen
+    holds keeps its ids and counts and loses its title (`held: True`), so no
+    part of a plan's answer names it; an unreadable screen holds every row
+    (ruling 215). The apply paths read `commitment_id` and
+    `primary_thread_id` alone, so a press still clears exactly these rows."""
+    if screen is _UNSCREENED:
+        return list(rows or [])
+    out: list = []
+    for r in rows or []:
+        if not isinstance(r, dict):
+            out.append(r)
+            continue
+        cid = str(r.get("commitment_id") or r.get("id") or "")
+        if screen is not None and cid in screen:
+            out.append(r)
+            continue
+        slim = {k: v for k, v in r.items() if k != "title"}
+        slim["held"] = True
+        out.append(slim)
+    return out
+
+
+def _screen_tail(n_held, unread) -> str:
+    return preview_unread_line(n_held) if unread else preview_held_line(n_held)
+
+
+def _amnesty_preview(rows, threshold_days, screen=_UNSCREENED) -> str:
+    """The short prose list under the confirm — oldest first, titles and days.
+    cr1#2339: only the lines the screen lets it name; the rest are counted."""
     if not rows:
         return f"Nothing has gone quiet for {threshold_days}+ days."
-    head = list(rows)[:AMNESTY_PREVIEW_ROWS]
+    shown, n_held, unread = _screened(rows, screen)
+    head = shown[:AMNESTY_PREVIEW_ROWS]
     lines = [f"- {(r.get('title') or '(untitled)')} — quiet "
              f"{r.get('days_quiet')} days" for r in head]
-    rest = len(rows) - len(head)
+    rest = len(shown) - len(head)
     if rest > 0:
         lines.append(f"- ...and {rest} more")
+    tail = _screen_tail(n_held, unread)
+    if tail:
+        lines.append(f"- {tail}")
     return "\n".join(lines)
 
 
@@ -2005,7 +2126,7 @@ def _amnesty_confirm(n, threshold_days) -> str:
 
 
 def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None,
-                 limit=None) -> dict:
+                 limit=None, _screen=_UNSCREENED) -> dict:
     """The quiet pile, derived LIVE. Writes nothing, reads no mail.
 
     Same opens-loading and eligibility chain `scan()` uses, in the same order:
@@ -2074,19 +2195,22 @@ def amnesty_plan(workspace_root, *, older_than_days=None, now_iso=None,
     rows = age_out_candidates(opens, events_path=events_path, now_iso=now_iso,
                               age_out_days=threshold)
     rows, n_total = _capped(rows, limit)
+    # cr1#2339 / cr1#2380: the Hub's off-limits screen, read once for the preview and the rows
+    screen = preview_screen(workspace_root) if _screen is _UNSCREENED else _screen
     return {
         "ok": True,
         "refused": None,
         "reason": "",
         "threshold_days": threshold,
-        "rows": rows,
+        "rows": _held_rows(rows, screen),
         "n": len(rows),
         # cr1#2208: the whole pile, and what a capped press leaves for the next
         "n_total": n_total,
         "n_left": n_total - len(rows),
         "n_needs_review": len(needs_review),
         "n_owed_to_you_excluded": len(owed_to_you),  # DD-9: the lane rule, on the plan
-        "preview": _amnesty_preview(rows, threshold),
+        # cr1#2339: the Hub's off-limits screen on every line it names
+        "preview": _amnesty_preview(rows, threshold, screen),
         "confirm": _amnesty_confirm(len(rows), threshold),
     }
 
@@ -2782,7 +2906,7 @@ def _review_group_lines(rows, label) -> list:
     return lines
 
 
-def _review_preview(rows, *, empty_line) -> str:
+def _review_preview(rows, *, empty_line, screen=_UNSCREENED) -> str:
     """The pile as prose, YOURS first and NOT YOURS second (§0-5).
 
     The split is on screen rather than folded into a total because roughly
@@ -2793,12 +2917,18 @@ def _review_preview(rows, *, empty_line) -> str:
     """
     if not rows:
         return empty_line
-    mine, theirs = _owner_split(rows)
+    # cr1#2339: only the lines the screen lets it name; the rest are counted
+    shown, n_held, unread = _screened(rows, screen)
+    mine, theirs = _owner_split(shown)
     lines = _review_group_lines(mine, "Yours")
     other = _review_group_lines(theirs, "Not yours")
     if lines and other:
         lines.append("")
-    return "\n".join(lines + other)
+    tail = _screen_tail(n_held, unread)
+    out = lines + other
+    if tail:
+        out += ([""] if out else []) + [tail]
+    return "\n".join(out)
 
 
 def _split_clause(n, n_mine) -> str:
@@ -2976,7 +3106,8 @@ def _no_user_refusal(kind) -> dict:
 
 def review_expiry_plan(workspace_root, *, user_person_id,
                        older_than_days=None, now_iso=None,
-                       include_reopened: bool = False, limit=None) -> dict:
+                       include_reopened: bool = False, limit=None,
+                       _screen=_UNSCREENED) -> dict:
     """The lapsed half of the unconfirmed pile, derived LIVE. Writes nothing.
 
     Threshold resolution, in order: the caller's `older_than_days` ("expire
@@ -3055,13 +3186,14 @@ def review_expiry_plan(workspace_root, *, user_person_id,
     # pile with the wide one; the owner split is of the rows a press reaches.
     rows, n_total = _capped(rows, limit)
     mine, theirs = _owner_split(rows)
+    screen = preview_screen(workspace_root) if _screen is _UNSCREENED else _screen
     return {
         "ok": True,
         "refused": None,
         "reason": "",
         "threshold_days": threshold,
         "include_reopened": bool(include_reopened),
-        "rows": rows,
+        "rows": _held_rows(rows, screen),
         "n": len(rows),
         "n_total": n_total,
         "n_left": n_total - len(rows),
@@ -3074,19 +3206,20 @@ def review_expiry_plan(workspace_root, *, user_person_id,
         # R2 — what the door refused to touch, and why. Reported, never
         # silently dropped: a lane the product will not clear is a lane the
         # customer has to be able to see.
-        "held": held,
+        "held": _held_rows(held, screen),   # cr1#2380: the money holds, screened too
         "n_held_money": len(held),
         "preview": _review_preview(
             rows,
             empty_line=(f"Nothing in the unconfirmed pile has sat unanswered "
-                        f"for {threshold}+ days.")),
+                        f"for {threshold}+ days."),
+            screen=screen),
         "confirm": _review_expiry_confirm(len(rows), threshold, len(mine),
                                           include_reopened),
     }
 
 
 def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
-                     now_iso=None, limit=None) -> dict:
+                     now_iso=None, limit=None, _screen=_UNSCREENED) -> dict:
     """Everything the review tier still holds from ONE ingest. Writes nothing.
 
     `source_ref` is the meeting / ingest id the user names, in either live
@@ -3118,12 +3251,13 @@ def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
                                   now_iso=now_iso)
     rows, n_total = _capped(rows, limit)
     mine, theirs = _owner_split(rows)
+    screen = preview_screen(workspace_root) if _screen is _UNSCREENED else _screen
     return {
         "ok": True,
         "refused": None,
         "reason": "",
         "source_ref": label,
-        "rows": rows,
+        "rows": _held_rows(rows, screen),
         "n": len(rows),
         "n_total": n_total,
         "n_left": n_total - len(rows),
@@ -3132,7 +3266,8 @@ def ingest_kill_plan(workspace_root, source_ref, *, user_person_id,
         "n_review_total": len(tier),
         "preview": _review_preview(
             rows,
-            empty_line=f"Nothing unconfirmed is left from {label}."),
+            empty_line=f"Nothing unconfirmed is left from {label}.",
+            screen=screen),
         "confirm": _ingest_kill_confirm(len(rows), label, len(mine)),
     }
 
@@ -3360,10 +3495,13 @@ def _apply_lapse_defaults(workspace_root, plan, *, user_person_id, batch_id,
             batch_id=batch_id, source_skill=REVIEW_SOURCE_SKILL, row=ev,
             mint_now_iso=now_iso)
         if res.get("status") == "confirmed":
+            # cr1#2380: a row the screen held is reported by its ids alone (no title, no name)
+            held_row = bool((r or {}).get("held"))
             applied.append({"commitment_id": cid,
-                            "title": (r or {}).get("title") or "",
+                            "title": "" if held_row else (r or {}).get("title") or "",
                             "counterparty_id": res.get("counterparty_id"),
-                            "counterparty_name": res.get("counterparty_name")})
+                            "counterparty_name": None if held_row else res.get("counterparty_name"),
+                            **({"held": True} if held_row else {})})
         else:
             # Refused → it stays in the plan and lapses the ordinary way.
             kept.append(r)
@@ -4151,9 +4289,14 @@ def _plural(n, word) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def _guided_preview(rows, title_key="title") -> list:
-    return [str(r.get(title_key) or "An item")[:120]
-            for r in list(rows or [])[:GUIDED_PREVIEW_ROWS]]
+def _guided_preview(rows, title_key="title", screen=_UNSCREENED) -> list:
+    """cr1#2339: the titles the screen lets it name, then the held count."""
+    shown, n_held, unread = _screened(rows, screen)
+    tail = _screen_tail(n_held, unread)
+    # review N1: the held line takes the last of the 8 places, so the skill's "up to 8" never drops it
+    room = GUIDED_PREVIEW_ROWS - (1 if tail else 0)
+    out = [str(r.get(title_key) or "An item")[:120] for r in shown[:room]]
+    return out + ([tail] if tail else [])
 
 
 def _guided_more(n_press, n_left) -> str:
@@ -4164,7 +4307,7 @@ def _guided_more(n_press, n_left) -> str:
 
 
 def _guided_import_piles(workspace_root, *, user_person_id, now_iso,
-                         tier) -> list:
+                         tier, screen=_UNSCREENED) -> list:
     """One pile per import that left GUIDED_IMPORT_MIN or more unconfirmed
     items: grouped by the same meeting key `ingest_kill_candidates` reads, so
     the press reaches exactly the rows the pile counted."""
@@ -4187,7 +4330,8 @@ def _guided_import_piles(workspace_root, *, user_person_id, now_iso,
             continue
         plan = ingest_kill_plan(workspace_root, g["ref"],
                                 user_person_id=user_person_id,
-                                now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+                                now_iso=now_iso, limit=GUIDED_PRESS_CAP,
+                                _screen=screen)
         if not plan.get("ok") or not plan.get("n"):
             continue
         kind = (g["ref"].split(":", 1)[0].strip().lower()
@@ -4199,7 +4343,7 @@ def _guided_import_piles(workspace_root, *, user_person_id, now_iso,
         out.append({
             "kind": "import", "label": label, "source_ref": g["ref"],
             "n_total": n_total, "n_press": n, "n_left": n_total - n,
-            "preview": _guided_preview(plan.get("rows")),
+            "preview": _guided_preview(plan.get("rows"), screen=screen),
             "ask": (f"Clear {_plural(n, 'unconfirmed item')} that came from "
                     f"{where}? Nobody said yes to them yet. "
                     f"{GUIDED_NOTHING_DELETED} {GUIDED_UNDO_WORDS}"
@@ -4213,7 +4357,11 @@ def _guided_import_piles(workspace_root, *, user_person_id, now_iso,
 
 
 def _guided_people(view, *, owner, names, people_from) -> dict:
-    """Step 3: the review's rows by person, the most items first."""
+    """Step 3: the review's rows by person, the most items first.
+
+    cr1#2339: no screen of its own is needed here. `still_yours.review`
+    lists no walled row (the Hub's fence, counted in its `n_held`), and a
+    fence it cannot read gives no review at all, so the step lists nobody."""
     from owed_direction import OWED_TO_YOU, YOU_OWE
     parties = view.get("parties") or {}
     by_person: dict = {}
@@ -4289,14 +4437,17 @@ def guided_piles(workspace_root, *, user_person_id, now_iso=None,
                        "nothing was read or changed.")
         return out
     piles: list = []
-    age = amnesty_plan(workspace_root, now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+    # cr1#2339: one read of the Hub's off-limits screen for every preview below
+    screen = preview_screen(workspace_root)
+    age = amnesty_plan(workspace_root, now_iso=now_iso, limit=GUIDED_PRESS_CAP,
+                       _screen=screen)
     if age.get("ok") and age.get("n"):
         n, n_total = int(age["n"]), int(age.get("n_total") or age["n"])
         days = age.get("threshold_days")
         piles.append({
             "kind": "age", "label": f"Quiet for {days} days or more",
             "n_total": n_total, "n_press": n, "n_left": n_total - n,
-            "preview": _guided_preview(age.get("rows")),
+            "preview": _guided_preview(age.get("rows"), screen=screen),
             "ask": (f"Drop {_plural(n, 'item')} you owe that nobody has "
                     f"touched in {days} days or more? {GUIDED_NOTHING_DELETED} "
                     f"{GUIDED_UNDO_WORDS}" + _guided_more(n, n_total - n)),
@@ -4306,14 +4457,15 @@ def guided_piles(workspace_root, *, user_person_id, now_iso=None,
                                "limit": GUIDED_PRESS_CAP}},
         })
     unconf = review_expiry_plan(workspace_root, user_person_id=user_person_id,
-                                now_iso=now_iso, limit=GUIDED_PRESS_CAP)
+                                now_iso=now_iso, limit=GUIDED_PRESS_CAP,
+                                _screen=screen)
     if unconf.get("ok") and unconf.get("n"):
         n, n_total = int(unconf["n"]), int(unconf.get("n_total") or unconf["n"])
         days = unconf.get("threshold_days")
         piles.append({
             "kind": "unconfirmed", "label": "Never confirmed",
             "n_total": n_total, "n_press": n, "n_left": n_total - n,
-            "preview": _guided_preview(unconf.get("rows")),
+            "preview": _guided_preview(unconf.get("rows"), screen=screen),
             "ask": (f"Clear {_plural(n, 'item')} nobody said yes to in "
                     f"{_plural(days, 'day')} or more? "
                     f"{GUIDED_NOTHING_DELETED} {GUIDED_UNDO_WORDS}"
@@ -4326,7 +4478,8 @@ def guided_piles(workspace_root, *, user_person_id, now_iso=None,
     piles.extend(_guided_import_piles(workspace_root,
                                       user_person_id=user_person_id,
                                       now_iso=now_iso,
-                                      tier=review_tier(workspace_root)))
+                                      tier=review_tier(workspace_root),
+                                      screen=screen))
     import still_yours
     view = still_yours.review(workspace_root, now_iso=now_iso)
     if not view.get("ok"):

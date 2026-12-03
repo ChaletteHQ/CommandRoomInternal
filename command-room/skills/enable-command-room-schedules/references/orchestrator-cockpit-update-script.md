@@ -111,6 +111,6 @@ Paste `c3`'s `DEVICE_LINE` (`finish sent`, `finish notsent` or `finish none`) in
 
 After T5, when a step fails (a refused batch this list does not name, a device answer with `ok: false` or a `next` that begins `fail`, a missing line):
 
-1. End the run on the computer with its code (the `next`'s word after `fail`, else `stopped`): `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update fail --json '{"arg": "<code>", "run_id": "<run id>"}'`, and paste the ONE line it prints into `device_bash`. It writes the receipt and prints the error `LIGHT`.
+1. End the run on the computer with its code (the `next`'s word after `fail`, else `stopped`): `PREFIX python3 shared/scripts/workspace_access.py plan script hub_update fail --json '{"arg": "<code>", "run_id": "<run id>"}'`, and paste the ONE line it prints into `device_bash`. It writes the receipt and prints the error `LIGHT`. When the door prints `DEVICE_REFUSED` in place of that line, paste nothing: in step 2 add `--refused <its reason>` to `light-guard`, which prints the error `LIGHT` itself and a `line`; in step 3 reply with that `line`.
 2. `list` on `status` into a fresh `<reads>`, then `PREFIX python3 shared/scripts/hub_update.py light-guard --run-id <run id> --reads "<reads>"`. Only when it answers `set_light: true`, send that `LIGHT` as ONE `batch`.
 3. Reply with the device's `line`, word for word. Never invent a line.

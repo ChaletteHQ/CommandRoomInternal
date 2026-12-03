@@ -932,7 +932,7 @@ def late_signals(workspace_root, task_ids=None) -> dict[str, dict]:
     def _slot(tid: str) -> dict:
         return out.setdefault(tid, {
             "receipt_dt": None, "fired_via": None, "late_tier": None,
-            "late_fire": None, "failed": False,
+            "late_fire": None, "failed": False, "hub_status": None,
         })
 
     for ev in _iter_events(workspace_root):
@@ -976,6 +976,11 @@ def late_signals(workspace_root, task_ids=None) -> dict[str, dict]:
             # type, or the older pack_run spelling's status). It still counts
             # as a run; this only lets the health check say so.
             s["failed"] = "surface_failed" in (ev.get("type"), data.get("status"))
+            # cr1#1466 F-5: a Hub leg's newest receipt says part of its leg
+            # failed (`error`) or it did not finish (`partial`).
+            hs = data.get("status")
+            s["hub_status"] = (hs if str(tid).startswith("cockpit")
+                               and hs in HUB_LEG_NOT_COMPLETE else None)
     return out
 
 
@@ -1787,6 +1792,24 @@ def hub_task_specs() -> dict:
         if isinstance(spec, dict) and spec.get("cron"):
             out[tid] = {"cron": spec["cron"], "label": spec.get("label") or "",
                         "enabled": True}
+            # cr1#2209: made switched off for the owner to turn on, so it is
+            # expected only while its own record says it is on
+            if spec.get("optional"):
+                out[tid]["optional"] = True
+    return out
+
+
+def drop_optional_off(specs: dict, records_by_id: dict) -> dict:
+    """cr1#2209: the expected set without an optional Hub task (Hub Drafts)
+    the owner has not turned on. Set-up makes it switched off, so it is not
+    missing and not off by mistake: it is expected only while this seat's own
+    record of it says it is on."""
+    out = {}
+    for tid, spec in (specs or {}).items():
+        rec = (records_by_id or {}).get(tid)
+        if isinstance(spec, dict) and spec.get("optional") and not (isinstance(rec, dict) and rec.get("enabled") is True):
+            continue
+        out[tid] = spec
     return out
 
 
@@ -1979,6 +2002,10 @@ def check_tasks(
                        trigger_map=_stored_map, device_path=device_path)
     hub_ids = set(hub_task_specs()) if hub else set()
     enabled = seat_task_specs(config, hub=hub, include_shelved=include_shelved)
+    # cr1#2209: an optional Hub task (Hub Drafts) the owner has not turned on is
+    # not missing and not switched off by mistake: it is expected only while
+    # this seat's own record of it says it is on.
+    enabled = drop_optional_off(enabled, records_by_id)
     # EOD2 — a RENAMED task is served by whichever of its ids this machine
     # actually has registered, and its fire history spans both. So every
     # question below ("is it registered?", "when did it last fire?") is asked
@@ -2312,8 +2339,33 @@ def check_tasks(
             # out); None otherwise. The run count does not move.
             "surface_failed": _surface_failed_run(status, sig, last_fired,
                                                   raw_receipts.get(tid)),
+            # cr1#1466 F-5: `{status, at, at_local}` when a Hub leg's newest
+            # counted run had a part fail or did not finish.
+            "hub_leg_incomplete": _hub_leg_incomplete_run(
+                status, sig, last_fired, raw_receipts.get(tid)),
         })
     return reports
+
+
+#: cr1#1466 F-5: the Hub leg receipt statuses the health check names: part
+#: of the leg failed (`error`, its light's stop reason is on the page) or it
+#: did not finish (`partial`: the page tool absent, an Update that ended early
+#: or did not send its list, an Apply call that failed).
+HUB_LEG_NOT_COMPLETE = ("error", "partial")
+
+
+def _hub_leg_incomplete_run(status, sig: dict, last_fired, raw_dt) -> Optional[dict]:
+    """cr1#1466 F-5: the newest counted run of a Hub leg wrote a receipt that
+    is not `complete`, so the task reads on schedule while the page did not
+    get that run. Only on an `ok` row, like F-1's `surface_failed`."""
+    hs = (sig or {}).get("hub_status")
+    if status != "ok" or hs not in HUB_LEG_NOT_COMPLETE or last_fired is None:
+        return None
+    rdt = sig.get("receipt_dt")
+    if rdt is None or abs(rdt - last_fired) > _FIRE_GRACE:
+        return None
+    return {"status": hs, "at": (raw_dt or last_fired).isoformat(),
+            "at_local": last_fired.isoformat()}
 
 
 def _surface_failed_run(status, sig: dict, last_fired, raw_dt) -> Optional[dict]:
@@ -3903,7 +3955,8 @@ def report_is_problem(r: dict) -> bool:
             # cr1#1464 P2: a stopped fire, or a schedule holder that is absent
             or bool(r.get("stop")) or bool(r.get("absent"))
             # cr1#1466 F-1: the newest run's surface failed
-            or bool(r.get("surface_failed")))
+            or bool(r.get("surface_failed"))
+            or bool(r.get("hub_leg_incomplete")))
 
 
 def health_verdict(workspace_root, *, task_records=None, now=None,
@@ -4509,6 +4562,23 @@ def plain_english_lines(reports, *, binding=None, include_ok: bool = False,
             lines.append(
                 f"Your {name} task ran{f' on {_day}' if _day else ''}, but it "
                 f"stopped before it finished, so nothing reached you — "
+                f"{typed_action(r['task'])} to run it again."
+            )
+        elif r.get("hub_leg_incomplete"):
+            # cr1#1466 F-5: the Hub leg ran and counts, but its receipt says it
+            # did not finish (`partial`) or that part of it failed (`error`).
+            # Review M1: `partial` has several causes (the page tool absent, an
+            # Update that ended early or did not send its list, an Apply call
+            # that failed), so the line names none of them.
+            _hl = r["hub_leg_incomplete"]
+            _day = _since_display(_hl.get("at"), _hl.get("at_local"),
+                                  workspace_path=workspace_path)
+            _what = ("it did not finish all of its work"
+                     if _hl.get("status") == "partial"
+                     else "part of it failed")
+            lines.append(
+                f"Your {name} task ran{f' on {_day}' if _day else ''}, but "
+                f"{_what}, so the page may not show that run — "
                 f"{typed_action(r['task'])} to run it again."
             )
         elif r["receipt_gap"] and r["status"] == "ok":

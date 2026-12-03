@@ -721,19 +721,25 @@ def check_stray_root_log(workspace_root) -> list[str]:
     return [line] if line else []
 
 
-def substrate_alarm_lines(workspace_root) -> list[str]:
+def substrate_alarm_lines(workspace_root, sweep: bool = True) -> list[str]:
     """The LOUD, plain-English alarm lines for the health check / brief. Empty
-    list = substrate is healthy (surface nothing). Ordered most-severe first."""
+    list = substrate is healthy (surface nothing). Ordered most-severe first.
+
+    cr1#2387: `sweep=False` skips the resolved-alert sweep, so the owner's
+    health question writes no alert file (the lines come from their own
+    checks below, never from the alert files). The brief, the preflight and
+    reconcile keep the default and sweep."""
     lines: list[str] = []
     # SPEC SYNC1 A2 — sweep resolved alerts FIRST, so an alarm that has already
     # resolved can't survive even a single healthy fire (row 17: the alert
     # outlived its truth). Best-effort — a sweep failure must never blank the
     # brief's health surface.
-    try:
-        from alarm_artifacts import sweep_alerts
-        sweep_alerts(workspace_root)
-    except Exception:
-        pass
+    if sweep:
+        try:
+            from alarm_artifacts import sweep_alerts
+            sweep_alerts(workspace_root)
+        except Exception:
+            pass
     reg = check_seq_regression(workspace_root)
     if reg:
         n = reg.get("n_quarantined", "some")

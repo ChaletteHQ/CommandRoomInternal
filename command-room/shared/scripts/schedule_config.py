@@ -2008,6 +2008,8 @@ DISPLAY_NAMES: dict[str, str] = {
     "cockpit-apply": "Hub Apply",  # cr1#619: the one writer from the page to the book
     "cockpit-refresh": "Hub Refresh",  # cr1#619
     "cockpit-update": "Hub Update",  # cr1#1722: the save and the rebuild as one run; replaces the two above
+    "cockpit-drafts": "Hub Drafts",  # cr1#2209: in-depth replies drafted through the working day; made switched off, the owner turns it on
+    "cockpit-work": "Hub Work",  # cr1#1801: drains the job list a page press writes; no schedule of its own
     "cockpit-morning": "Hub Morning",  # cr1#1722 step 2: the inbox, meeting prep, the first update and the brief as one run; replaces Hub Prep, Hub Inbox and, on a Hub seat, the Morning Brief chat
 }
 

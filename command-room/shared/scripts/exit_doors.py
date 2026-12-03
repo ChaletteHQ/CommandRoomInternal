@@ -396,14 +396,50 @@ def _asks(text) -> bool:
     return is_question_shaped(low) or (low.split() or [""])[0] in _QUESTION_OPENERS
 
 
+#: cr1#903 (owner decision of 2026-12-02): the owner hedging or taking the
+#: report back, in words the denial net has no reason to hold: "I think.",
+#: "Probably.", "It was the old version." Whole words, like the denial net.
+HEDGE_PHRASES = (
+    "think", "probably", "believe", "pretty sure", "fairly sure", "guess",
+    "suppose", "hope", "hopefully", "perhaps", "possibly", "might", "likely",
+    "if i remember", "if i recall", "i reckon", "old version", "older version",
+    "earlier version", "previous version", "old one", "draft", "drafts",
+)
+#: cr1#903: somebody else's word for the report, said before it: "Lee told me."
+HEARSAY_PHRASES = (
+    "told me", "tells me", "said", "says", "heard", "according to",
+    "apparently", "supposedly",
+)
+
+
+def _hedges(low) -> bool:
+    return _title_has_word(low, HEDGE_PHRASES)
+
+
 def _unsettles(text) -> bool:
-    """Does this text deny, doubt, retract, ask, or ask for the thing? Each
-    sentence is read on its own, so a question or a request after a first
-    sentence still counts."""
+    """Does this text deny, doubt, hedge, retract, ask, or ask for the thing?
+    Each sentence is read on its own, so a question or a request after a
+    first sentence still counts."""
     for sentence in _sentences(text):
         low = _turn_low(sentence)
-        if (_is_denial(low) or _has_not_yet_marker(low) or _asks(low)
+        if (_is_denial(low) or _has_not_yet_marker(low) or _hedges(low) or _asks(low)
                 or (low.split() or [""])[0].strip(",:") in _REQUEST_OPENERS):
+            return True
+    return False
+
+
+def _doubts_before(text) -> bool:
+    """cr1#903: is anything said BEFORE the report short of leaving it
+    standing? A denial, a not yet, a hedge or somebody else's word for it,
+    from either side ("Not yet.", "I never got it.", "Lee told me."). A
+    question or a request before the report is how it is asked for, and
+    leaves it standing."""
+    for sentence in _sentences(text):
+        low = _turn_low(sentence)
+        for phrase in _BENIGN_NEGATIONS:
+            low = low.replace(phrase, " ")
+        if (_is_denial(low) or _has_not_yet_marker(low) or _hedges(low)
+                or _title_has_word(low, HEARSAY_PHRASES)):
             return True
     return False
 
@@ -432,12 +468,25 @@ def _is_other_person_label(label, person: dict) -> bool:
             or _is_person(person, name=label))
 
 
+def _stranger_before(turns, person: dict) -> bool:
+    """cr1#903: a turn before the report under a label that is neither the
+    owner nor the other person, a one-off heading included."""
+    return any(not (t.get("is_owner") or _is_other_person_label(t.get("label"), person))
+               for t in turns)
+
+
 def _report_unsettled(ctx: dict, quote, person: dict) -> bool:
-    """Is anything after the report short of leaving it standing? The owner's
+    """Is anything around the report short of leaving it standing? The owner's
     own words, in the rest of the turn and every later turn, must not deny,
-    doubt or retract. The other person must say nothing that is not plainly
-    neutral. Any other label after the report, a heading included, unsettles
-    it. With no place to read from, it is unsettled."""
+    doubt, hedge or retract. The other person must say nothing that is not
+    plainly neutral. Any other label after the report, a heading included,
+    unsettles it. With no place to read from, it is unsettled.
+
+    cr1#903 (owner decision of 2026-12-02), BEFORE the report: nothing either
+    side said earlier, in the report's own turn or a turn before it, may deny,
+    say not yet, hedge or pass on somebody else's word (`_doubts_before`), and
+    a label that is neither of the two people (a one-off heading) unsettles
+    it there as it does after."""
     report = ctx.get("index")
     turns = ctx.get("turns") or []
     if report is None or report >= len(turns):
@@ -445,6 +494,12 @@ def _report_unsettled(ctx: dict, quote, person: dict) -> bool:
     said = _sentences(turns[report].get("text"))
     own = _WS_RE.sub(" ", str(quote or "")).strip()
     if own not in said or any(_unsettles(t) for t in said[said.index(own) + 1:]):
+        return True
+    if any(_doubts_before(t) for t in said[:said.index(own)]):
+        return True
+    if _stranger_before(turns[:report], person):
+        return True
+    if any(_doubts_before(turn.get("text")) for turn in turns[:report]):
         return True
     for turn in turns[report + 1:]:
         if turn.get("is_owner"):
@@ -497,22 +552,28 @@ def _row_act_and_item(title, person: dict) -> tuple:
 
 
 def _names_the_item(text, item) -> bool:
-    """The object is the row's item: its last word, and no word the row does
-    not have, behind at most one article."""
+    """The object is the row's item, WHOLE: every word the row names, in its
+    order, and no other, behind at most one article. cr1#903 (owner decision
+    of 2026-12-02): a shortened item ("the deck" on "the pricing deck", "the
+    contract" on "the pricing deck and the contract") could be another deck
+    or half the item, so it proposes."""
     words = str(text or "").lower().split()
     if words and words[0] in _ITEM_FILLER:
         words = words[1:]
-    return bool(words) and words[-1] == item[-1] and all(w in item for w in words)
+    return bool(words) and [w for w in words if w not in _ITEM_FILLER] == list(item)
 
 
-def is_clean_report(statement, title, person: dict) -> bool:
+def is_clean_report(statement, title, person: dict, *, first_name_ok=True) -> bool:
     """cr1#751: ONE clean sentence, tested for what it is, not for what might
     be wrong with it. First person, simple past, the verb the row's own act,
     the object the row's item, the other person as a name in recipient
     position: "I sent Alex the deck", "I sent the deck to Alex Sample",
     "I called Alex about the renewal" on a row that says "about". Anything else
     is not clean: a month or a word that spells their name, a hedge, another
-    person's item, a name with more behind it, a different act."""
+    person's item, a name with more behind it, a different act.
+
+    `first_name_ok` False (cr1#903: somebody else on file shares their first
+    name) takes the first name alone out: only the whole name is the person."""
     past, item, about = _row_act_and_item(title, person)
     if not past or not item:
         return False
@@ -526,7 +587,7 @@ def is_clean_report(statement, title, person: dict) -> bool:
             rest = rest[:-len(when) - 1]
             break
     whole = _WS_RE.sub(" ", person["name"]).strip()
-    for name in (whole, whole.split()[0]):
+    for name in ((whole, whole.split()[0]) if first_name_ok else (whole,)):
         if rest.startswith(name + " "):
             after = rest[len(name) + 1:]
             if about:
@@ -547,6 +608,19 @@ def _people_on_file(workspace_root) -> dict:
         return {str(p["id"]): p for p in people if isinstance(p, dict) and p.get("id")}
     except Exception:  # noqa: BLE001 - no roster means nobody confirmed
         return {}
+
+
+def _first_name_shared(workspace_root, person: dict) -> bool:
+    """cr1#903: does anybody else on file have this person's first name? Then
+    "Alex" alone could be either of them. The owner is checked by
+    `two_person_meeting`. An unreadable roster shares nothing here; it
+    confirms nobody there, so the report proposes anyway."""
+    first = person["key"].split()[0]
+    for other in _people_on_file(workspace_root).values():
+        key = _identity(other)["key"]
+        if key and key != person["key"] and key.split()[0] == first:
+            return True
+    return False
 
 
 def _identity(person: dict) -> dict:
@@ -582,6 +656,13 @@ def _is_person(person: dict, *, name="", email="") -> bool:
     return " " in key and key == person["key"]
 
 
+def _unknown_address(email, person: dict, owner_id: dict) -> bool:
+    """cr1#903: an attendee address on file for neither of the two people is
+    not known to be either of them, whatever name it carries. A record with
+    no address is read by its whole name."""
+    return bool(email) and email not in person["emails"] and email not in owner_id["emails"]
+
+
 def two_person_meeting(workspace_root, attendee_records, person, *, user_names=(),
                        transcript_text="") -> bool:
     """The meeting was the owner and `person`, and nobody else: the attendee
@@ -606,6 +687,8 @@ def two_person_meeting(workspace_root, attendee_records, person, *, user_names=(
     for rec in records:
         name = str((rec or {}).get("name") or "")
         email = str((rec or {}).get("email") or "").strip().lower()
+        if _unknown_address(email, person, owner_id):
+            return False
         if _is_person(person, name=name, email=email):
             seen.add("person")
         elif (email in owner_id["emails"] if email and owner_id["emails"]
@@ -652,7 +735,9 @@ def tight_close_basis(statement_ctx: dict, event, *, statement: str, workspace_r
     mention elsewhere closes nothing, and neither does a dictation."""
     try:
         person = _other_person(event, workspace_root)
-        if (person and is_clean_report(statement, _row_title(event), person)
+        if (person and is_clean_report(
+                    statement, _row_title(event), person,
+                    first_name_ok=not _first_name_shared(workspace_root, person))
                 and two_person_meeting(workspace_root, attendee_records, person,
                                        user_names=user_names,
                                        transcript_text=transcript_text)
@@ -1106,6 +1191,31 @@ def match_statement_to_rows(statement: dict, rows, *, owner_id: str,
             "event": win.get("event")}
 
 
+def _one_tight_candidate(m: dict, rows, ctx, quote, *, workspace_root, attendee_records,
+                         user_names, transcript_text) -> dict:
+    """cr1#903: the score matcher found two rows at the bar, and the tight
+    gate passes exactly one of them: that row is the match. Before #903 the
+    shortened-item rule passed a short report ("the checklist") for the
+    longer row too, and #910's shared-sentence rule chose between them; with
+    the whole item required the short report fits one row only and would
+    otherwise close nothing and ask nothing. Anything else: `m` unchanged."""
+    try:
+        want = {c.get("commitment_id") for c in m.get("candidates") or []}
+        tight = [ev for ev in rows or [] if _row_id(ev) in want
+                 and tight_close_basis(ctx, ev, statement=quote, workspace_root=workspace_root,
+                                       attendee_records=attendee_records,
+                                       user_names=user_names, transcript_text=transcript_text)]
+        if len(tight) != 1:
+            return m
+        ev = tight[0]
+        cand = next(c for c in m["candidates"] if c.get("commitment_id") == _row_id(ev))
+        return {"status": "matched", "commitment_id": _row_id(ev), "score": cand.get("score", 0.0),
+                "shared": m.get("shared", 0), "title": _row_title(ev), "candidates": [],
+                "event": ev}
+    except Exception:  # noqa: BLE001 - no reading: ambiguous, as before
+        return m
+
+
 def own_word_closes_enabled(workspace_root=None) -> bool:
     """Is route 2 on for this workspace? Default ON, fail-to-ON — the act it
     gates carries a receipt and an `undo`, and the alternative to it is a
@@ -1203,6 +1313,10 @@ def plan_own_word_closes(workspace_root, *, transcript_text, source_ref,
                                   tz=tz)
         m = match_statement_to_rows(st, rows, owner_id=uid,
                                     workspace_root=workspace_root)
+        if dec is None and attendee_records and m["status"] == "ambiguous":
+            m = _one_tight_candidate(m, rows, ctx, st["quote"], workspace_root=workspace_root,
+                                     attendee_records=attendee_records,
+                                     user_names=user_names, transcript_text=transcript_text)
         row = {"quote": st["quote"], "verb": st["verb"],
                **{k: v for k, v in m.items() if k != "event"}}
         if dec is not None:
@@ -2076,8 +2190,11 @@ def apply_fact_closes(workspace_root, *, now_iso=None, plan=None,
                    "manual"):
             out["calendar_run"] = {"skipped": "recent"}
             raise _SkipCalendarLeg
+        # cr1#2387: this leg runs because the owner asked about somebody, so
+        # a run that did nothing at all writes no receipt
         cal_out = run_calendar_close_job(workspace_root, apply=True,
-                                         now_iso=now_iso, fired_via="manual")
+                                         now_iso=now_iso, fired_via="manual",
+                                         receipt_if_empty=False)
         if cal_out.get("status") == "skipped":
             # cr1#667 review: the calendar connector's close dial is off.
             # The leg did not run and says so, with the reason; it is never

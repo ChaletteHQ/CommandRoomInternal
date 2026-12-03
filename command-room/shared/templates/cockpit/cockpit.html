@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="olive">
+<html lang="en" data-look="olive">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -75,7 +75,7 @@
     --scrim: rgba(10, 16, 13, .35);   /* the drawer's backdrop, the same in both looks (cr1#1783: a token, not a rule's colour) */
     color-scheme: light;
   }
-  :root[data-theme="olive"] {
+  :root[data-look="olive"] {
     --bg: #111110; --surface: #1b1a17; --raise: #22211d; --line: #302e29; --ink: #f3efe6;
     --soft: #aaa498; --faint: #716c62; --go: #a9b67c; --need: #e08a6c; --info: #a9bbe8;
     --sug-soft: color-mix(in srgb, var(--sug) 10%, var(--surface));
@@ -240,7 +240,15 @@
   .thread { margin-top: 6px; }
   button.act.link { border: 0; padding: 2px 0; font-weight: 600; color: var(--ink-soft); }
   .thread .msg { border-left: 2px solid var(--rule); padding: 4px 0 4px 10px; margin-top: 6px; }
-  .thread details.earlier > summary { cursor: pointer; font-size: 13px; margin-top: 6px; color: var(--ink-2, var(--ink)); }
+  .thread details.earlier > summary { cursor: pointer; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; margin-top: 8px; color: var(--olive); }
+  .thread details.earlier > summary .n { font-weight: 400; letter-spacing: 0; color: var(--ink-soft); }
+  /* g30: one card per earlier message: sender, time right, a one-line preview; open, the whole message */
+  .thread details.emsg { background: var(--sheet); border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: 3px; padding: 5px 9px; margin-top: 6px; }
+  .thread details.emsg > summary { cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; font-size: 13px; }
+  .thread details.emsg .ew { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread details.emsg .et { color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
+  .thread details.emsg .ep { grid-column: 1 / -1; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread details.emsg[open] .ep { display: none; }
   .thread .msgbody { white-space: pre-wrap; font-size: 13px; max-height: 220px; overflow: auto; }
   .rfields { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 6px; font-size: 13px; color: var(--ink-2, var(--ink)); }
   .rfields input { width: 100%; box-sizing: border-box; font: 13px var(--font-sans); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); padding: 4px 6px; }
@@ -784,9 +792,10 @@
   .daytipmore { display: block; white-space: pre-line; }
   /* cr1#1591 section 4: the next meetings as a list, one line each, at most one action */
   .nextlist { margin-top: 4px; }
-  .nxtog { display: none; }   /* ruling 231: the Calendar's two toggles are a phone's only */
+  /* cr1#2406 (2): `button.` so these beat `button.xmore { display: block }`, which showed the phone's two toggles on a desktop */
+  button.nxtog { display: none; }   /* ruling 231: the Calendar's two toggles are a phone's only */
   /* ruling 246: a desktop shows the next five upcoming meetings, the rest behind its own "Show N more" */
-  .nxtogd { display: inline-block; margin: 4px 0; font-size: 13px; }
+  button.nxtogd { display: inline-block; margin: 4px 0; font-size: 13px; }
   #nextlist:not(.nxmoreopen) .nx.nxmored { display: none; }
   .nx { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .nx + .nx { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
@@ -886,8 +895,6 @@
   .needhead h2 { font: 600 16px var(--font-display); margin: 0; }
   .needhead .needn { margin-left: 8px; font: 600 13px var(--font-sans); color: var(--need-text); }
   .needhead .needn:empty { display: none; }
-  .needhead button.viewswitch { background: none; border: 0; padding: 0; font: 500 13px var(--font-sans); color: var(--go-text); cursor: pointer; }
-  .needhead button.viewswitch:hover { text-decoration: underline; text-underline-offset: 3px; }
   #focusrows .fr, #brieffirst .fr { grid-template-columns: minmax(0, 1fr) auto; }
   #focusrows .fr .fro, #brieffirst .fr .fro { grid-column: 1 / -1; }
   /* cr1#1644: Everything's Needs you rows, the first in the Do this first card; a chosen row is one line */
@@ -951,6 +958,25 @@
   .wkpart { font-size: 12.5px; }
   .pile .peffect { color: var(--ink-soft); }
   details.wkfold { margin-top: 14px; }
+  /* cr1#2211 (g77, g78): the work streams map */
+  .wsgroup { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 13px; color: var(--ink-soft); }
+  .wsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+  .wscard { background: var(--surface); border-radius: var(--card); padding: 12px 14px; min-width: 0; border-left: 2px solid transparent; }
+  .wscard.islate { border-left-color: var(--need); }
+  .wscard.on { background: var(--raise); }
+  .wscard .wlink { font-weight: 600; overflow-wrap: anywhere; }
+  .wscard .sub { margin-top: 4px; font-size: 13px; color: var(--ink-soft); }
+  .wscard .wsstand { margin-top: 8px; font-size: 13.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .wscard .wsmeta { margin-top: 6px; font-size: 12.5px; color: var(--ink-soft); }
+  .wscard .wsacts { margin-top: 10px; }
+  .wsopen { grid-column: 1 / -1; }
+  .wspage .wsph { margin: 12px 0 2px; font: 600 24px var(--font-display); }
+  .wscols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; margin-top: 14px; }
+  @media (max-width: 760px) { .wscols { grid-template-columns: 1fr; } }
+  .wsstandbox { background: var(--go-soft); border-left: 2px solid var(--go); padding: 10px 12px; margin-bottom: 14px; }
+  .wsstandbox .wsline { margin-top: 4px; }
+  .wsside { background: var(--surface); border-radius: var(--card); padding: 12px 14px; margin-bottom: 10px; }
+  .wstip { font: 400 13px var(--font-sans); margin-left: 6px; }
   details.wkfold summary { cursor: pointer; font: 600 16px var(--font-display); letter-spacing: -.01em; color: var(--ink); }
   .piles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; margin-top: 10px; }
   .pile { background: var(--surface); border-radius: var(--card); padding: 14px 16px; min-width: 0; }
@@ -1114,6 +1140,11 @@
   .plbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 6px; }
   button.wev.plan { background: var(--go-soft); box-shadow: none; border: 1px dashed var(--go); color: var(--go-text); cursor: grab; }
   button.wev.plan.prop { border-style: dotted; opacity: .85; }
+  /* g104, g106: where a block would land, inside the day's column: olive where it fits, the alarm colour and the reason where not */
+  .pdrop { position: absolute; left: 3px; right: 3px; z-index: 4; pointer-events: none; box-sizing: border-box; border: 2px dashed var(--go); background: var(--go-soft); color: var(--go-text); border-radius: var(--radius); padding: 1px 5px; font-size: 11.5px; font-weight: 600; overflow: hidden; }
+  .pdrop.no { border-color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); }
+  #weekgrid.placing .wkc { cursor: crosshair; }
+  .plplacing { margin: 0 0 8px; padding: 6px 10px; border-left: 2px solid var(--go); background: var(--go-soft); font-size: 13px; }
   .pghost { position: fixed; z-index: 50; width: 160px; box-sizing: border-box; pointer-events: none; border: 1px dashed var(--go); background: var(--go-soft); color: var(--go-text); border-radius: var(--radius); padding: 2px 6px; font-size: 12px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .jumpwords { display: inline-block; max-width: 100%; box-sizing: border-box; font-size: 12.5px; padding: 4px 8px; border: 1px dashed var(--line); border-radius: var(--radius); user-select: all; -webkit-user-select: all; overflow-wrap: anywhere; }
 
@@ -1174,18 +1205,21 @@
   .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 28px; align-items: start; margin-bottom: 26px; }
   .split > * { min-width: 0; }
   .irs { max-height: 72vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
-  .iday { font-size: 12px; color: var(--ink-soft); padding: 10px 10px 4px; }
-  button.ir { display: grid; grid-template-columns: 15px minmax(0, 140px) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; text-align: left; font-size: 14px; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius); padding: 8px 10px; cursor: pointer; }
+  /* g29 (handoff 4.5): the group label in 11 px caps, olive, its count beside it in secondary text */
+  .iday { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; color: var(--olive); padding: 10px 10px 4px; }
+  .iday .n { font-weight: 400; letter-spacing: 0; color: var(--ink-soft); margin-left: 4px; }
+  /* g26 (handoff 4.6, Less density): [lead 20] [sender 124] [body: the subject over the read, which wraps and is never cut] [meta 64: the time] */
+  button.ir { display: grid; grid-template-columns: 20px minmax(0, 124px) minmax(0, 1fr) 64px; gap: 1px 8px; align-items: start; text-align: left; font-size: 14px; line-height: 1.32; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); border-radius: 0; padding: 5px 10px; cursor: pointer; }
   button.ir:hover { background: var(--surface); }
   button.ir[aria-selected="true"] { background: var(--raise); box-shadow: inset 3px 0 0 var(--go); }
   button.ir.cleared { opacity: .5; }
   /* cr1#1644: a line set aside is one line, with its Undo beside it */
   .irc { display: flex; align-items: center; gap: 4px; }
   .irc button.ir.chosen { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 10px; opacity: 1; font-size: 13.5px; color: var(--ink-soft); }
-  .ir .idot { width: 8px; height: 8px; border-radius: 50%; }
+  .ir .idot { grid-column: 1; grid-row: 1 / span 2; justify-self: center; margin-top: 5px; width: 8px; height: 8px; border-radius: 50%; }
   .ir .idot.need { background: var(--need); }
   /* ruling 246 (1): the need icon in the dot's place, 15 px; its label is the hover title; a line that needs the owner keeps the alarm colour */
-  .ir .idot.ineed { width: 15px; height: 15px; border-radius: 0; background: none; color: var(--ink-soft); display: inline-flex; }
+  .ir .idot.ineed { margin-top: 1px; width: 15px; height: 15px; border-radius: 0; background: none; color: var(--ink-soft); display: inline-flex; }
   .ir .idot.ineed.need { background: none; color: var(--need-text); }
   .ineed svg { width: 15px; height: 15px; display: block; }
   .pane .pneed { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); margin: 2px 0 4px; }
@@ -1193,10 +1227,11 @@
   /* ruling 246 (2): a small app logo for the source, only on a seat with more than one */
   .isrc { display: inline-flex; vertical-align: -2px; margin-right: 5px; }
   .isrc svg { width: 13px; height: 13px; display: block; }
-  .ir .iwho { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ir .isub { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ir .iwhen { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
-  .ir .iread { grid-column: 2 / -1; font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ir .iwho { grid-column: 2; grid-row: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ir .isub { grid-column: 3; grid-row: 1; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ir .iwhen { grid-column: 4; grid-row: 1; justify-self: end; text-align: right; font-size: 12px; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ir .iread { grid-column: 3 / 5; grid-row: 2; font-size: 13px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
+  .ir .iread:empty { display: none; }
   .ir .iread.need, .pane .pread.need { color: var(--red); }
   /* cr1#2222: what Command Room wrote is in its one colour (--ai): the line saying what it did on each
      page, its read of each message (a "Needs you" read keeps the red), prep briefs, and what it suggests */
@@ -1238,6 +1273,7 @@
   }
   @media (max-width: 740px) {
     body { padding-bottom: 40px; }
+    button.ir { grid-template-columns: 20px minmax(0, 88px) minmax(0, 1fr) 52px; padding: 5px 4px; }   /* g26: the sender column gives way first, so the subject and its read keep their room */
     .page { padding-left: var(--gutter); padding-right: var(--gutter); }
     .today3 { grid-template-columns: minmax(0, 1fr); column-gap: 36px; row-gap: 28px; }
     .tside { grid-template-columns: minmax(0, 1fr); }
@@ -1294,8 +1330,8 @@
     #hubgreet { display: none; }
     /* ruling 231 (the owner, 2026-11-30; amends 128n for phones only): Calendar first, the next three meetings with
        "Show N more", the meetings already over folded; then Urgent, then To do, then the rest as 128n has them */
-    .nxtog { display: inline-block; margin: 4px 0; font-size: 13px; }
-    .nxtogd { display: none; }   /* ruling 246: the desktop's toggle; a phone has its own at three */
+    button.nxtog { display: inline-block; margin: 4px 0; font-size: 13px; }
+    button.nxtogd { display: none; }   /* ruling 246: the desktop's toggle; a phone has its own at three */
     #nextlist:not(.nxmoreopen) .nx.nxmore { display: none; }
     #nextlist:not(.nxpastopen) .nx.over { display: none; }
     .tmid > * { order: 2; }
@@ -1471,8 +1507,8 @@
     <!-- R3c-4 (S3c 5.8; S4 5.16): the Clean up line's own slot at To do's head, one line held, empty until S4-8 fills it -->
     <div class="cleanupslot" id="cleanupslot"></div>
     <div id="todaymid">
-    <!-- cr1#1591 B4: one heading, one count (the day's needs-you number), one quiet switch to Everything and back -->
-    <div class="needhead"><h2 id="needhead">Needs you<span class="needn" id="needN"></span></h2><span id="todayseg"><button type="button" class="viewswitch" data-tview="all" title="Show everything open, not only what needs you now">Show all open</button></span></div>
+    <!-- cr1#1591 B4: one heading, one count (the day's needs-you number); #2215 (owner): no switch, Today is one page -->
+    <div class="needhead"><h2 id="needhead">Needs you<span class="needn" id="needN"></span></h2></div>
     <div id="todayFocus">
       <div id="focusrows"></div>
       <div class="fquiet" id="focusquiet"></div>
@@ -1759,7 +1795,7 @@
   // cr1#1634 review: the page is published through a document skeleton that
   // may not keep the html tag's look, so with no look stored this script
   // sets Black Olive first, before anything is drawn, and saves nothing.
-  try { var bootLook = null; try { bootLook = localStorage.getItem("hub.theme"); } catch (e) {} if (bootLook !== "day" && bootLook !== "paper") document.documentElement.setAttribute("data-theme", "olive"); } catch (e) {}
+  try { var bootLook = null; try { bootLook = localStorage.getItem("hub.theme"); } catch (e) {} if (bootLook !== "day" && bootLook !== "paper") document.documentElement.setAttribute("data-look", "olive"); } catch (e) {}
   var CFG = {
     server: {{TRIGGER_SERVER_JSON}},
     basename: {{WORKSPACE_BASENAME_JSON}},
@@ -2047,8 +2083,8 @@
   var fmtWhen = function (iso) { if (!iso) return ""; var d = new Date(iso); if (isNaN(d)) return ""; return d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }); };
   // cr1#1743: Today's meeting times on the workspace's clock (the today feed's week `tz`, else the
   // board's), so a browser set to another zone reads the workspace's hours; the browser's own where no
-  // zone is named. Inbox, status lines and the Week grid keep fmtTime / fmtWhen (the grid places its
-  // blocks by this browser's hours, so its labels stay on the same clock).
+  // zone is named. Inbox and status lines keep fmtTime / fmtWhen; the Week grid reads the same clock through
+  // wkDay / wkHrs / wkAt (its placing and its labels together, cr1#1743).
   function wsZone() {
     var z = S && S.today && S.today.week ? S.today.week.tz : null;
     if (!(typeof calZoneOk === "function" && calZoneOk(z))) z = S && S.board ? S.board.tz : null;
@@ -2610,9 +2646,19 @@
   // look is the default, set on the page's html tag and pressed in the markup;
   // only a stored Day (or the old "paper") turns the page to Day, and a plain
   // boot stores nothing.
+  // cr1#2406 (1): the look is the page's own attribute, `data-look`. The page that
+  // shows the Hub can write `data-theme` ("light" / "dark") on the html tag when the
+  // window comes back, which dropped the dark tokens keyed on it; nothing here
+  // reads or writes `data-theme` now. A return (pageshow, visible) puts the
+  // stored look back on the tag as well.
+  // Office review B4 on #2447 (N1): with storage blocked, the look chosen in this session is the one put back
+  var lookNow = "";
+  function lookStored() { try { return localStorage.getItem("hub.theme"); } catch (e) { return null; } }
+  function lookAgain() { var v = lookStored() || lookNow; document.documentElement.setAttribute("data-look", v === "day" || v === "paper" ? "day" : "olive"); }
   function setTheme(name) {
     name = name === "day" || name === "paper" ? "day" : "olive";
-    document.documentElement.setAttribute("data-theme", name);
+    lookNow = name;
+    document.documentElement.setAttribute("data-look", name);
     var looks = document.querySelectorAll("button[data-look]");
     for (var i = 0; i < looks.length; i++) looks[i].setAttribute("aria-pressed", looks[i].getAttribute("data-look") === name ? "true" : "false");
     // A new key (cr1#731): the old one held Ink as everyone's default.
@@ -2624,6 +2670,8 @@
   $("missSave").addEventListener("auxclick", problemChat);
   if ($("missTop")) { $("missTop").addEventListener("click", problemTop); $("missTop").addEventListener("auxclick", problemTop); }
   $("lookrow").addEventListener("click", function (ev) { var b = ev.target.closest("button[data-look]"); if (b) setTheme(b.getAttribute("data-look")); });
+  window.addEventListener("pageshow", lookAgain);
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") lookAgain(); });
 
   // ---- status lights -------------------------------------------------------
   // S1-P11 (S1 5.10, 5.11): the page no longer paints the update's light. Its
@@ -4269,6 +4317,7 @@
   // storage, or on the first look, the strip counts from the start of today.
   var DONE_MARK = "cr.hub.doneSeen";
   var DONE_ORDER = ["closed", "drafted", "meetings", "filed", "reminders", "filtered"];
+  var DONE_HOW_EVIDENCE = "Closed on evidence", WKL_DONE_BY_YOU = "Done by you";   // cr1#2221
   function doneMark(asOf) {
     // {seen: the newest feed shown, prev: the one before it, shown: the visit
     // that showed it}; answers prev. cr1#1017 behaviour 4: a later visit (a
@@ -4313,7 +4362,9 @@
     // Where it came from, in a word, like the thread panel (C3): never a
     // pointer or a record number on the page.
     var src = r.source || {}, from = src.word ? fromWords(src.word) : "";
-    return '<div class="sub">' + [esc(showTitle(r.title)), esc(fmtWhen(r.ts)), r.thread ? "to " + esc(r.thread) : "", from].filter(Boolean).join(" · ") + "</div>";
+    // cr1#2221: a close Command Room made on evidence says so (the owner's own Done never reaches this strip)
+    var how = r.how === "evidence" ? '<span class="tag">' + esc(DONE_HOW_EVIDENCE) + "</span>" : "";
+    return '<div class="sub">' + [esc(showTitle(r.title)), esc(fmtWhen(r.ts)), r.thread ? "to " + esc(r.thread) : "", from].filter(Boolean).join(" · ") + how + "</div>";
   }
   function renderDone() {
     var el = $("donestrip"), d = S.plate && S.plate.done, kinds = (d && d.kinds) || {};
@@ -4776,7 +4827,7 @@
         // cr1#679: an open brief stays open when the page redraws.
         // cr1#1283: the prep state reads in words on every row, before any press.
         // A block of the owner's own time (cr1#1293's `solo`) is time, not a meeting: no prep state.
-        var prep = isBlock(m) ? '<span class="tag">Time blocked</span>' : (m.prep && held) ? '<span class="tag ok">Prep ready</span>' + (m.prep_text && !m.prep_parts ? '<button class="act" data-prep="' + i + '" data-prepkey="' + esc(pk) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide prep" : "Open prep") + "</button>" : "") : '<span class="tag">No prep yet</span>';
+        var prep = isBlock(m) ? '<span class="tag">Time blocked</span>' : (m.prep && held) ? '<span class="tag ok">Prep ready</span>' + (m.prep_text && !m.prep_parts ? '<button class="act" data-prep="' + i + '" data-prepkey="' + esc(pk) + '" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide prep" : "Open prep") + "</button>" : "") : m.prep_missing_line ? '<span class="tag err">Prep failed</span>' : '<span class="tag">No prep yet</span>';
         var when = m.all_day ? "All day" : wsWhen(m.start);
         var ended = i === endedAt;
         // cr1#1758: what the live calendar says of this row. A meeting it no
@@ -4788,6 +4839,8 @@
         else if (live && m.live === "new" && !isBlock(m)) prep = '<span class="tag">New</span>' + prepOneHtml(m);
         else if (live && m.live === "moved") prep = '<span class="tag">' + esc(tlMovedLine(m) || live) + "</span>" + prep;
         h += '<div class="row' + (ended ? " ended" : "") + (off ? " off" : "") + riseClass("m" + (m.start || "") + m.title) + '" style="animation-delay:' + (i * 90) + 'ms"><span class="tm">' + esc(m.all_day ? "All day" : wsTime(m.start)) + '</span><div class="main"><div class="title">' + (ended ? "Just ended: " : "") + esc(showTitle(m.title, { kind: "meeting" })) + (m.calendar === "personal" ? '<span class="tag">personal</span>' : "") + calendarTag(m) + '</div><div class="sub">' + esc(when) + (m.place ? " · " + esc(m.place) : "") + (who ? "" : meetingWith(m)) + "</div></div>" + (who ? '<div class="lwho">' + who + "</div>" : "") + "<div class=\"acts\">" + prep + (off ? "" : calendarActs(m, ended)) + "</div></div>"
+          // cr1#1466 F-6: a meeting whose prep failed says why, in the feed's closed line
+          + (!m.prep && m.prep_missing_line && !isBlock(m) && !off ? '<div class="quiet prepmiss">' + esc(m.prep_missing_line) + "</div>" : "")
           + (m.prep_text && held && !off ? '<div class="prepbox' + (open ? " on" : "") + '" id="prep-' + i + '">' + prepHtml(m.prep_text) + "</div>" : "");
       });
     } else if (!t && isRunning("prep")) h = skeletons(3);
@@ -5370,10 +5423,27 @@
     })
       .map(function (c) { return { id: "", typed: c, title: (c.input && c.input.title) || c.title || "", due: "", picked: true }; });
   }
+  // cr1#2406 (3): a Done or Drop that has landed (applied, or already so) after the list a row came from was
+  // built keeps the row off Today, so it never comes back open between the Update that applied it and the next
+  // read; a list built after it decides (landedSince, as cr1#1644 does for folded rows)
+  // Office review B4 on #2447 (N2): one map per list drawn, the latest landed Done or Drop by item
+  function fxLandedBy() {
+    var by = {};
+    (S.choices || []).forEach(function (c) {
+      if (!(c.kind === "commitment" && c.applied && (c.action === "done" || c.action === "drop"))) return;
+      var k = String(c.n), w = by[k];
+      if (!w || String(c.applied_at || "") >= String(w.applied_at || "")) by[k] = c;
+    });
+    return by;
+  }
+  function fxLanded(by, id, feed) {
+    var w = by[String(id)];
+    return !!(w && typeof landedSince === "function" && landedSince(w, feed));
+  }
   function fxFocusRows() {
-    var f = S.focus, rows = f && f.ok !== false && Array.isArray(f.rows) ? f.rows.slice() : [], ov = fxOverlay(), seen = {};
+    var f = S.focus, rows = f && f.ok !== false && Array.isArray(f.rows) ? f.rows.slice() : [], ov = fxOverlay(), seen = {}, landed = fxLandedBy();
     if (fxOldDay(f)) rows = rows.map(fxDated);
-    rows = rows.filter(function (r) { seen[String(r.id)] = true; return ov[String(r.id)] !== false && (!fxClosing(r.id) || tdKeeps(r.id) || !!fxDoneWait(r.id)); });
+    rows = rows.filter(function (r) { seen[String(r.id)] = true; return ov[String(r.id)] !== false && !fxLanded(landed, r.id, f) && (!fxClosing(r.id) || tdKeeps(r.id) || !!fxDoneWait(r.id)); });
     Object.keys(ov).forEach(function (id) {
       if (ov[id] !== true || seen[id] || (fxClosing(id) && !fxDoneWait(id))) return;
       var r = fxFind(id); rows.push({ id: id, title: r ? r.title : (titleOf(id) || ""), due: r ? r.due || "" : "", late: !!(r && r.late), due_today: fxDueToday(r), picked: true, who: r ? r.who || "" : "", origin: r && r.origin, waiting: true });
@@ -5382,7 +5452,17 @@
     // the feed's own order (the owner's drag order) inside each group.
     var first = rows.filter(function (r) { return r.late || r.due_today; }), added = rows.filter(function (r) { return !(r.late || r.due_today); });
     first = first.filter(function (r) { return r.late; }).concat(first.filter(function (r) { return !r.late; }));
-    return first.concat(added).concat(fxTypedRows());
+    return first.concat(added).map(fxHeldMark).concat(fxTypedRows());
+  }
+  // Office review B4 on #2424 (S1): where the list's verdict holds a row's title (`th`), the title the older feeds
+  // carry is dropped at the row's source, so every place the row draws (the row, the opened item, search, the
+  // reminder clock, the chat link) shows the held title, never the older words. A row the list lacks is unchanged.
+  function fxHeldMark(r) {
+    var L = r && !r.typed && r.id ? tdListRow(r.id) : null;
+    if (!L || !L.th) return r;
+    var c = {}; for (var k in r) c[k] = r[k];
+    c.title = ""; c.th = true; c.title_held = true;
+    return c;
   }
   function fxInFocus(id) {
     var ov = fxOverlay(), k = String(id);
@@ -5391,10 +5471,11 @@
   }
   function fxDueKey(r) { return r.late ? "late" : r.due_today ? "today" : r.due ? "later" : "none"; }
   function fxAllRows() {
-    var a = S.allopen, rows = a && a.ok !== false && Array.isArray(a.rows) ? a.rows : [], q = String(fxState().q || "").trim().toLowerCase();
+    var a = S.allopen, rows = a && a.ok !== false && Array.isArray(a.rows) ? a.rows : [], q = String(fxState().q || "").trim().toLowerCase(), landed = fxLandedBy();
     if (fxOldDay(a)) rows = rows.map(fxDated);
-    rows = rows.filter(function (r) { return !fxClosing(r.id) || tdKeeps(r.id) || !!fxDoneWait(r.id); });
-    if (q) rows = rows.filter(function (r) { return [r.title, r.who, r.where].join(" ").toLowerCase().indexOf(q) >= 0; });
+    rows = rows.filter(function (r) { return !fxLanded(landed, r.id, a) && (!fxClosing(r.id) || tdKeeps(r.id) || !!fxDoneWait(r.id)); }).map(fxHeldMark);
+    // g22: the joined person and work stream are searched too; a row the list holds is searched by its words only
+    if (q) rows = rows.filter(function (r) { var ww = fxWhoWhere(r); return [r.title, ww.who, ww.where].join(" ").toLowerCase().indexOf(q) >= 0; });
     return rows;
   }
   // The bolt (S3 5.10, owner rulings A4 and A9; cr1#1893 PB6) replaces the
@@ -5418,8 +5499,31 @@
       + '" aria-label="' + rfText(name) + '" title="' + rfText(name + ". Its due date does not change.") + '">' + glyph + "</button>";
   }
   function fxTags(r) {
+    var ww = fxWhoWhere(r);
     return (r.late ? '<span class="tag err late">Late</span>' : r.due_today ? '<span class="tag due">Due today</span>' : r.due ? '<span class="tag">' + esc("due " + fmtDate(r.due)) + "</span>" : "")
-      + (r.who ? '<span class="sub" title="' + esc(r.who) + '">' + esc(r.who) + "</span>" : "") + (r.where ? '<span class="sub" title="' + esc(r.where) + '">' + esc(r.where) + "</span>" : "");
+      + (ww.who ? '<span class="sub fxwho" title="' + esc(ww.who) + '">' + esc(ww.who) + "</span>" : "") + (ww.where ? '<span class="sub fxwhere" title="' + esc(ww.where) + '">' + esc(ww.where) + "</span>" : "");
+  }
+  // ---- g22 (S3c 5.2, 5.3, section 6): Today's rows name their people and work stream by id ----
+  // Once feed/list and the people table are both read (wkListOn, g58), a Focus or All open row is joined to its
+  // feed/list row by commitment id: the person slot is Work's own words (wklPersonById: "{name} owes you",
+  // "you owe {name} +N", "Someone on file", "Needs your call"), the work stream the list row's `tsn`. The list's
+  // verdict wins over the older feeds' bare `who`: a row with anyone hidden (`ph`), a held title (`th`) or an
+  // unread table names nobody and no stream. A row the list lacks (or before both documents are read) keeps
+  // its own `who` and `where`, never dropped (S3c 5.2). Reads only; one map per pair of documents.
+  function tdListRow(id) {
+    if (id == null || id === "" || typeof wkListOn !== "function" || !wkListOn()) return null;
+    var c = S.tdListBy;
+    if (!c || c.l !== S.wlist || c.t !== S.ptable) {
+      c = S.tdListBy = { l: S.wlist, t: S.ptable, by: {} };
+      wkListRows().forEach(function (x) { c.by[x.id] = x; });   // Work's one swap point (wkListOn holds, so feed/list)
+    }
+    return c.by[String(id)] || null;
+  }
+  function fxWhoWhere(r) {
+    var L = r && !r.typed ? tdListRow(r.id) : null;
+    if (!L) return { who: String((r && r.who) || ""), where: String((r && r.where) || "") };
+    var p = wklPersonById(L);
+    return { who: p ? String(p.name || "") : "", where: String(L.tsn || "") };   // a held title's tsn is already "" (wkRowsFromList)
   }
   // A row's source line: its own, else the one Focus or the plate holds for the
   // same item; `undefined` when no list on the page carries one for it.
@@ -5490,7 +5594,7 @@
       h += '<div class="row ivrow" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '">';
       if (idw) {
         var note = idw.input && idw.input.note, why = !note && fxCanDelete(idw) ? '<button type="button" class="act" data-fx-reason="' + esc(id) + '">Add a reason</button>' : "";
-        h += '<div class="cfold">' + chosenLine("Done", showTitle(idw.title || r.title), note ? "with your reason" : "", undoBtn(idw, "Take this back before it reaches your book") + why)
+        h += '<div class="cfold">' + chosenLine("Done", showTitle(r.title_held ? "" : idw.title || r.title), note ? "with your reason" : "", undoBtn(idw, "Take this back before it reaches your book") + why)
           + (fxState().done === id ? fxReasonBox(id) : "") + "</div>";
       } else {
         h += '<div class="acts ivacts"><button type="button" class="act primary" data-fx-check="' + esc(id) + '">Done</button>' + (typeof fxClock === "function" ? fxClock(id, r.title) : "") + boltBtn({ kind: "commitment", id: id, where: ivWhere }) + "</div>";
@@ -5502,7 +5606,7 @@
       h += "</div>" + fxSourceBox(r);
       var pr = typeof plateRowOf === "function" ? plateRowOf(id) : null;
       if (pr && (pr.chase || pr.chase_note) && typeof chaseBox === "function") h += '<h3 class="ivh">Chase</h3>' + chaseBox(pr);
-      else if (typeof jumpLink === "function" && typeof itemText === "function") {
+      else if (!r.title_held && typeof jumpLink === "function" && typeof itemText === "function") {   // a held title opens no chat (S3c section 6)
         var o = fxOriginOf(r);
         h += '<div class="parts ivchat">' + jumpLink(itemText(r.title, o && o.source), "Open in chat") + "</div>";
       }
@@ -5530,7 +5634,7 @@
     if (dw) {
       var note = dw.input && dw.input.note, why = !note && fxCanDelete(dw) ? '<button type="button" class="act" data-fx-reason="' + esc(id) + '">Add a reason</button>' : "";
       return '<div class="row one chosenrow fxrow fxdonefold" data-row="' + esc(id) + '" data-fx-row="' + esc(id) + '"' + tdHoldOf(id) + '><div class="cfold">'
-        + chosenLine("Done", showTitle(dw.title || r.title), note ? "with your reason" : "", undoBtn(dw, "Take this back before it reaches your book") + why)
+        + chosenLine("Done", showTitle(r.title_held ? "" : dw.title || r.title), note ? "with your reason" : "", undoBtn(dw, "Take this back before it reaches your book") + why)
         + (st.done === id ? fxReasonBox(id) : "") + "</div></div>";
     }
     if (fxClosing(id) && tdKeeps(id)) return '<div class="row one fxrow tdheld" data-fx-row="' + esc(id) + '"' + tdHoldOf(id) + ' aria-hidden="true"></div>';
@@ -5676,6 +5780,7 @@
     var force = arguments[0] === true;  // the owner's own press on the view draws at once
     if (S.itemOpen && typeof renderItemView === "function") renderItemView();   // #2216: an open item follows its presses
     var body = $("todoBody"); if (!body) return;
+    if (typeof renderCleanLine === "function") renderCleanLine();   // g1: the Clean up line at To do's head
     var view = $("fxview");
     // .hhtodos: the one-line row's rules the to-dos had (the right column's), copied twin for twin.
     // cr1#1859: never .tside, whose 741-1259px two-column rule split All open into half-width rows.
@@ -5710,6 +5815,13 @@
     if (fxCanDelete(c)) { undoChoice(c.id); return; }
     saveChoice({ kind: "focus", src: "hub", n: String(c.n || ""), commitment_id: String(c.commitment_id || c.n || ""), action: "undo", back_of: c.id, title: c.title || "" });
   }
+  // Office review B4 on #2436 (nit 1): the title a press saves with its choice; a row the list
+  // holds as held (th) saves none, so the older feeds' words never ride into the choice
+  function fxSaveTitle(id, given) {
+    var L = typeof tdListRow === "function" ? tdListRow(id) : null;
+    if (L && L.th) return "";
+    return given != null && given !== "" ? String(given) : titleOf(id) || (fxFind(id) || {}).title || "";
+  }
   function fxAdd(id, title) {
     fxPick(id, title).then(function (c) { if (c) toast("Added to Focus", function () { fxUndoPress(c); }); });
   }
@@ -5731,7 +5843,7 @@
     });
   }
   function fxDropIt(id) {
-    saveChoice({ kind: "commitment", src: "commitment-triage", n: id, action: "drop", title: titleOf(id) || (fxFind(id) || {}).title || "" })
+    saveChoice({ kind: "commitment", src: "commitment-triage", n: id, action: "drop", title: fxSaveTitle(id) })
       .then(function (c) { if (c) toast("Dropped", function () { if (fxCanDelete(c)) undoChoice(c.id); else saveChoice({ kind: "commitment", src: "commitment-triage", n: id, action: "reopen", title: c.title || "" }); }); });
   }
   // A box whose words are kept in the view's state is not "text not yet saved"
@@ -5757,7 +5869,7 @@
     var st = fxState();
     if (fxDoneWait(id)) return;   // one press, one Done
     st.done = ""; st.note = ""; if (typeof heldDrop === "function") heldDrop(id + ":done");
-    saveChoice({ kind: "commitment", src: "commitment-triage", n: id, action: "done", title: titleOf(id) || (fxFind(id) || {}).title || "", input: null })
+    saveChoice({ kind: "commitment", src: "commitment-triage", n: id, action: "done", title: fxSaveTitle(id), input: null })
       .then(function (c) { if (c) toast("Marked done", function () { fxUndoDone(c); }); });
   }
   // "Add a reason": the note goes on the waiting press itself, while no run holds it
@@ -5780,9 +5892,9 @@
     if ((v = b.getAttribute("data-fx-view"))) { st.view = v; st.page = 1; try { localStorage.setItem("hub.todo.view", v); } catch (e) {} renderTodo(true); return; }
     if ((v = b.getAttribute("data-fx-star"))) {
       var id = v.split(":").slice(1).join(":"), r = fxFind(id) || {};
-      if (fxInFocus(id)) fxOut(id, r.title); else fxAdd(id, r.title); return;
+      if (fxInFocus(id)) fxOut(id, fxSaveTitle(id, r.title)); else fxAdd(id, fxSaveTitle(id, r.title)); return;
     }
-    if ((v = b.getAttribute("data-fx-out"))) { fxOut(v, (fxFind(v) || {}).title); return; }
+    if ((v = b.getAttribute("data-fx-out"))) { fxOut(v, fxSaveTitle(v, (fxFind(v) || {}).title)); return; }
     if ((v = b.getAttribute("data-fx-dropit"))) { fxDropIt(v); return; }
     if ((v = b.getAttribute("data-fx-dismiss"))) { if (typeof undoChoice === "function") undoChoice(v); return; }
     if ((v = b.getAttribute("data-fx-check"))) { fxMarkDone(v); return; }
@@ -5856,7 +5968,7 @@
     if ((kind === "urgent" || kind === "pfollow") && id && title) { fxTyped(title); return; }
     if (kind !== "commitment" || !id) return;
     if (fxInFocus(id)) { toast("Already in Focus"); return; }
-    fxAdd(id, (fxFind(id) || {}).title || title);
+    fxAdd(id, fxSaveTitle(id, (fxFind(id) || {}).title || title));
   });
   document.addEventListener("pointercancel", function () { if (fxDrag) { fxDrag.src.removeAttribute("aria-grabbed"); if (fxDrag.on) hhDragOn = false; } fxDrag = null; });
   // A native drag would cancel the pointer drag above (review round 1 of #1823,
@@ -6882,11 +6994,16 @@
     if (ed.people || ed.subject) d.edited = true; else delete d.edited;
     return d;
   }
-  // Gap 13: a reply with no run draft gets one in the owner's voice on a press ("Draft in my voice"):
+  // Gap 13: a reply with no run draft gets one in the owner's voice on a press ("Quick reply", cr1#1841; it was "Draft in my voice"):
   // the page's voice-draft function (pwDraft, keep: false) writes the words into the box and nothing
   // else; nothing is saved, drafted in the mailbox or sent until the owner's own presses. The sender
   // must be on file (pwRecipients' rule); held lines never get one. One call at a time per line.
-  var IB_VDRAFT_DONE = "Drafted in your voice. Read it through; nothing is sent until you press Send twice.";
+  // cr1#1841: two named kinds of draft. A quick reply is the page's own (seconds, this message only); a deep reply is
+  // the one the Inbox run wrote (the whole thread and the workspace's notes). Each says which it is.
+  var IB_QUICK_LINE = "Quick reply: written in seconds from this message only";   // the owner's card, cr1#1841
+  var IB_VDRAFT_DONE = IB_QUICK_LINE + ". Read it through; nothing is sent until you press Send twice.";
+  var IB_DEEP_LINE = "Deep reply: written by your morning run from the whole thread and your notes";   // the owner's card, cr1#1841
+  var IB_QUICK_LABEL = "Quick reply";
   var IB_VDRAFT_TYPED = "A draft is ready, but you had started typing, so your words were kept.";
   function ibVoiceAddr(it) { return bareAddr((it && (it.addr || it.sender)) || senderOf(it)); }
   function ibVoicePerson(addr) {
@@ -6894,15 +7011,17 @@
     (((S.people || {}).people) || []).some(function (p) { if (p && p.id && [p.email].concat(p.emails || []).some(function (e) { return lowerOf(e) === a; })) { hit = p; return true; } return false; });
     return hit;
   }
+  // cr1#1841: a quick draft never replaces a deep one; a row the run drafted is not offered one
+  function ibDeepOf(it) { return !!(it && it.draft && String(it.draft.body || "").trim()); }
   function ibVoiceBtn(it, attr) {
     var st = (S.vdraft || {})[ikey(it)];
-    if (typeof pwDraft !== "function") return "";
-    return '<button class="act" ' + attr + '="vdraft" data-n="' + esc(it.n) + '"' + (st === "busy" ? " disabled" : "") + ' title="Claude writes a reply in your voice into the box. Nothing is sent.">' + (st === "busy" ? "Writing" : "Draft in my voice") + "</button>";
+    if (typeof pwDraft !== "function" || ibDeepOf(it)) return "";
+    return '<button class="act" ' + attr + '="vdraft" data-n="' + esc(it.n) + '"' + (st === "busy" ? " disabled" : "") + ' title="A quick reply: Claude writes one in your voice from this message only, into the box, in seconds. Nothing is sent.">' + (st === "busy" ? "Writing" : IB_QUICK_LABEL) + "</button>";
   }
   function ibVoiceNote(it) { var st = (S.vdraft || {})[ikey(it)]; return st && st !== "busy" && st.line ? '<div class="sub"><span class="tag ' + (st.ok ? "ok" : "wait") + '">' + esc(st.line) + "</span></div>" : ""; }
   function ibVoiceDraft(it) {
     var k = ikey(it); S.vdraft = S.vdraft || {};
-    if (!it || S.vdraft[k] === "busy" || typeof pwDraft !== "function") return;
+    if (!it || S.vdraft[k] === "busy" || typeof pwDraft !== "function" || ibDeepOf(it)) return;
     if (typeof ibPressClear === "function" && !ibPressClear(it)) { var why = typeof ibPressLine === "function" ? ibPressLine(it) : ""; S.vdraft[k] = { line: why || pwLine("wall") }; renderInbox(); return; }
     var addr = ibVoiceAddr(it), p = ibVoicePerson(addr);
     if (!p) { S.vdraft[k] = { line: pwLine("not_on_file") }; renderInbox(); return; }
@@ -6983,8 +7102,10 @@
   // confirmed reply must never go into another thread.
   var SEND_HOLD_MS = 10000;
   var SEND_HOLD_UNDONE_LINE = "Not sent. Your text is kept.";
+  var SEND_HOLD_UNANSWERED_LINE = "Not answered.";   // g45
   var SEND_HOLD_EDITED_LINE = "Not sent: you changed the reply. Press Send again to send it.";
   var SEND_HOLD_RELOAD_LINE = "The page reloaded while a send was waiting, so nothing was sent. Press Send again to send it.";
+  var SEND_HOLD_RELOAD_RSVP_LINE = "The page reloaded while an answer was waiting, so nothing was answered. Press again to answer it.";   // g45 (review N1)
   var SEND_HOLD_REREAD_LINE = "The inbox refreshed while the send waited, so nothing was sent. Press Send again.";
   var SEND_HOLD_STORE = "hub.sendhold." + String((typeof CFG !== "undefined" && CFG && CFG.basename) || ""), SEND_HOLD_MARK_MAX_MS = 24 * 3600000;
   function holdMarks() {
@@ -7030,12 +7151,13 @@
   function sendUnhold(k, line) {
     var h = S.sendHold && S.sendHold[k]; if (!h) return false;
     clearTimeout(h.timer); delete S.sendHold[k]; holdMark(k, false); h.redraw();
-    banner(line || SEND_HOLD_UNDONE_LINE);
+    banner(line || (String(k).indexOf("rsvp:") === 0 ? SEND_HOLD_UNANSWERED_LINE : SEND_HOLD_UNDONE_LINE));
     return true;
   }
   function holdHtml(k) {
-    return '<span class="tag wait" data-holdn="' + esc(k) + '">' + esc("Sending in " + holdLeft(k)) + "</span>" +
-      '<button class="act undo" type="button" data-sendundo="' + esc(k) + '" title="Stop this send; nothing goes">Undo</button>';
+    var rsvp = String(k).indexOf("rsvp:") === 0;   // g45: an invitation's answer waits the same way
+    return '<span class="tag wait" data-holdn="' + esc(k) + '">' + esc((rsvp ? "Answering in " : "Sending in ") + holdLeft(k)) + "</span>" +
+      '<button class="act undo" type="button" data-sendundo="' + esc(k) + '" title="' + (rsvp ? "Stop this answer; nothing goes" : "Stop this send; nothing goes") + '">Undo</button>';
   }
   // ---- cr1#2219: Forward from the reader (route A, Coord M30 2026-12-02) ----------------------------
   // Forward beside Reply forwards the message through the connector's own forward tool (MAIL.forward, with
@@ -7092,11 +7214,43 @@
     }
     return out.length ? out : null;
   }
-  // the message's people and its quoted text against the wall as it is now (review N2: run again at each press)
+  // cr1#2356: every message's raw text, quoted history and all, no cap: what a forward carries is what is screened,
+  // not the reader's cut (plainText drops quotes and stops at 1500 characters). Review S1 of #2382: every string
+  // value of each message, walked through nested objects and arrays (any body field, a parts tree, attachment names),
+  // never a fixed list of fields, so a field the page does not know is screened too. Inline tags join the word they
+  // sit in; other tags, and line breaks, become spaces; named and numeric entities are decoded. null when no message
+  // has any text (fails closed).
+  function fwdRaw(p) {
+    var msgs = MAIL.provider === "outlook" ? (p && typeof p === "object" && !Array.isArray(p) ? [p] : [])
+      : (p && typeof p === "object" && Array.isArray(p.messages) ? p.messages : []), out = [];
+    function ent(t) {
+      return t.replace(/&#x([0-9a-f]+);?/gi, function (m, h) { var c = parseInt(h, 16); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : " "; })
+        .replace(/&#(\d+);?/g, function (m, d) { var c = +d; return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : " "; })
+        .replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&apos;/gi, "'").replace(/&amp;/gi, "&");
+    }
+    function txt(v) {
+      return ent(String(v).replace(/<\/?(?:b|i|u|em|strong|span|a|font|small|big|sub|sup|mark|code|wbr)\b[^>]*>/gi, "")
+        .replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " "));
+    }
+    var deep = false;   // a message nested past what the walk reads is not screened whole: refuse (fails closed)
+    function walk(v, depth) {
+      if (v == null) return;
+      if (depth > 12) { deep = true; return; }
+      if (typeof v === "string") { var t = txt(v); if (t.trim()) out.push(t); return; }
+      if (typeof v === "number" || typeof v === "boolean") return;
+      if (Array.isArray(v)) { v.forEach(function (x) { walk(x, depth + 1); }); return; }
+      if (typeof v === "object") Object.keys(v).forEach(function (k) { walk(v[k], depth + 1); });
+    }
+    msgs.forEach(function (m) { if (m && typeof m === "object") walk(m, 0); });
+    return out.length && !deep ? out.join("\n") : null;
+  }
+  // the message's people and its raw text, quoted history included, against the wall as it is now (review N2: run
+  // again at each press; cr1#2356: the raw body, not the reader's cut)
   function fwdMsgHeld(st) {
     var w = liveWallOpen(); if (!w || !w.ok || w.unread) return true;
     if ((st.ppl || []).some(function (x) { return (x.addr && !HASHES[normOf(x.addr)]) || liveInboxHidden(x.addr, x.name) || (!!x.addr && liveWalled(x.addr)); })) return true;
-    return typeof toTitleWalled === "function" ? toTitleWalled(st.text || "") : true;
+    if (typeof st.raw !== "string" || !st.raw.trim()) return true;
+    return typeof toTitleWalled === "function" ? toTitleWalled(st.raw) : true;
   }
   function fwdTyped(st) { return editedPlan({ to: (st && st.to) || "", cc: (st && st.cc) || "" }); }
   // "" when the message and the people typed may go; else the line that says why not
@@ -7119,14 +7273,17 @@
     var ti = threadInput(it); if (ti && "message_limit" in ti) delete ti.message_limit;
     mcp.callTool(MAIL.server, MAIL.thread || MAIL.read, ti, { cache: false }).then(function (r) {
       var p = r && r.payload != null ? r.payload : r, ppl = fwdPeople(p), msgs = threadMsgs(p, true), vals = [];
-      if (!ppl || !msgs.length) { if (S.fwd[k] === st) { st.state = "error"; renderInbox(); } return; }
-      // review S1: what is shown is what goes, so a newer message than the line's refuses
-      if (newerIn(p, it.message_ts) !== false) { if (S.fwd[k] === st) { st.state = newerIn(p, it.message_ts) ? "newer" : "error"; renderInbox(); } return; }
-      var text = msgs.map(function (m) { return m.text; }).join("\n"), lk = typeof toLookups === "function" ? toLookups(text) : { names: [], addrs: [] };
+      var raw = fwdRaw(p);
+      if (!ppl || !msgs.length || raw == null) { if (S.fwd[k] === st) { st.state = "error"; renderInbox(); } return; }
+      // review S1: what is shown is what goes, so a newer message than the line's refuses. cr1#2355: on Microsoft 365
+      // the read is the line's own message (by its id), never a thread, so there is no newer one to find
+      if (MAIL.provider === "outlook" && p && p.id != null && String(p.id) !== String(it.message_id)) { if (S.fwd[k] === st) { st.state = "error"; renderInbox(); } return; }
+      if (MAIL.provider !== "outlook" && newerIn(p, it.message_ts) !== false) { if (S.fwd[k] === st) { st.state = newerIn(p, it.message_ts) ? "newer" : "error"; renderInbox(); } return; }
+      var text = msgs.map(function (m) { return m.text; }).join("\n"), lk = typeof toLookups === "function" ? toLookups(raw) : { names: [], addrs: [] };
       ppl.forEach(function (w) { vals.push(w.addr, w.name); });
       return hashAll(vals.concat(lk.names, lk.addrs)).then(function () {
         if (S.fwd[k] !== st) return;
-        st.ppl = ppl; st.text = text;
+        st.ppl = ppl; st.text = text; st.raw = raw;
         if (fwdMsgHeld(st)) { st.state = "held"; renderInbox(); return; }
         st.state = "ok"; st.msg = msgs[0];
         renderInbox();
@@ -7173,7 +7330,8 @@
     if (!args || typeof args === "string") { banner(args || FWD_BAD_LINE, true); renderInbox(); return; }
     var row = { id: rid(), created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: MAIL.provider,
       kind: "inbox", action: "forward", n: it.n, title: "A forward from the Inbox", thread_id: it.thread_id || null, message_ts: it.message_ts || null,
-      draft: { to: plan.to.join(", "), cc: plan.cc.join(", "), subject: "", body: "" } };
+      // cr1#2352: the book records the forward from this row once it went: who, the subject, and the note as its body
+      draft: { to: plan.to.join(", "), cc: plan.cc.join(", "), subject: String("Fwd: " + (it.subject || "")).slice(0, 500), body: String(st.note || "").trim() } };
     S.fwdSending = S.fwdSending || {}; S.fwdSending[k] = true; renderInbox();
     function land(outcome, line) {
       row.result = { outcome: outcome, line: line }; delete S.fwdSending[k];
@@ -7225,7 +7383,7 @@
     var o = holdMarks(), now = Date.now(), fresh = Object.keys(o).filter(function (k) { return typeof o[k] === "number" && now - o[k] <= SEND_HOLD_MARK_MAX_MS; });
     if (!Object.keys(o).length) return;
     if (fresh.length) {
-      try { banner(SEND_HOLD_RELOAD_LINE); } catch (e) { if (!again) setTimeout(function () { holdReloaded(true); }, 0); return; }
+      try { banner(fresh.every(function (k) { return String(k).indexOf("rsvp:") === 0; }) ? SEND_HOLD_RELOAD_RSVP_LINE : SEND_HOLD_RELOAD_LINE); } catch (e) { if (!again) setTimeout(function () { holdReloaded(true); }, 0); return; }
     }
     holdMarksPut({});
   })(false);
@@ -7236,6 +7394,7 @@
     var body = typed != null ? typed : (it.draft ? it.draft.body : "");
     var d = fieldsDraft(it, body);
     var base = { kind: "inbox", src: "cr-inbox", n: Number(n), title: it.name + (it.subject ? ": " + it.subject : ""), fire_stamp: it.fire_stamp, thread_id: it.thread_id || null, message_ts: it.message_ts || null };
+    if (act === "rsvp") { onInviteAnswer(btn, it); return; }   // g45
     if (act === "send" || act === "draft") {
       // cr1#2021 (fix check 158mf): a held or unscreened line is never answered, by the page or by the Apply run
       if (typeof ibPressClear !== "function" || !ibPressClear(it)) { var why = typeof ibPressLine === "function" ? ibPressLine(it) : IB_HELD_SEND_LINE; if (why) banner(why, true); renderInbox(); return; }
@@ -7755,8 +7914,15 @@
     var res = calResult(m); if (!res || !res.result) return "";
     return '<span class="tag ' + (res.result.outcome === "applied" ? "ok" : "err") + '">' + esc(res.result.line || "") + "</span>";
   }
+  // g45 (review M1): an answer waiting in the Inbox reader's hold shows on the meeting's Today and Week card too,
+  // with its Undo, so the meeting is not answered a second way while it waits
+  function calInboxHeld(m) { return !!(m && typeof m.event_id === "string" && m.event_id && typeof sendHeld === "function" && sendHeld("rsvp:" + m.event_id)); }
+  function calAnswered(m) { var res = calResult(m); return !!(S.answering[calKey(m)] || (res && res.result && res.result.outcome === "applied")); }
+  // the waiting answer's own stop (nothing is answered yet), as holdHtml's; never an Undo of an applied answer (#1944 F6)
+  function calInboxHeldHtml(m) { return '<span class="tag wait">Answering from the Inbox.</span><button class="act undo" type="button" data-sendundo="' + esc("rsvp:" + m.event_id) + '" title="Stop this answer; nothing goes">Undo</button>'; }
   function calendarActs(m, ended) {
     if (!canAnswer(m) || ended) return "";
+    if (calInboxHeld(m)) return calInboxHeldHtml(m);
     var res = calResult(m);
     if (S.answering[calKey(m)] || (res && res.result && res.result.outcome === "applied")) return "";
     var two = typeof CAL_TWO_PRESS_ANSWERS !== "undefined" && CAL_TWO_PRESS_ANSWERS === true && typeof calArmed === "function";   // the owner's card
@@ -7787,10 +7953,12 @@
     var extra = CAL.extra || {}; for (var k in extra) inp[k] = extra[k];
     return inp;
   }
+  // g45: an invitation answered from the Inbox reader shows its state there too
+  function calInboxRedraw() { if (typeof renderInbox === "function" && S.inbox) { try { renderInbox(); } catch (e) {} } }
   function answerDirect(m, answer) {
     var k = calKey(m);
     if (S.answering[k] || !canAnswer(m)) return;
-    S.answering[k] = answer; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid();
+    S.answering[k] = answer; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); calInboxRedraw();
     var row = { id: rid(), kind: "calendar", src: "hub", n: m.meeting_id, action: answer, title: m.title, start: m.start || null, created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: CAL.provider };
     var ref = db.collection("choices").doc(row.id);
     function land(outcome, line, err) {
@@ -7800,9 +7968,9 @@
         // keeps these writers runnable on their own, as their suites run them).
         if (outcome === "applied" && typeof noteHandled === "function") noteHandled(row);
         if (!S.choices.some(function (c) { return c.id === row.id; })) S.choices.push(row);
-        delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid();
+        delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); calInboxRedraw();
         if (outcome === "error") banner(line, true, err ? errText(err) : "");
-      }, function (e) { delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); banner(outcome === "applied" ? "Answered, but the page could not note it." : line, true, errText(e)); });
+      }, function (e) { delete S.answering[k]; renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); calInboxRedraw(); banner(outcome === "applied" ? "Answered, but the page could not note it." : line, true, errText(e)); });
     }
     (typeof cnCall === "function" ? cnCall("calendar", CAL.server, CAL.respond, respondInput(m, answer)) : mcp.callTool(CAL.server, CAL.respond, respondInput(m, answer))).then(function () {   // cr1#1877: the identity check first
       return land("applied", answer === "accept" ? "Accepted." : (answer === "decline" ? "Declined." : "Marked tentative."));
@@ -7922,13 +8090,72 @@
   // A press the book recorded before this feed was read is the feed's to judge.
   function chaseChoice(cid) { var hit = null, read = S.plate && S.plate.generated_at; S.choices.forEach(function (c) { if (c.kind === "chase" && String(c.n) === String(cid) && c.result && c.result.outcome === "applied" && !(c.book_recorded && read && after(read, c.book_recorded_at))) hit = c; }); return hit; }
   function canChase() { return !!(MAIL && MAIL.new_draft && mcp && db); }
+  // g24 (after cr1#1841): a chase's words come from the same voice path as Quick reply (the voice
+  // file and its check, pwDraft with keep: false), not the plate's template. The press writes the
+  // words into a box the owner reads and can change; "Put in Drafts" then makes the draft exactly as
+  // the template's press does (the same proof, the same record). Draft only: a chase never sends
+  // (owner ruling 2026-11-07, cr1#219). When the voice cannot write (no voice file, a name off limits,
+  // a failed check), the box says why and offers the standard wording. Where the voice path cannot
+  // be asked at all (no sampler on this seat, or the person owed the chase not on file, pwRecipients'
+  // rule), the row keeps the one-press template draft.
+  var CH_QUICK_LINE = "Quick chase: written in seconds from this item only";
+  var CH_VDRAFT_DONE = CH_QUICK_LINE + ". Read it through; nothing goes to your Drafts until you press Put in Drafts, and nothing is sent.";
+  var CH_QUICK_LABEL = "Quick chase";
+  function chaseVoiceOk(r) {
+    return !!(r && r.chase && typeof pwDraft === "function" && typeof askClaude !== "undefined" && askClaude && typeof askClaude.json === "function"
+      && typeof ibVoicePerson === "function" && ibVoicePerson(bareAddr(r.chase.to)));
+  }
   function chaseBox(r) {
     if (r.chase_note) return '<div class="sub">' + esc(r.chase_note) + "</div>";
     if (!r.chase) return "";
     if (chaseChoice(r.id)) return '<div class="sub"><span class="tag ok">Chase in your Drafts</span></div>';
     if (S.sending["chase:" + r.id]) return '<div class="sub"><span class="tag wait">Drafting.</span></div>';
     if (!canChase()) return "";
-    return '<div class="parts"><button class="act" data-chase="' + esc(r.id) + '" title="Make a draft to ' + esc(r.chase.to) + ' in your Drafts. Nothing is sent.">Chase</button></div>';
+    if (!chaseVoiceOk(r)) return '<div class="parts"><button class="act" data-chase="' + esc(r.id) + '" title="Make a draft to ' + esc(r.chase.to) + ' in your Drafts. Nothing is sent.">Chase</button></div>';
+    var st = (S.chv || {})[r.id], id = esc(r.id);
+    if (st === "busy") return '<div class="parts"><button class="act" disabled>Writing</button></div>';
+    if (st && st.ok) return '<div class="sub"><span class="tag ok">' + esc(CH_VDRAFT_DONE) + "</span></div>" +
+      '<div class="sub">To ' + esc(r.chase.to) + "</div>" + '<div class="eb"><b>' + esc(st.subject) + "</b></div>" +
+      '<textarea class="draft" data-chasetext="' + id + '" aria-label="The chase, in your words">' + esc(st.body) + "</textarea>" +
+      '<div class="parts"><button class="act primary" data-chasego="' + id + '" title="Make this draft to ' + esc(r.chase.to) + ' in your Drafts. Nothing is sent."' + (String(st.body || "").trim() ? "" : " disabled") + ">Put in Drafts</button>" +
+      '<button class="act" data-chaseclose="' + id + '">Close</button></div>';
+    if (st && st.line) return '<div class="sub"><span class="tag wait">' + esc(st.line) + "</span></div>" +
+      '<div class="parts"><button class="act" data-chasestd="' + id + '" title="Make the standard chase to ' + esc(r.chase.to) + ' in your Drafts. Nothing is sent.">Use the standard wording</button></div>';
+    return '<div class="parts"><button class="act" data-chase="' + id + '" title="A quick chase: Claude writes one in your voice from this item only, in seconds. Nothing goes to your Drafts until you say, and nothing is sent.">' + CH_QUICK_LABEL + "</button></div>";
+  }
+  function chaseDraw() { if (typeof renderAll === "function") renderAll(); if (S.ux && S.ux.chase && typeof uxChaseDraw === "function") uxChaseDraw(); }
+  // The press on a chase: the voice's words when it can write them, the template's draft when it cannot.
+  function chaseStart(r, fromLane) {
+    if (!r) return;
+    if (!chaseVoiceOk(r)) return chaseDirect(r);   // its own guards, as before
+    if (chaseChoice(r.id) || !canChase()) return;
+    // a lane row's box is folded: the press opens it, so the words have somewhere to show
+    if (fromLane && S.wk && S.wk.open) S.wk.open[r.id] = true;
+    // review S1: words already written (or the reason they could not be) are shown, never written over
+    if ((S.chv || {})[r.id]) { chaseDraw(); return; }
+    return chaseVoice(r);
+  }
+  function chaseVoice(r) {
+    S.chv = S.chv || {};
+    var k = r.id, c = r.chase;
+    if (S.chv[k] === "busy") return;
+    var p = ibVoicePerson(bareAddr(c.to));
+    if (!p) { S.chv[k] = { line: pwLine("not_on_file") }; chaseDraw(); return; }
+    S.chv[k] = "busy"; chaseDraw();
+    var facts = { what_they_promised: String(r.title || ""), who_owes_it: String(p.name || c.to), due: String(r.due || ""),
+                  what_the_record_says: String(c.body || "").slice(0, 600) };
+    return pwDraft({ id: "chase-" + String(k), kind: "chase", to: [{ id: String(p.id), email: bareAddr(c.to), name: String(p.name || "") }],
+                     facts: facts, about: "item", ref: "chase", keep: false }).then(function (res) {
+      if (S.chv[k] !== "busy") return;   // closed while it was writing
+      S.chv[k] = res && res.ok ? { ok: true, subject: res.subject, body: res.body } : { line: (res && res.line) || pwLine("failed") };
+      chaseDraw();
+    }, function () { S.chv[k] = { line: pwLine("failed") }; chaseDraw(); });
+  }
+  // "Put in Drafts" on the quick chase: the words as the box holds them now
+  function chaseGo(r) {
+    var st = (S.chv || {})[r && r.id];
+    if (!st || !st.ok || !String(st.body || "").trim()) return;
+    return chaseDirect(r, { subject: st.subject, body: st.body });
   }
   function chaseCall(d) {
     var to = addrList(d.to);
@@ -7936,12 +8163,15 @@
     if (MAIL.provider === "outlook") return mcp.callTool(MAIL.server, MAIL.new_draft, { to: to, subject: d.subject, body: "<p>" + htmlBody(d.body) + "</p>", bodyType: "html" });
     return mcp.callTool(MAIL.server, MAIL.new_draft, { to: to, subject: d.subject, body: String(d.body || "") });
   }
-  function chaseDirect(r) {
+  function chaseDirect(r, words) {
     var k = "chase:" + r.id, c = r.chase;
     if (S.sending[k] || !c || chaseChoice(r.id) || !canChase()) return;
     S.sending[k] = "draft"; renderPlate();
+    // g24: the quick chase's words when given (draft only, the same address), the template's otherwise
     var row = { id: rid(), kind: "chase", src: "cr-chase", n: r.id, action: "draft", title: r.title, created_at: nowIso(), applied: true, applied_at: nowIso(), by_page: true, provider: MAIL.provider,
-      draft: { to: c.to, cc: "", subject: c.subject, body: c.body } };
+      draft: { to: c.to, cc: "", subject: words ? String(words.subject || "") : c.subject, body: words ? String(words.body || "") : c.body } };
+    // g24: words the voice wrote are the owner's to teach from, as Quick reply's are (the record keeps their snapshot)
+    if (words) row.draft.voice = "quick";
     var ref = db.collection("choices").doc(row.id);
     function land(outcome, line, err) {
       row.result = { outcome: outcome, line: line }; row.applied_at = nowIso();
@@ -7949,6 +8179,7 @@
         // cr1#1017: an item handled here counts in the page's measure (the guard
         // keeps these writers runnable on their own, as their suites run them).
         if (outcome === "applied" && typeof noteHandled === "function") noteHandled(row);
+        if (outcome === "applied" && S.chv) delete S.chv[r.id];
         if (!S.choices.some(function (x) { return x.id === row.id; })) S.choices.push(row);
         delete S.sending[k]; renderAll();
         if (outcome === "error") banner(line, true, err ? errText(err) : "");
@@ -8037,6 +8268,9 @@
     var w = whoOf(m && m.who);
     return !!w.addr && !liveInboxHidden(w.addr, w.name);
   }
+  var IB_EARLIER_CAP = 2, IB_EARLIER_HEAD = "Earlier messages", IB_EARLIER_PREVIEW = 110;
+  // g30: what is open in the reader's earlier messages, for one item at a time: opening another item starts folded
+  function ibEarlierState(k) { if (!S.ibEarlier || S.ibEarlier.key !== k) S.ibEarlier = { key: k, open: false, msgs: {} }; return S.ibEarlier; }
   function threadBox(it) {
     if (!canThread(it)) return "";
     var k = ikey(it), on = !!S.threadOpen[k];
@@ -8055,9 +8289,19 @@
         // cr1#2022: only the messages that pass the off-limits test at this draw (`shown`) are drawn.
         var one = function (m) { return '<div class="msg"><div class="sub">' + esc(m.from || "Unknown sender") + (m.when ? " · " + esc(fmtWhen(m.when)) : "") + '</div><div class="msgbody">' + esc(m.text) + "</div></div>"; };
         h += one(shown[0]);
-        var earlier = shown.slice(1);
-        if (earlier.length) h += '<details class="earlier"><summary>' + esc("Earlier messages (" + earlier.length + ")") + "</summary>" + earlier.map(one).join("") + "</details>";
-        if (t.more) h += '<div class="sub">' + esc("Open it in " + ((MAIL && MAIL.server) || "your mail") + " for the rest.") + "</div>";
+        // g30 (S5 5.9, handoff 4.7 item 7): "Earlier in this thread (N)", folded each time an item is opened; two
+        // earlier messages at most, newest first, each its own fold (sender, time, a short preview; open, the whole
+        // message); past those, or past what the read brought, a line to open the thread where it lives.
+        var earlier = shown.slice(1), two = earlier.slice(0, IB_EARLIER_CAP), es = ibEarlierState(k);
+        if (two.length) h += '<details class="earlier" data-ibearlier="1"' + (es.open ? " open" : "") + '><summary>' + esc(IB_EARLIER_HEAD) + ' <span class="n">' + two.length + "</span></summary>"
+          + two.map(function (m, i) {
+            var pv = String(m.text || "").replace(/\s+/g, " ").trim(); if (pv.length > IB_EARLIER_PREVIEW) pv = pv.slice(0, IB_EARLIER_PREVIEW - 1).trim() + "\u2026";   // clip()'s own cut, inline so the thread code stands alone
+            return '<details class="emsg" data-ibemsg="' + i + '"' + (es.msgs[i] ? " open" : "") + '><summary><span class="ew">' + esc(m.from || "Unknown sender") + '</span><span class="et">' + (m.when ? esc(fmtWhen(m.when)) : "") + '</span><span class="ep">' + esc(pv) + '</span></summary><div class="msgbody">' + esc(m.text) + "</div></details>";
+          }).join("") + "</details>";
+        if (earlier.length > IB_EARLIER_CAP || t.more) {
+          var where = (MAIL && MAIL.server) || "your mail", href = String(it.url || it.link || "");
+          h += '<div class="sub ibrest">' + (/^https:\/\//.test(href) ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc("Open it in " + where) + "</a>" + esc(" for the rest.") : esc("Open it in " + where + " for the rest.")) + "</div>";
+        }
       }
     }
     return h + "</div>";
@@ -8190,7 +8434,7 @@
   // no thread has no company). With none at all the section is not drawn
   // (cr1#1591, a part at 0); an unread list still says so.
   var NO_HOME_WAY = { you_owe: "You owe", owed_to_you: "Owed to you" };
-  var NO_HOME_UNREAD = "Items with no thread could not be read on the last run; the next refresh tries again.";
+  var NO_HOME_UNREAD = "Items with no @@THREAD@@ could not be read on the last run; the next refresh tries again.";   // the seat's word, through word()
   // cr1#1289: every row gets Assign to (each work stream, plus New work
   // stream) and Not work. Both are choices that wait for Apply, like every
   // press; the book checks the work stream before anything is written.
@@ -8327,7 +8571,7 @@
   }
   function noHomeSection(pj, q) {
     var nh = (pj && pj.no_home) || { rows: [], n: 0 };
-    if ((pj && pj.errors || []).indexOf("no_home") >= 0) return '<h2>No home yet</h2><div class="quiet">' + NO_HOME_UNREAD.replace("no thread", function () { return "no " + esc(word("thread")); }) + "</div>";
+    if ((pj && pj.errors || []).indexOf("no_home") >= 0) return '<h2>No home yet</h2><div class="quiet">' + NO_HOME_UNREAD.replace("@@THREAD@@", function () { return esc(word("thread")); }) + "</div>";
     var rows = (nh.rows || []).filter(function (r) { return !q || String(r.title || "").toLowerCase().indexOf(q) >= 0; });
     var h = "<h2>No home yet (" + num(nh.n) + ")</h2>";
     S.nhQ = q || "";
@@ -8512,6 +8756,157 @@
       edRedraw(kind);
     }
   }
+  // ---- cr1#2211 (g77, g78): the work streams map ------------------------------
+  // What a work stream is (Q49, on the owner's page; default main's rule): an
+  // entry of feed/projects' work_streams, a live thread another live thread
+  // names as parent. Its unit is that thread and its threads. Change the
+  // definition here and nowhere else.
+  function wsUnits(pj, byId) {
+    var placed = {}, out = [];
+    (pj.work_streams || []).forEach(function (w) {
+      var mine = [w.id].concat(w.threads || []).filter(function (t, k, a) { return a.indexOf(t) === k && byId[t] && !placed[t] && (t === w.id || byId[t].work_stream === w.id); });
+      if (!mine.length) return;
+      mine.forEach(function (t) { placed[t] = true; });
+      var head = byId[w.id] || byId[mine[0]], u = { w: w, mine: mine, org: head ? head.org || "" : "", company_id: head ? head.company_id || "" : "",
+        status: head ? head.status || "active" : "active", last: "", owe: 0, owed: 0, late: 0, open: 0, known: true };
+      mine.forEach(function (t) {
+        var r = byId[t];
+        if (r.last_activity && String(r.last_activity) > u.last) u.last = String(r.last_activity);
+        if (r.open == null) u.known = false;
+        u.owe += num(r.you_owe); u.owed += num(r.owed_to_you); u.late += num(r.overdue); u.open += num(r.open);
+      });
+      u.state = wsStateOf(u, pj.generated_at);
+      out.push(u);
+    });
+    return out;
+  }
+  // The State rule (S6w 1; the handover's Active, Quiet, Dormant). Dormant: the
+  // stream's own status says it rests (feed/projects carries live threads only,
+  // so an archived stream is never here). Active: something moved in the last
+  // WS_ACTIVE_DAYS days, by the feed's own clock. Quiet: the rest. The number
+  // drives the word only; it is never shown (Q16 row, default: hold).
+  var WS_ACTIVE_DAYS = 14, WS_RESTING = ["dormant", "paused"];
+  var WS_STATES = [
+    { key: "active", label: "Active", tip: "Moved in the last 14 days", fold: false },
+    { key: "quiet", label: "Quiet", tip: "Nothing moved in 14 days or more", fold: true },
+    { key: "dormant", label: "Dormant", tip: "Paused or resting", fold: true }];
+  function wsStateOf(u, nowIso) {
+    if (WS_RESTING.indexOf(u.status) >= 0) return "dormant";
+    var now = new Date(String(nowIso || "").slice(0, 10) + "T12:00:00"), then = new Date(String(u.last || "").slice(0, 10) + "T12:00:00");
+    if (isNaN(then)) return "quiet";
+    if (isNaN(now)) now = new Date();
+    return (now - then) / 864e5 < WS_ACTIVE_DAYS ? "active" : "quiet";
+  }
+  // Late streams first, then the one that moved last, then by name.
+  function wsOrder(a, b) {
+    if ((a.late > 0) !== (b.late > 0)) return a.late > 0 ? -1 : 1;
+    if (a.last !== b.last) return a.last > b.last ? -1 : 1;
+    return String(a.w.name).toLowerCase() < String(b.w.name).toLowerCase() ? -1 : 1;
+  }
+  var WS_GROUPS = [{ key: "state", label: "State" }, { key: "company", label: "Company" }];
+  function wsGroupKey() { return S.wsgroup === "company" ? "company" : "state"; }
+  function wsGroupBar() {
+    var g = wsGroupKey();
+    return '<div class="wsgroup viewseg" role="group" aria-label="Group ' + esc(word("work_stream", true)) + ' by">Group by '
+      + WS_GROUPS.map(function (o) { return '<button type="button" data-wsgroup="' + o.key + '" aria-pressed="' + (o.key === g ? "true" : "false") + '">' + o.label + "</button>"; }).join("") + "</div>";
+  }
+  // cr1#2211 (g79): the card's body. Where it stands (the stream's own first line,
+  // already held by feed/projects where it names someone hidden), when it last
+  // moved (a date, never a count of days), its open counts ("1 you owe · 2 owed
+  // to you · 1 late"; parts at 0 left out; "Nothing open"; none when unread),
+  // and Open work stream. Each part is absent when nothing fills it.
+  var WSC_WORDS = { owe: "you owe", owed: "owed to you", late: "late", none: "Nothing open", moved: "Last moved ", open: "Open ", close: "Close" };
+  function wsCounts(u) {
+    if (!u.known) return "";
+    var parts = [u.owe ? u.owe + " " + WSC_WORDS.owe : "", u.owed ? u.owed + " " + WSC_WORDS.owed : "",
+      u.late ? '<span class="late">' + u.late + " " + WSC_WORDS.late + "</span>" : ""].filter(Boolean);
+    return parts.length ? parts.join(" · ") : WSC_WORDS.none;
+  }
+  function wsStands(u, byId) {
+    var head = byId[u.w.id], l = head && (head.stands || [])[0];
+    return l && l.text ? showTitle(l.text) : "";
+  }
+  // A card: its name (opens it in place), its company, then the body (g79).
+  function wsCard(u, byId) {
+    var w = u.w, on = wsIsOpen(u);
+    var stand = wsStands(u, byId), counts = wsCounts(u), moved = u.last ? WSC_WORDS.moved + esc(fmtDate(u.last) || u.last) : "";
+    var h = '<div class="wscard' + (on ? " on" : "") + (u.known && u.late ? " islate" : "") + '"><span class="wlink" role="button" tabindex="0" aria-expanded="' + (on ? "true" : "false") + '" data-wpanel="' + esc(w.id)
+      + '" title="Open this ' + esc(word("work_stream")) + '\'s card">' + esc(showTitle(w.name)) + "</span>" + (u.org ? '<div class="sub">' + esc(u.org) + "</div>" : "")
+      + (stand ? '<div class="wsstand">' + esc(stand) + "</div>" : "")
+      + (moved || counts ? '<div class="wsmeta">' + [moved, counts].filter(Boolean).join(" · ") + "</div>" : "")
+      + '<div class="wsacts"><button type="button" class="act" data-wspage="' + esc(w.id) + '">' + WSC_WORDS.open + esc(word("work_stream")) + "</button></div></div>";
+    if (on) {
+      var rowsH = "";
+      u.mine.forEach(function (t, k) { rowsH += threadRow(byId[t], k); });
+      h += '<div class="wsopen">' + (S.wpanel === w.id ? workStreamPanel(w, u.mine, byId) : "") + rowsH + "</div>";
+    }
+    return h;
+  }
+  // A card is open while it is the open one (S.wsopen, kept when a thread's panel inside it
+  // closes), while its own card shows, or while one of its threads' panels does.
+  function wsIsOpen(u) { return S.wsopen === u.w.id || S.wpanel === u.w.id || !!(S.panel && u.mine.indexOf(S.panel) >= 0); }
+  // ---- cr1#2211 (g80; S6w WS-P3): the work stream page -----------------------
+  // It replaces the map while S.wspage names a shown stream. Header: Back, the name
+  // and its State word, one line with company and when it last moved (and from
+  // what). Left: where it stands, each line with when and from what; its open
+  // items as a count and a jump to Work's own list filtered to the stream (one
+  // home, D22). Right: Threads (a click shows that thread's items in Work),
+  // People (the panels' own names: from activity, owner left out, hidden people
+  // held by feed/projects), Decisions. Each part is absent when nothing fills it.
+  // Meetings and Documents wait for a feed that carries them (#2410); Start work
+  // for #2214; the last 14 days stay held (Q16).
+  var WSP_WORDS = { back: "Back to ", stands: "Where it stands", items: "Open items", show: "Show them in Work",
+    threads: null, people: "People", decisions: "Decisions", moved: "Last moved ", updated: "Updated " };
+  function wsStateWord(key) { for (var i = 0; i < WS_STATES.length; i++) if (WS_STATES[i].key === key) return WS_STATES[i].label; return ""; }
+  function wsLatest(u, byId) {
+    var best = null;
+    u.mine.forEach(function (t) { var r = byId[t]; if (r && r.last_activity && (!best || String(r.last_activity) > String(best.last_activity))) best = r; });
+    return best;
+  }
+  // "Updated Tue, Nov 25 · from a meeting" under a where-it-stands line (the handover's "Updated {date} · {source}")
+  function wsUpdated(l) {
+    var src = !l.from ? "" : FROM_WORDS[l.from] || "From " + String(l.from).toLowerCase();
+    var parts = [l.day ? WSP_WORDS.updated + (fmtDate(l.day) || l.day) : "", src ? (l.day ? src.charAt(0).toLowerCase() + src.slice(1) : src) : ""].filter(Boolean);
+    return parts.length ? '<div class="from">' + esc(parts.join(" · ")) + "</div>" : "";
+  }
+  function wsPageHtml(u, byId) {
+    var w = u.w, head = byId[w.id] || {}, hp = head.panel || {}, late = wsLatest(u, byId), mv = late && (late.panel || {}).moved;
+    var line = [esc(u.org), u.last ? WSP_WORDS.moved + esc(fmtDate(u.last) || u.last) + (mv && mv.from ? " " + fromWords(mv.from) : "") : ""].filter(Boolean).join(" · ");
+    var stands = (hp.stands || head.stands || []).map(function (l) { return '<div class="wsline">' + esc(showTitle(l.text)) + "</div>" + wsUpdated(l); });
+    var counts = wsCounts(u);
+    var left = (stands.length ? '<div class="wsstandbox"><div class="ph">' + esc(WSP_WORDS.stands) + "</div>" + stands.join("") + "</div>" : "")
+      + '<div class="ph">' + esc(WSP_WORDS.items) + (u.known ? " (" + u.open + ")" : "") + "</div>"
+      + (counts ? '<div class="sub">' + counts + "</div>" : "")
+      + (u.known && u.open ? '<div class="wsacts"><button type="button" class="act primary" data-wsitems="' + esc(w.id) + '">' + esc(WSP_WORDS.show) + "</button></div>" : "");
+    var threads = u.mine.map(function (t) { var r = byId[t]; return '<div class="sub"><span class="tlink" role="button" tabindex="0" data-wsthread="' + esc(r.name) + '">' + esc(showTitle(r.name)) + '</span> <span class="from">' + (r.open == null ? "" : num(r.open) ? esc(num(r.open) + " open") : "Nothing open") + "</span></div>"; });
+    var ppl = {}, order = [];
+    u.mine.forEach(function (t) { ((byId[t].panel || {}).people || []).forEach(function (x) { var k = String(x.name || "").trim(); if (!k) return; if (!(k in ppl)) { ppl[k] = 0; order.push(k); } ppl[k] += num(x.n); }); });
+    var people = order.map(function (k) { return esc(k) + ' <span class="from">' + esc("on " + ppl[k] + (ppl[k] === 1 ? " item" : " items")) + "</span>"; });
+    var decs = u.mine.map(function (t) { var d = (byId[t].panel || {}).last_decision; return d ? esc(d.text) + " " + fromWords(d.from === "Decision" ? "" : d.from, d.day) : ""; });
+    var card = function (headTxt, lines, raw) { lines = lines.filter(Boolean); return lines.length ? '<div class="wsside"><div class="ph">' + esc(headTxt) + "</div>" + (raw ? lines.join("") : lines.map(function (l) { return '<div class="sub">' + l + "</div>"; }).join("")) + "</div>" : ""; };
+    var right = card(capW(word("thread", true)), threads, true) + card(WSP_WORDS.people, people) + card(WSP_WORDS.decisions, decs);
+    return '<div class="wspage" data-wspageid="' + esc(w.id) + '"><button type="button" class="act" data-wspageback="1">' + esc(WSP_WORDS.back + word("work_stream", true)) + "</button>"
+      + '<h2 class="wsph">' + esc(showTitle(w.name)) + ' <span class="quiet wstip">' + esc(wsStateWord(u.state)) + "</span></h2>"
+      + (line ? '<div class="sub">' + line + "</div>" : "")
+      + '<div class="wscols"><div class="wsleft">' + left + '</div><div class="wsright">' + right + "</div></div></div>";
+  }
+  function wsMapHtml(units, byId, filtered) {
+    var g = wsGroupKey(), groups = [];
+    if (g === "company") {
+      var by = {};
+      units.forEach(function (u) { var k = u.company_id || ""; if (!by[k]) { by[k] = { label: u.org || "No company", units: [] }; groups.push(by[k]); } by[k].units.push(u); });
+      groups.sort(function (a, b) { return a.label === "No company" ? 1 : b.label === "No company" ? -1 : a.label.toLowerCase() < b.label.toLowerCase() ? -1 : 1; });
+    } else {
+      WS_STATES.forEach(function (st) { var mine = units.filter(function (u) { return u.state === st.key; }); if (mine.length) groups.push({ label: st.label, tip: st.tip, fold: st.fold, units: mine }); });
+    }
+    return groups.map(function (gr) {
+      gr.units.sort(wsOrder);
+      var open = !gr.fold || filtered || gr.units.some(wsIsOpen);
+      var head = esc(gr.label) + " (" + gr.units.length + ")" + (gr.tip ? ' <span class="quiet wstip">' + esc(gr.tip) + "</span>" : "");
+      var grid = '<div class="wsgrid">' + gr.units.map(function (u) { return wsCard(u, byId); }).join("") + "</div>";
+      return gr.fold ? '<details class="wkfold wsfold"' + (open ? " open" : "") + "><summary>" + head + "</summary>" + grid + "</details>" : "<h2>" + head + "</h2>" + grid;
+    }).join("");
+  }
   function renderProjects() {
     var pj = S.projects;
     if (typeof renderWork === "function") renderWork();   // cr1#1540: priorities in order, threads and updates read this feed
@@ -8526,20 +8921,23 @@
     var nNoHome = num((pj.no_home || {}).n);
     $("projecthead").innerHTML = '<div class="summary"><b>' + num(pj.n_rows) + "</b> live " + esc(word("thread", true)) + " · <b>" + openTotal + "</b> open" + (pj.n_hidden ? ", of those shown" : "") + (coName ? " · " + esc(coName) + " only" : "") + (q ? " · " + rows.length + " match" : "") + ((pj.errors || []).indexOf("no_home") >= 0 ? " · items with no " + esc(word("thread")) + " not read" : nNoHome ? " · <b>" + nNoHome + "</b> with no home yet" : "") + "</div>"
       + ((pj.errors || []).indexOf("open") >= 0 ? '<div class="quiet">What is open could not be read on the last run; the next refresh tries again.</div>' : "")
+      + wsGroupBar()
       + (typeof edAddBar !== "function" ? "" : edAddBar("stream_edit", "New " + word("work_stream"), "Name of the new " + word("work_stream")));
-    // Grouped by work stream (a parent thread, ruling A3); threads under no
-    // work stream after them. A thread shows once, under its own parent.
+    // cr1#2211 (g77, g78; S6w 1, WS-P1): the map. One card per work stream, grouped
+    // by State (Active, Quiet, Dormant; wsStateOf) or by Company, late streams
+    // first in each group, Quiet and Dormant folded. A card opens in place to
+    // the stream's card and its threads, as the old view showed them; the
+    // stream page is g80. Threads under no work stream stay as rows after.
     var byId = {}; rows.forEach(function (r) { byId[r.id] = r; });
     if (S.panel && !byId[S.panel]) S.panel = "";
-    var placed = {}, h = "", i = 0, shownStreams = {};
-    (pj.work_streams || []).forEach(function (w) {
-      var mine = [w.id].concat(w.threads || []).filter(function (t, k, a) { return a.indexOf(t) === k && byId[t] && !placed[t] && (t === w.id || byId[t].work_stream === w.id); });
-      if (!mine.length) return;
-      h += '<h2><span class="wlink" role="button" tabindex="0" aria-expanded="' + (S.wpanel === w.id ? "true" : "false") + '" data-wpanel="' + esc(w.id) + '" title="Open this ' + esc(word("work_stream")) + '\'s card">' + esc(showTitle(w.name)) + "</span> (" + mine.length + ")</h2>" + (S.wpanel === w.id ? workStreamPanel(w, mine, byId) : "");
-      shownStreams[w.id] = true;
-      mine.forEach(function (t) { placed[t] = true; h += threadRow(byId[t], i); i += 1; });
-    });
+    var units = wsUnits(pj, byId), placed = {}, shownStreams = {};
+    units.forEach(function (u) { shownStreams[u.w.id] = true; u.mine.forEach(function (t) { placed[t] = true; }); });
     if (S.wpanel && !shownStreams[S.wpanel]) S.wpanel = "";
+    if (S.wsopen && !shownStreams[S.wsopen]) S.wsopen = "";
+    var page = S.wspage ? units.filter(function (u) { return u.w.id === S.wspage; })[0] : null;
+    if (S.wspage && !page) S.wspage = "";
+    if (page) { $("projectrows").innerHTML = wsPageHtml(page, byId); return; }
+    var h = units.length ? wsMapHtml(units, byId, !!(q || S.pcompany)) : "", i = 0;
     var rest = rows.filter(function (r) { return !placed[r.id]; });
     if (rest.length) { if (h) h += "<h2>" + esc(capW(word("thread", true))) + " (" + rest.length + ")</h2>"; rest.forEach(function (r) { h += threadRow(r, i); i += 1; }); }
     $("projectrows").innerHTML = (h || '<div class="quiet">' + (q || S.pcompany ? "Nothing matches." : "No live " + esc(word("thread", true)) + ".") + "</div>") + noHomeSection(pj, q);
@@ -8765,10 +9163,11 @@
       if (w) cut1.push(w);
     });
     t.split(/[^\p{L}\p{N}]+/u).forEach(function (w) { if (w) cut2.push(w); });
-    var out = [];
+    // cr1#2356: a seen map, not indexOf, so a forward's whole raw body is looked up in one pass (same words, same order)
+    var out = [], seen = Object.create(null);
     [cut1, cut2].forEach(function (ws) {
       for (var i = 0; i < ws.length; i++) for (var n = 1; n <= TO_WIN && i + n <= ws.length; n++) {
-        var v = ws.slice(i, i + n).join(" "); if (out.indexOf(v) < 0) out.push(v);
+        var v = ws.slice(i, i + n).join(" "); if (!seen[v]) { seen[v] = 1; out.push(v); }
       }
     });
     return out;
@@ -8776,7 +9175,9 @@
   // every word not hashed yet waits in one queue; one batch at a time works them out, then the page draws again
   var toQueue = [], toHashing = false;
   function toHashThen(vals) {
-    (vals || []).forEach(function (v) { if (toQueue.indexOf(v) < 0) toQueue.push(v); });
+    // review S2 of #2382: the queue skips repeats by a seen map, not indexOf
+    var seen = Object.create(null); toQueue.forEach(function (v) { seen[v] = 1; });
+    (vals || []).forEach(function (v) { if (!seen[v]) { seen[v] = 1; toQueue.push(v); } });
     if (toHashing || typeof hasher !== "function" || !hasher()) return;
     var batch = toQueue; toQueue = []; toHashing = true;
     hashAll(batch).then(function () {
@@ -10495,7 +10896,7 @@
   function boardBlockLeft(m, d) {
     if (!isBlock(m)) return false;
     if (!wkDrawn(m, d)) return true;
-    var s = new Date(m.start), e = new Date(m.end), sh = s.getHours() + s.getMinutes() / 60, eh = sentDay(m.end) !== d.date ? 24 : e.getHours() + e.getMinutes() / 60;
+    var sh = wkHrs(m.start), eh = wkWallDay(m.end) !== d.date ? 24 : wkHrs(m.end);
     return wkCovers(d, m, sh, eh);
   }
   // ---- end week view
@@ -10588,6 +10989,12 @@
     if (on) S.ifold[k] = true; else delete S.ifold[k];
     var w = t.querySelector(".ishow"); if (w) w.textContent = on ? "Hide" : "Show";
   }, true);
+  // g30: the reader's earlier-messages folds keep their state while the same item is open
+  $("tab-inbox").addEventListener("toggle", function (ev) {
+    var t = ev.target, es = S.ibEarlier; if (!t || !t.getAttribute || !es) return;
+    if (t.getAttribute("data-ibearlier")) es.open = t.hasAttribute("open");
+    else if (t.getAttribute("data-ibemsg") != null) es.msgs[t.getAttribute("data-ibemsg")] = t.hasAttribute("open");
+  }, true);
   // cr1#1017 behaviour 8: Today opens without a click, so the visit it is shown counts as opening it.
   document.body.addEventListener("click", function (ev) {
     var pb = ev.target.closest("button[data-prep]");
@@ -10603,11 +11010,14 @@
     var nb = ev.target.closest("button[data-nhact]"); if (nb) { onNoHomePress(nb); return; }
     var mg = ev.target.closest("#board button[data-bmovego]"); if (mg) { boardMoveGo(mg); return; }
     var bp = ev.target.closest("#board button[data-bmore], #board button[data-bmove], #board button[data-bact]"); if (bp) { onBoardPress(bp); return; }
-    var ch = ev.target.closest("button[data-chase]"); if (ch) { var cr = plateRowOf(ch.getAttribute("data-chase")); if (cr) chaseDirect(cr); return; }
+    var ch = ev.target.closest("button[data-chase]"); if (ch) { var cr = plateRowOf(ch.getAttribute("data-chase")); if (cr) chaseStart(cr, ch.getAttribute("data-chaselane") === "1"); return; }
+    var cg = ev.target.closest("button[data-chasego]"); if (cg) { var cgr = plateRowOf(cg.getAttribute("data-chasego")); if (cgr) chaseGo(cgr); return; }
+    var cs = ev.target.closest("button[data-chasestd]"); if (cs) { var csr = plateRowOf(cs.getAttribute("data-chasestd")); if (csr) chaseDirect(csr); return; }
+    var cx = ev.target.closest("button[data-chaseclose]"); if (cx) { if (S.chv) delete S.chv[cx.getAttribute("data-chaseclose")]; chaseDraw(); return; }
     var th = ev.target.closest("button[data-thread]"); if (th) { toggleThread(th.getAttribute("data-thread")); return; }
-    var cb = ev.target.closest("button[data-cal]"); if (cb) { var cm = meetingById(cb.getAttribute("data-mid")); if (cm && (onTodayList(cm) || weekCanAnswer(cm))) {
+    var cb = ev.target.closest("button[data-cal]"); if (cb) { var cm = meetingById(cb.getAttribute("data-mid")); if (cm && (onTodayList(cm) || weekCanAnswer(cm)) && !calInboxHeld(cm)) {
       // the owner's card: with CAL_TWO_PRESS_ANSWERS on, the first press arms this answer and sends nothing
-      if (CAL_TWO_PRESS_ANSWERS === true && !calArm("ans:" + cm.meeting_id + ":" + cb.getAttribute("data-cal"))) { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); return; }
+      if (CAL_TWO_PRESS_ANSWERS === true && !calArm("ans:" + cm.meeting_id + ":" + cb.getAttribute("data-cal"))) { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); calInboxRedraw(); return; }
       answerDirect(cm, cb.getAttribute("data-cal")); } return; }   // cr1#1539 P3: a Week row keeps the Week panel's own test
     var sun = ev.target.closest("button[data-sendundo]"); if (sun) { sendUnhold(sun.getAttribute("data-sendundo")); return; }   // cr1#2224
     var fwb = ev.target.closest("#inboxpane button[data-fwd]"); if (fwb) { onFwd(fwb); return; }   // cr1#2219
@@ -10640,6 +11050,14 @@
   });
   document.body.addEventListener("input", function (ev) {
     var t = ev.target;
+    if (t.matches && t.matches("textarea[data-chasetext]")) {
+      var cst = (S.chv || {})[t.getAttribute("data-chasetext")];
+      if (cst && cst.ok) {
+        var was = !!String(cst.body || "").trim(); cst.body = t.value;
+        if (was !== !!String(t.value || "").trim()) { var gob = t.parentNode && t.parentNode.querySelector("button[data-chasego]"); if (gob) gob.disabled = !String(t.value || "").trim(); }
+      }
+      return;
+    }
     if (t.matches && t.matches("textarea.draft[data-ikey]")) {
       // cr1#1020: Send and Draft follow what is typed (a reply box opened
       // empty, a blank filled in), so the row redraws when that changes.
@@ -10727,8 +11145,14 @@
     // cr1#1013 part 4: a title opens its thread's card, a heading its work
     // stream's; one panel at a time, and Close or a second click shuts it.
     var cl = ev.target.closest("[data-panel-close]"); if (cl) { S.panel = ""; S.wpanel = ""; renderProjects(); return; }
-    var tp = ev.target.closest("[data-panel]"); if (tp) { var tid = tp.getAttribute("data-panel"); S.panel = S.panel === tid ? "" : tid; S.wpanel = ""; renderProjects(); return; }
-    var wp = ev.target.closest("[data-wpanel]"); if (wp) { var wid = wp.getAttribute("data-wpanel"); S.wpanel = S.wpanel === wid ? "" : wid; S.panel = ""; renderProjects(); return; }
+    var tp = ev.target.closest("[data-panel]"); if (tp) { var tid = tp.getAttribute("data-panel"); S.panel = S.panel === tid ? "" : tid; if (S.wpanel) S.wsopen = S.wpanel; S.wpanel = ""; renderProjects(); return; }
+    var wpg = ev.target.closest("[data-wspage]"); if (wpg) { S.wspage = wpg.getAttribute("data-wspage"); S.panel = ""; S.wpanel = ""; renderProjects(); if (window.scrollTo) window.scrollTo(0, 0); return; }
+    if (ev.target.closest("[data-wspageback]")) { S.wspage = ""; renderProjects(); return; }
+    var wth = ev.target.closest("[data-wsthread]"); if (wth) { wklState().sf = ""; wkJump(wth.getAttribute("data-wsthread")); return; }
+    var wsi = ev.target.closest("[data-wsitems]"); if (wsi) { var sst = wklState(); sst.sf = wsi.getAttribute("data-wsitems"); sst.q = ""; sst.tsf = ""; sst.pf = ""; sst.open = ""; sst.date = ""; var sbx = $("wklsearch"); if (sbx) sbx.value = ""; wkOpenItems(); showWorkView("all"); return; }
+    var wg = ev.target.closest("[data-wsgroup]"); if (wg) { S.wsgroup = wg.getAttribute("data-wsgroup"); renderProjects(); return; }
+    // cr1#2211: a card on the map opens and closes with its own card; S.wsopen keeps it open
+    var wp = ev.target.closest("[data-wpanel]"); if (wp) { var wid = wp.getAttribute("data-wpanel"); var was = S.wpanel === wid || S.wsopen === wid; S.wpanel = was ? "" : wid; S.wsopen = was ? "" : wid; S.panel = ""; renderProjects(); return; }
     // An open row in a panel opens the Commitments tab searched to it.
     // S6-A6 (5.11): Work's Items, All, searched to it (an item) or filtered to it (a thread)
     var cf = ev.target.closest("[data-cfind]"); if (cf) { wkJump(cf.getAttribute("data-cfind")); return; }
@@ -11149,7 +11573,7 @@
     if (w) btn = undoBtn(w, "Take this back before it reaches your book");
     else if (shut) btn = '<button class="act undo" data-cact="reopen" data-cid="' + esc(cid) + '" title="Open this commitment again">Undo</button>';
     else if (r.pending) btn = '<button class="act primary" data-cact="confirm" data-cid="' + esc(cid) + '">Confirm</button>';
-    else if (lane === "chase" && r.chase && canChase() && !chaseChoice(cid) && !S.sending["chase:" + cid]) btn = '<button class="act primary" data-chase="' + esc(cid) + '" title="Make a draft to ' + esc(r.chase.to) + ' in your Drafts. Nothing is sent.">Chase</button>';
+    else if (lane === "chase" && r.chase && canChase() && !chaseChoice(cid) && !S.sending["chase:" + cid]) btn = '<button class="act primary" data-chase="' + esc(cid) + '" data-chaselane="1" title="' + (typeof chaseVoiceOk === "function" && chaseVoiceOk(r) ? "A quick chase: Claude writes one to " + esc(r.chase.to) + " in your voice, for you to read before it goes to your Drafts. Nothing is sent." : "Make a draft to " + esc(r.chase.to) + " in your Drafts. Nothing is sent.") + '">' + (typeof chaseVoiceOk === "function" && chaseVoiceOk(r) ? CH_QUICK_LABEL : "Chase") + "</button>";
     else btn = '<button class="act primary" data-cact="done" data-cid="' + esc(cid) + '">' + "Done" + "</button>";
     // cr1#1645 item 4: the "Later" or "This week" word goes where a date already says when.
     var ctx = /\bdue\b/.test(String(r.context || "")) ? String(r.context || "").replace(/^(Later|This week) · /, "") : r.context;
@@ -11157,7 +11581,8 @@
     if (lane === "chase" && chaseChoice(cid)) sub = [sub, "chase in your Drafts"].filter(Boolean).join(" · ");
     return '<div class="fr lr" data-lane-row="' + esc(cid) + '"><span class="fnum" aria-hidden="true">' + (late ? '<i class="ldot"></i>' : "") + '</span><div class="frline" role="button" tabindex="0" data-wkopen="' + esc(cid) + '" aria-expanded="' + (on ? "true" : "false") + '" title="' + (on ? "Close" : "Open the rest: every other action for this one") + '">'
       + '<div class="frt">' + titleLine(r.title) + tag + '</div><div class="frw">' + esc(cap(sub || "On your list")) + '</div></div><div class="fact">' + (on ? "" : btn) + "</div>"
-      + (on ? '<div class="fro">' + plateRow(r, false, i, late) + "</div>" : "") + "</div>";
+      // g24 (review M1): a chase-lane row opened by Quick chase draws its box whether or not it counts as late
+      + (on ? '<div class="fro">' + plateRow(r, false, i, late || (lane === "chase" && !!r.chase)) + "</div>" : "") + "</div>";
   }
   // cr1#1591: a lane with nothing in it has no chip; with every lane empty one
   // line stands in. What the lane is sits in a popover beside the chips.
@@ -11469,10 +11894,15 @@
   // Gap 5 (v1): feed/plate stops at its row cap (PLATE_ROW_CAP); the list says so instead of looking whole.
   // Both numbers are the plate's own lines: the ones this page holds, of `n_rows` (the paging fix is later).
   var WKL_CUT_LINE = "Showing the first {n} of {m} open lines. Ask in a chat for the rest.";
+  // g58 (Coord M30): feed/list's cut says plainly that a search looks only at what it holds (paging comes later)
+  var WKL_LIST_CUT_LINE = "Showing the first {n} of {m} open lines. Search looks only at these for now; ask in a chat for the rest.";
   function wklCutHtml(rows, p) {
+    // g58: feed/list says its own cut (`cut` rows past its budget, of `n_rows`)
+    var on = !!rows && wkListOn();
+    if (on) p = { n_hidden: num(S.wlist.cut), n_rows: num(S.wlist.n_rows) };
     if (!rows || !p || !(num(p.n_hidden) > 0)) return "";
     var n = rows.length, m = Math.max(num(p.n_rows), n + num(p.n_hidden));
-    return '<div class="quiet wklcut" data-wkcut="1">' + esc(WKL_CUT_LINE.replace("{n}", String(n)).replace("{m}", String(m))) + "</div>";
+    return '<div class="quiet wklcut" data-wkcut="1">' + esc((on ? WKL_LIST_CUT_LINE : WKL_CUT_LINE).replace("{n}", String(n)).replace("{m}", String(m))) + "</div>";
   }
   function wklState() { if (!S.wkl) S.wkl = { view: "", more: {} }; return S.wkl; }
   // Who owes whom cannot be told when the owner is unresolved (S0 5.8, S6 6.5): then only All, with S0's line.
@@ -11482,8 +11912,66 @@
     if (wklOwnerUnresolved()) return "all";
     return WK_LIST_VIEWS.indexOf(v) >= 0 ? v : "act";
   }
-  // THE swap point (158kk (b)): Work's rows, in feed/list's keys. feed/plate until feed/list is published.
-  function wkListRows() { return wkRowsFromPlate(S.plate); }
+  // THE swap point (158kk (b)): Work's rows, in feed/list's keys. feed/list once it and the people table are
+  // both published (g58: a row's people are ids, named only from the table), else feed/plate as before.
+  function wkListOn() { return !!(S.wlist && Array.isArray(S.wlist.rows) && S.ptable && Array.isArray(S.ptable.rows)); }
+  function wkListRows() { return wkListOn() ? wkRowsFromList(S.wlist) : wkRowsFromPlate(S.plate); }
+  // ---- g58, the person slot by id (S6 6.1; S0 5.6) ----
+  // A row's people are ids (`ho` the holder, `pp` the others, `ab` who it is about); the only name for an id is
+  // the people table's. An id the table does not hold is "Someone on file"; a row with anyone hidden on it
+  // (`ph`) or a held title shows no one. With the table unread nobody is named.
+  var WKP_WORDS = { someone: "Someone on file", call: "Needs your call", yes: "waiting for your yes" };
+  function wkPersonById(id) {
+    var t = S.ptable; if (!t || t.unread || !Array.isArray(t.rows) || !id) return null;
+    if (!S.ptById) { S.ptById = {}; t.rows.forEach(function (p) { if (p && p.id) S.ptById[String(p.id)] = p; }); }
+    return S.ptById[String(id)] || null;
+  }
+  function wkPersonName(id) { var p = wkPersonById(id); return p ? String(p.name || "").trim() : ""; }
+  // the other side of a row (S0 5.4 rule 4): owed to him, the holder; else the others
+  function wkLeadIds(r) { return r.ph ? [] : r.d && r.d.ow ? (r.ho ? [r.ho] : []) : (r.pp || []).slice(); }
+  function wkFirstName(name) { return String(name || "").trim().split(/\s+/)[0] || ""; }
+  // g57/g61: a row is with a person when its ids name them (holder, the others, or who it is about); a held
+  // title or a row with someone hidden on it is with nobody (S6 6.2: held titles never match)
+  function wklPersonIn(r, id) {
+    if (!r || !r.byId || r.th || r.ph || !id) return false;
+    return r.ho === id || r.ab === id || (r.pp || []).indexOf(id) >= 0;
+  }
+  // g57 (S6 6.2): the people a search names, from the people table only: the whole name, or, from 3
+  // characters, the start of the name or of any word in it. Never anyone hidden (the table holds no one
+  // hidden); with the table unread or feed/list not read, nobody.
+  var WKS_PERSON_MIN = 3;
+  function wkPeopleMatching(q) {
+    var t = S.ptable; q = String(q || "").trim().toLowerCase();
+    if (!q || !wkListOn() || !t || t.unread || !Array.isArray(t.rows)) return [];
+    return t.rows.filter(function (p) {
+      var n = String(p && p.name || "").trim().toLowerCase(); if (!n || !p.id) return false;
+      if (n === q) return true;
+      if (q.length < WKS_PERSON_MIN) return false;
+      return n.indexOf(q) === 0 || n.split(/\s+/).some(function (w) { return w.indexOf(q) === 0; });
+    });
+  }
+  // feed/list's rows as Work reads them. The source line is the plate's (feed/detail's `o` comes later): taken
+  // from the plate's own row by id when it holds one.
+  function wkRowsFromList(l) {
+    var seen = {}, out = [];
+    l.rows.forEach(function (r) {
+      if (!r || typeof r !== "object" || r.id == null || r.id === "") return;
+      var id = String(r.id); if (seen[id]) return; seen[id] = true;
+      var th = r.th === true, d = r.d && typeof r.d === "object" ? r.d : {}, u = r.u === true, ph = th || r.ph === true;
+      var row = { id: id, t: th ? "" : String(r.t == null ? "" : r.t), th: th, due: wklDay(r.due), op: wklDay(r.op), u: u,
+        d: { yo: !u && d.yo === true, ow: !u && d.ow === true, un: !u && d.un === true }, ln: String(r.ln || ""), wo: false,
+        ts: String(r.ts || ""), tsn: th ? "" : String(r.tsn || ""), hp: r.hp === true ? true : r.hp === false ? false : null,
+        fo: num(r.fo) || 0, ph: ph, ho: ph ? "" : String(r.ho || ""), ab: ph ? "" : String(r.ab || ""),
+        pp: ph || !Array.isArray(r.pp) ? [] : r.pp.map(String), byId: true, o: null, who: "" };
+      var lead = wkLeadIds(row)[0];
+      row.who = lead ? wkPersonName(lead) : "";
+      var pr = !th && typeof plateRowOf === "function" ? plateRowOf(id) : null, po = pr && pr.origin;
+      if (po && typeof po === "object") row.o = { src: String(po.source || ""), date: wklDay(po.date), captured: po.captured === true,
+        who: String(po.who || ""), line: String(po.line || ""), para: po.paraphrase === true };
+      out.push(row);
+    });
+    return out;
+  }
   function wklDay(v) { var s = String(v == null ? "" : v).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ""; }
   // feed/plate's rows as feed/list rows (S6 5.2): id; t ("" when th); th; due; op (the day it was opened: the
   // plate's source day); d {yo, ow, un}; u (waiting for his yes); ln; ts and its name; who (the plate's own
@@ -11571,11 +12059,21 @@
   // owner unresolved no direction words are drawn (S6 6.5).
   function wklPerson(r) {
     if (r.th) return null;
-    if (r.u) return { name: "waiting for your yes" };
+    if (r.u) return { name: WKP_WORDS.yes };
     if (wklOwnerUnresolved()) return null;
-    if (r.d.un) return { name: "Needs your call" };
+    if (r.byId) return wklPersonById(r);
+    if (r.d.un) return { name: WKP_WORDS.call };
     if (!r.who) return null;
     return r.d.ow ? { name: r.who + " owes you" } : r.d.yo ? { name: "you owe " + r.who } : null;
+  }
+  // g58: the slot from feed/list's ids (S6 6.1): owed to him, "{name} owes you"; he owes, "you owe {name}", with
+  // "+N" for the others; an id the table lacks, "Someone on file"; hidden on the row (ph), nothing at all.
+  function wklPersonById(r) {
+    if (r.ph || (S.ptable && S.ptable.unread)) return null;
+    if (r.d.un) return { name: WKP_WORDS.call };
+    var ids = wkLeadIds(r); if (!ids.length) return null;
+    var name = wkPersonName(ids[0]) || WKP_WORDS.someone, more = ids.length > 1 ? " +" + (ids.length - 1) : "";
+    return r.d.ow ? { name: name + " owes you" } : r.d.yo ? { name: "you owe " + name + more } : null;
   }
   // A Done or Drop on this row, waiting or saved from this page: the row folds to its press line (S3 5.8's
   // words). Waiting, its Undo is today's (undoChoice: gone while unclaimed); saved, "In your book".
@@ -11628,7 +12126,7 @@
     var list = wklClosedToday(rows, today); if (!list.length) return "";
     return '<div class="wklgroup" data-wkgroup-of="closed"><h3 class="wklgh">' + esc(WKL_CLOSED_HEAD) + "</h3>"
       + list.map(function (e) {
-        var c = e.res, w = e.waiting, st = w ? { words: WKL_PRESS_WORDS.reopen, undo: wklUndoOf(w) } : { words: c.action === "done" ? "Done" : "Dropped", undo: c.id };
+        var c = e.res, w = e.waiting, st = w ? { words: WKL_PRESS_WORDS.reopen, undo: wklUndoOf(w) } : { words: c.action === "done" ? WKL_DONE_BY_YOU : "Dropped", undo: c.id };
         return rowFrame({ object: "commitment", id: String(c.n), lines: 3, fill: { title: { text: showTitle(c.title || String(c.n)), open: false }, state: st } });
       }).join("") + "</div>";
   }
@@ -11743,7 +12241,18 @@
       var head = ["From " + (o.src || "your book"), o.date ? (o.captured ? "captured " : "") + fmtDate(o.date) : "", o.who].filter(Boolean).join(", ");
       right.push(wkoPart(WKO_WORDS.src, '<div class="sub">' + esc(head) + "</div>" + (o.line ? '<div class="wkoquote">' + esc((o.para ? "In other words: " : "") + o.line) + "</div>" : "")));
     } else right.push(wkoPart(WKO_WORDS.src, '<div class="sub">' + esc(WKO_WORDS.src_none) + "</div>"));
-    if (r.who) right.push(wkoPart("Everything with " + r.who.split(/\s+/)[0], '<div class="sub">' + esc(WKO_WORDS.who_line) + "</div>"));
+    // g61 (S6 5.5): Everything with the row's person, on file and not hidden, by id: their other open items
+    // and Show all; with feed/list not read yet, its "not ready yet" line as before
+    if (r.byId) {
+      var lid = wkLeadIds(r)[0], lp = lid ? wkPersonById(lid) : null;
+      if (lp && !(S.ptable && S.ptable.unread)) {
+        var others = (wkListRows() || []).filter(function (x) { return x.id !== r.id && wklPersonIn(x, String(lid)); });
+        var body = others.length ? others.slice(0, 3).map(function (x) { return '<div class="sub">' + esc(x.t) + "</div>"; }).join("")
+          + '<div class="parts"><button type="button" class="act" data-wkwho="' + esc(lid) + '">' + esc(WKW_WORDS.show.replace("{n}", String(others.length + 1))) + "</button></div>"
+          : '<div class="sub">' + esc(WKW_WORDS.line) + "</div>";
+        right.push(wkoPart("Everything with " + wkFirstName(lp.name), body));
+      }
+    } else if (r.who) right.push(wkoPart("Everything with " + r.who.split(/\s+/)[0], '<div class="sub">' + esc(WKO_WORDS.who_line) + "</div>"));
     return '<div class="row wkopen" data-wkopen="' + id + '"><div class="wkol">' + left.join("") + '</div><div class="wkor">' + right.join("") + "</div></div>";
   }
   function wklOpenToggle(cid) { var st = wklState(); st.open = st.open === cid ? "" : cid; renderWorkList(); }
@@ -11766,10 +12275,16 @@
     $("wklistseg").innerHTML = wklSeg(view);
     var wy = S.counts && S.counts.n && typeof S.counts.n === "object" ? wklN(S.counts.n, "waiting_for_your_yes") : null;
     // S6-P10: a search ignores the view; its strip says so, and it carries no count (C17 is not published)
-    var tsf = !q && st.tsf ? st.tsf : "";
-    if (q || tsf) c = null;
-    $("wklstrip").innerHTML = q ? esc(WKS_WORDS.strip) : tsf ? wklThreadStrip(tsf) : esc(WK_LIST_STRIP[view]) + (view !== "act" && wy ? " plus <b data-count=\"n.waiting_for_your_yes\">" + esc(wy) + "</b> waiting for your yes" : "");
-    $("wklcount").innerHTML = q || tsf ? "" : wklOwnerUnresolved() && S.counts.line ? esc(S.counts.line)
+    // L4's review of #2398: a person who left the table, or a table gone unread, ends the filter
+    if (st.pf && !wkPersonById(st.pf)) st.pf = "";
+    var pf = !q && st.pf && wkListOn() ? st.pf : "";
+    // cr1#2211 (g80): a work stream's open items, from its page (one home, D22); a stream no longer shown ends it
+    if (st.sf && !wsThreadNames(st.sf)) st.sf = "";
+    var sf = !q && !pf && st.sf ? st.sf : "";
+    var tsf = !q && !pf && !sf && st.tsf ? st.tsf : "";
+    if (q || tsf || pf || sf) c = null;
+    $("wklstrip").innerHTML = q ? esc(WKS_WORDS.strip) : pf ? wklPersonStrip(pf) : sf ? wklStreamStrip(sf) : tsf ? wklThreadStrip(tsf) : esc(WK_LIST_STRIP[view]) + (view !== "act" && wy ? " plus <b data-count=\"n.waiting_for_your_yes\">" + esc(wy) + "</b> waiting for your yes" : "");
+    $("wklcount").innerHTML = q || tsf || pf || sf ? "" : wklOwnerUnresolved() && S.counts.line ? esc(S.counts.line)
       : c ? '<b data-count="work.' + WK_LIST_COUNT_KEY[view] + '">' + esc(wklN(c, "n")) + "</b> " + (wklN(c, "n") === 1 ? "item" : "items") : esc(WK_NOT_READY_LINE);
     var rows = wkListRows(), p = S.plate, fbox = $("wkfocus"), rbox = $("wkrail");
     if (rbox) rbox.innerHTML = wkRail();
@@ -11786,8 +12301,9 @@
     var quest = view === "act" && !wklOwnerUnresolved() ? wklQuestionsHtml() : "";
     if (q) quest = "";   // a search shows matches only
     var by = { late: [], week: [], later: [], nodate: [] };
-    rows.forEach(function (r) { if (q ? wklMatch(r, q) : tsf ? wklThreadIn(r, tsf) : wklInView(view, r, today)) by[wklGroupOf(r, today, weekEnd)].push(r); });
-    var mk = q ? "search" : tsf ? "thread" : view;
+    var people = q ? wkPeopleMatching(q) : [];
+    rows.forEach(function (r) { if (q ? wklMatch(r, q, people) : pf ? wklPersonIn(r, pf) : sf ? wklStreamIn(r, sf) : tsf ? wklThreadIn(r, tsf) : wklInView(view, r, today)) by[wklGroupOf(r, today, weekEnd)].push(r); });
+    var mk = q ? "search" : pf ? "person" : sf ? "stream" : tsf ? "thread" : view;
     var html = WKL_GROUPS.map(function (g) {
       var list = wklSort(g[0], by[g[0]]); if (!list.length) return "";
       var n = wklN(c, g[0]), shown = st.more[mk + ":" + g[0]] ? list : list.slice(0, WORK_GROUP_SHOWN);
@@ -11795,8 +12311,9 @@
         + shown.map(function (r) { return wkRow(r, today); }).join("")
         + (shown.length < list.length ? '<button type="button" class="act" data-wkmore="' + mk + ":" + g[0] + '">Show the rest</button>' : "") + "</div>";
     }).join("");
-    var closed = q || tsf ? "" : wklClosedHtml(rows, today);
-    box.innerHTML = wklCutHtml(rows, p) + quest + (html || '<div class="quiet">' + esc(q ? WKS_WORDS.none.replace("{q}", st.q.trim()) : WK_EMPTY_LINE) + "</div>") + closed;
+    var closed = q || tsf || pf || sf ? "" : wklClosedHtml(rows, today);
+    var none = q ? WKS_WORDS.none.replace("{q}", st.q.trim()) : pf ? WKW_WORDS.none.replace("{name}", wkPersonName(pf) || WKP_WORDS.someone) : WK_EMPTY_LINE;
+    box.innerHTML = wklCutHtml(rows, p) + quest + (q ? wklPeopleLines(people, rows) : "") + (html || '<div class="quiet">' + esc(none) + "</div>") + closed;
     wklFocusPlace(dayHeld);
   }
   // S6-A5 (3.3, D49): after a fold the keyboard is on its Undo; after Undo, on the Done box; a redraw before the
@@ -11843,14 +12360,49 @@
   // ---- S6-P10, search (S6 6.2; HO Search) ----
   // While the box has text the list shows every open item that matches, Focus included, ignoring the view, in
   // the same date groups. It matches an item's title and its thread's name; a held title never matches, and
-  // neither does its thread (6.2). People by name and id come with feed/people_table (S0 P9, PB13): until then a
-  // typed name finds only the words it shares with a title, and no person line is drawn. A search writes nothing
-  // and hides no match (128l).
+  // neither does its thread (6.2). g57: with feed/list and the people table read, a name on file also gives that
+  // person's line and finds their items by id (wkPeopleMatching); until then a typed name finds only the words it
+  // shares with a title, and no person line is drawn. A search writes nothing and hides no match (128l).
   var WKS_WORDS = { strip: "Search · Everything open, including Focus", none: "Nothing here matches \u201c{q}\u201d." };
   function wklQuery() { var st = wklState(); return String(st.q == null ? "" : st.q).replace(/\s+/g, " ").trim().toLowerCase(); }
-  function wklMatch(r, q) {
+  function wklMatch(r, q, people) {
     if (!r || r.th || !q) return false;
+    if ((people || []).some(function (p) { return wklPersonIn(r, String(p.id)); })) return true;
     return (String(r.t || "") + "\n" + String(r.tsn || "")).toLowerCase().indexOf(q) >= 0;
+  }
+  // g57: one line a person the search names, told apart by company when two share a name; a press shows
+  // everything with them (g61's filter)
+  function wklPeopleLines(people, rows) {
+    if (!people.length) return "";
+    return '<div class="wkpeople" data-wkpeople="1">' + people.map(function (p) {
+      var id = String(p.id), n = (rows || []).filter(function (r) { return wklPersonIn(r, id); }).length;
+      return '<div class="row wkperson" data-wkperson="' + esc(id) + '"><button type="button" class="act linkish" data-wkwho="' + esc(id) + '">'
+        + esc(String(p.name)) + (p.company ? ", " + esc(String(p.company)) : "") + "</button>"
+        + '<span class="sub"> · ' + esc(n) + " open</span></div>";
+    }).join("") + "</div>";
+  }
+  // g61: "Everything with {name}", every open row with that person by id, whatever the view
+  var WKW_WORDS = { strip: "Everything with {name}", none: "Nothing open with {name}.", show: "Show all {n}", line: "Nothing else open with them." };
+  // cr1#2211 (g80): the names of a work stream's threads (its own and the ones under it, as wsUnits
+  // reads them), lower-cased; null when the stream is not on feed/projects. A row is in the stream
+  // when its thread's name is one of them, as the thread filter matches (wklThreadIn); a held title never.
+  function wsThreadNames(sid) {
+    var pj = S.projects || {}, w = (pj.work_streams || []).filter(function (x) { return x && x.id === sid; })[0];
+    if (!w) return null;
+    // B4 on #2423 (NIT 1): the stream's threads by id, so a same-named thread elsewhere never joins
+    var ids = [w.id].concat(w.threads || []), out = {};
+    (pj.rows || []).forEach(function (r) { if (r && ids.indexOf(r.id) >= 0 && (r.id === w.id || r.work_stream === w.id)) out[String(r.id)] = true; });
+    return { name: w.name, ids: out };
+  }
+  function wklStreamIn(r, sid) { var t = wsThreadNames(sid); return !!t && !r.th && !!r.ts && !!t.ids[String(r.ts)]; }
+  function wklStreamStrip(sid) {
+    var t = wsThreadNames(sid);
+    return "Everything in " + esc(showTitle(t ? t.name : "")) + ' <button type="button" class="act" data-wksfx="1" aria-label="Show everything open" title="Show everything open">\u00d7</button>';
+  }
+  function wklPersonStrip(id) {
+    var name = wkPersonName(id) || WKP_WORDS.someone;
+    return esc(WKW_WORDS.strip.replace("{name}", name))
+      + ' <button type="button" class="act" data-wkwhox="1" aria-label="Show everything open" title="Show everything open">\u00d7</button>';
   }
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("input", function (ev) {
     var t = ev && ev.target; if (!t) return;
@@ -12031,7 +12583,14 @@
     // the fold keeps its open state across redraws (a feed landing redraws the list)
     if (t.closest("summary[data-wkq]")) { if (ev.preventDefault) ev.preventDefault(); var qs = wklState(); qs.qopen = !qs.qopen; renderWorkList(); return; }
     if ((b = t.closest("button[data-wktsx]"))) { wklState().tsf = ""; renderWorkList(); return; }
-    if ((b = t.closest("button[data-wkv]"))) { wklState().tsf = ""; showWorkView(b.getAttribute("data-wkv")); return; }
+    // g57/g61: a person's line in a search, or Show all in an opened row: everything with them
+    if ((b = t.closest("button[data-wkwho]"))) {
+      var ws_ = wklState(); ws_.pf = b.getAttribute("data-wkwho"); ws_.q = ""; ws_.tsf = ""; ws_.sf = ""; ws_.open = ""; ws_.date = "";
+      var sbx = $("wklsearch"); if (sbx) sbx.value = ""; renderWorkList(); return;
+    }
+    if ((b = t.closest("button[data-wkwhox]"))) { wklState().pf = ""; renderWorkList(); return; }
+    if ((b = t.closest("button[data-wksfx]"))) { wklState().sf = ""; renderWorkList(); return; }
+    if ((b = t.closest("button[data-wkv]"))) { wklState().tsf = ""; wklState().pf = ""; wklState().sf = ""; showWorkView(b.getAttribute("data-wkv")); return; }
     if ((b = t.closest("summary[data-wkro]"))) { if (ev.preventDefault) ev.preventDefault(); var ro = wklState(); ro.ropen = !ro.ropen; renderWorkList(); return; }
     if ((b = t.closest("button[data-wkrall]"))) { var ra = wklState(); ra.rall = !ra.rall; renderWorkList(); return; }
     if ((b = t.closest("button[data-wkprio]"))) { var rp = wklState(); rp.prio = b.getAttribute("data-wkprio"); rp.open = ""; rp.date = ""; renderWorkList(); return; }
@@ -12133,7 +12692,20 @@
     if (f && f.ok !== false) n += num(f.n);
     return n;
   }
+  // g1 (S4 3.1, S3c 5.8): Today's Clean up line, in its held slot at To do's head: the same count as Work's
+  // "Clean up (N)" (csCount, from what the page holds), and one link that opens the guided clean-up in a new
+  // chat ("clean up my commitments", cr1#2208). Nothing when there is nothing old to sort, or the link cannot be made.
+  var CS_TODAY_CHAT = "Clean up my commitments.";
+  function csTodayLine(n) { return n + (n === 1 ? " old item" : " old items") + " to clear up."; }
+  function renderCleanLine() {
+    var slot = $("cleanupslot"); if (!slot) return;
+    var n = 0; try { n = csCount(); } catch (e) { n = 0; }
+    var href = n ? chatHref(CS_TODAY_CHAT) : "";
+    putHtml(slot, n && href ? '<div class="sub csline">' + esc(csTodayLine(n)) + ' <a class="linkish" data-csline href="' + esc(href)
+      + '" target="_blank" rel="noopener" title="Opens a chat that walks you through them, a step at a time, each with an Undo">Clean up</a></div>' : "");
+  }
   function renderCleanUp() {
+    renderCleanLine();
     var link = $("wkcleanlink"), head = $("cshead"), empty = $("csempty"); if (!link || !head || !empty) return;
     var n = csCount(), piles = $("wkpiles"), still = $("wkstill");
     // the link stays while the view holds anything: a pressed pile keeps its card and its Undo there
@@ -12686,24 +13258,16 @@
     if (view) showWorkView(view);
     return true;
   }
-  // Focus or Everything in Today's middle column; the last one is remembered
-  // in this browser.
-  // cr1#1591 B4: one quiet switch at the Needs you heading's right, naming
-  // the other view; the next-meeting card belongs to Focus.
-  function setTodayMid(v, quiet) {
-    // R3c-11: with To do on the page, a stored or pressed "all" reads "focus" (the older list stays shut)
-    S.todayMid = v === "all" && !TD_OLD_OFF() ? "all" : "focus";
-    var TODAY_SWITCH = { all: "Show all open", focus: "Show what needs you" };
-    var f = $("todayFocus"), a = $("todayList"), nx = $("nextmeeting");
+  // #2215 (owner): no Focus/Everything switch. Today is one page:
+  // Focus at the top, then the other sections. With To do on the page the older
+  // list stays shut (R3c-11) and renderFocus hides the older Needs you block; a
+  // page without To do shows the older list whole (its Needs you rows first, then
+  // the rest), which is what Everything showed. Nothing is remembered.
+  function setTodayMid() {
+    S.todayMid = TD_OLD_OFF() ? "focus" : "all";
+    var f = $("todayFocus"), a = $("todayList");
     if (f) f.hidden = S.todayMid === "all"; if (a) a.hidden = S.todayMid !== "all"; /* R3c-10: Next is the Calendar card's, never hidden with a view */
     var nc = $("needN"); if (nc) nc.hidden = S.todayMid === "all";   // it counts the Focus rows
-    var sw = document.querySelector("#todayseg button.viewswitch"), other = S.todayMid === "all" ? "focus" : "all";
-    if (sw) {
-      // cr1#1641 item 4 (cr1#1645): the switch says what its press does, not the other view's name.
-      sw.setAttribute("data-tview", other); sw.textContent = other === "all" ? TODAY_SWITCH.all : TODAY_SWITCH.focus;
-      sw.setAttribute("title", other === "all" ? "Show everything open, not only what needs you now" : "Show only what needs you now");
-    }
-    if (!quiet) { try { localStorage.setItem("hub.todayview", S.todayMid); } catch (e) {} }
   }
   // ---- the day rail: the next meetings (cr1#1591 section 4) ----
   // The owner, 2026-11-21: "the calendar should just be next events on the
@@ -15085,9 +15649,12 @@
       h += '<div class="title">' + esc(showTitle(c.title)) + (typeof piHeldTag === "function" ? piHeldTag(c) : "") + "</div>";
       if (r && r.chase) {
         var d = r.chase;
-        // feed-shape audit (U1): a chase is the plate's template, written with no voice rules,
-        // so "In your voice" (130c) is not shown on it
-        h += '<div class="sub">To ' + esc(d.to || "") + "</div>" +
+        // feed-shape audit (U1): the plate's template is written with no voice rules, so "In your
+        // voice" (130c) is not shown on it. g24: where the voice path can write the chase, the
+        // template's words are not shown at all; the box writes them (Quick chase) and shows them.
+        if (typeof chaseVoiceOk === "function" && chaseVoiceOk(r) && typeof canChase === "function" && canChase()) {
+          if (!((S.chv || {})[r.id] || {}).ok) h += '<div class="sub">To ' + esc(d.to || "") + "</div>";
+        } else h += '<div class="sub">To ' + esc(d.to || "") + "</div>" +
           '<div class="eb"><b>' + esc(d.subject || "") + "</b></div><div class=\"eb\">" + esc(d.body || "").replace(/\n/g, "<br>") + "</div>";
         h += typeof chaseBox === "function" ? chaseBox(r) : "";
       } else h += '<div class="quiet">' + esc((r && r.chase_note) || UX_NO_CHASE_LINE) + "</div>";
@@ -15318,15 +15885,7 @@
     var p = S.plate, o = todayOrder(p, hubDay(), FOCUS_SHOW), items = o.need, h = "";
     items.forEach(function (r, i) { h += focusRow(r, i); });
     putHtml(el, h || needQuiet(p));
-    // every other open item, counted only when the plate is today's: the
-    // open count less the open items the Focus lines stand for (cr1#1540),
-    // by the rule the Commitments header counts by; a feed without the open
-    // list's count takes off one per line, as before. The count is the one
-    // press to Everything (cr1#1591), and at 0 there is no line.
-    var shown = 0, olcF = openListCounts(p);
-    items.forEach(function (r) { shown += olcF ? openItemsOf(plateRowOf(r.id) || r) : 1; });
-    var more = p && p.today === hubDay() ? Math.max(0, plateTotal(p) - shown) : 0;
-    putHtml(q, more ? '<button type="button" data-tview="all">' + more + " more open</button>" : "");
+    putHtml(q, "");   // #2215 (owner): no "N more open" press; the rest of the day is on the page below
     // cr1#1591 B4, review: the heading's number is the rows listed under it;
     // the morning's needs-you count keeps its own place (the headline's icon).
     // cr1#1644: a row pressed here leaves it at once; its Undo brings it back.
@@ -15419,7 +15978,6 @@
       var wv = localStorage.getItem("hub.work"); if (wv === "priorities") wv = "triage";   // S6-A6: the old Priorities key opens To act on too
       if (wv) showWorkView(wv === "triage" ? "act" : wv === "plate" ? "all" : wv, true);
       var wg = localStorage.getItem("hub.workgroup"); if (wg === "thread" || wg === "person" || wg === "age") S.wk.group = wg;
-      var tv = localStorage.getItem("hub.todayview"); if (tv) setTodayMid(tv, true);
       saved = localStorage.getItem("hub.tab") || "";
       if (!saved) old = localStorage.getItem("cockpit.tab") || "";
     } catch (e) {}
@@ -15466,7 +16024,6 @@
     if (ev.target.closest && ev.target.closest("#wrapview") && onPlan(ev)) return;   // cr1#1787 part C
     if (ev.target.closest && ev.target.closest("#wrapview") && onFollowup(ev)) return;   // cr1#1745
     if (ev.target.closest && (ev.target.closest("#wrapview") || ev.target.closest("button[data-wrap]")) && onWrap(ev)) return;
-    var tv = ev.target.closest("button[data-tview]"); if (tv) { setTodayMid(tv.getAttribute("data-tview")); return; }
     // cr1#1539: the click that follows a drop is the drop's, not a press on the meeting
     var mb = ev.target.closest("button[data-meet]"); if (mb) { if (typeof calJustDropped === "function" && calJustDropped()) return; openMeeting(mb.getAttribute("data-meet")); return; }
     if (ev.target.closest("#meetBack")) { closeMeeting(); return; }
@@ -15524,7 +16081,7 @@
     if (ev.shiftKey ? at <= 0 : (at < 0 || at === f.length - 1)) { ev.preventDefault(); f[ev.shiftKey ? f.length - 1 : 0].focus(); }
   });
   hubRestore();
-  setTodayMid(S.todayMid, true);
+  setTodayMid();
   // The now line and the countdown move on with the clock, not the feed.
   setInterval(function () { renderRail(); renderNext(); }, 60000);
   // ---- calendar actions (cr1#1539) ---------------------------------------------
@@ -15600,7 +16157,8 @@
     // cr1#1800: "local" is the clock time with no offset; the zone goes in the plan's tz_key
     return CALACT.time === "wall" ? { dateTime: w.wall, timeZone: tz } : (CALACT.time === "local" ? w.wall : w.wall + w.offset);
   }
-  function calWhen(startMs, endMs) { return fmtWhen(calIso(startMs)) + (endMs ? " to " + fmtTime(calIso(endMs)) : ""); }
+  // cr1#1743: the Book and Move panels' times, and the lines that say where a meeting went, on the workspace's clock (the grid's)
+  function calWhen(startMs, endMs) { return wsWhen(calIso(startMs)) + (endMs ? " to " + wsTime(calIso(endMs)) : ""); }
   // cr1#1560: the note goes to people outside, so its times are given in
   // the meeting's own zone and name it; when the owner's clock reads
   // differently, his own time follows in brackets.
@@ -16154,7 +16712,8 @@
     var days = calDays().filter(function (d) { return d && d.date && String(d.date) >= today; });
     if (days.length) return days.map(function (d) { return { date: d.date, name: d.name || fmtDate(d.date) }; });
     if (!invent) return [];
-    var out = [], d0 = new Date(); for (var i = 0; i < 7; i++) { var d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + i); out.push({ date: sentDay(d.toISOString()), name: i ? d.toLocaleDateString([], { weekday: "long" }) : "Today" }); }
+    // cr1#1743: the seven days from the workspace's today, as the grid counts them
+    var out = []; for (var i = 0; i < 7; i++) { var iso = wkIsoAdd(today, i); if (!iso) break; out.push({ date: iso, name: i ? new Date(iso + "T12:00:00").toLocaleDateString([], { weekday: "long" }) : "Today" }); }
     return out;
   }
   function calAt(date, hours) { var p = String(date).split("-"); if (p.length !== 3) return null; var t = new Date(+p[0], +p[1] - 1, +p[2], Math.floor(hours), Math.round((hours % 1) * 60), 0, 0).getTime(); return isNaN(t) ? null : t; }
@@ -16165,7 +16724,7 @@
   // stay in the list to pick.
   function calPickFirst(days, last) {
     var now = Date.now();
-    for (var i = 0; i < days.length; i++) for (var q = RAIL_H0; q <= last + 1e-9; q += 0.25) { var t = calAt(days[i].date, q); if (t != null && t > now) return { date: days[i].date, q: q }; }
+    for (var i = 0; i < days.length; i++) for (var q = RAIL_H0; q <= last + 1e-9; q += 0.25) { var t = wkAt(days[i].date, q); if (t != null && t > now) return { date: days[i].date, q: q }; }
     return { date: days[0].date, q: RAIL_H0 };
   }
   function calPickHtml(minutes, attr) {
@@ -16176,11 +16735,13 @@
     days.forEach(function (d) { h += '<option value="' + esc(d.date) + '"' + (d.date === first.date ? " selected" : "") + ">" + esc(d.name) + "</option>"; });
     h += '</select><select class="prio" ' + attr + '="time" aria-label="Start time" data-first="' + first.q + '">';
     for (var q = WK_H0; q <= last + 1e-9; q += 0.25) h += '<option value="' + q + '"' + (q === first.q ? " selected" : "") + ">" + esc(calHourLabel(q)) + "</option>";
-    return h + "</select></div>";
+    // cr1#1743: the picker's hours are the workspace's, as the grid's are; where this browser's clock reads otherwise it says so
+    var zn = typeof wsZoneNote === "function" ? wsZoneNote() : "";
+    return h + "</select>" + (zn ? '<div class="calnote zonenote">' + esc(zn) + "</div>" : "") + "</div>";
   }
   function calPicked(root, attr) {
     var d = root.querySelector("select[" + attr + '="day"]'), t = root.querySelector("select[" + attr + '="time"]'); if (!d || !t) return null;
-    return calAt(d.value || d.getAttribute("data-first"), Number(t.value || t.getAttribute("data-first")));
+    return wkAt(d.value || d.getAttribute("data-first"), Number(t.value || t.getAttribute("data-first")));   // cr1#1743
   }
 
   // ---- the three buttons where the page has no tool: a new chat ----
@@ -16411,13 +16972,21 @@
     else h += calChatLink("book", "", "Book a meeting", "") + '<div class="calnote">' + esc(CALACT ? CAL_NO_REACH_LINE : CAL_NO_TOOL_LINE) + "</div>";
     putHtml(el, h);
   }
+  // cr1#1743: the Week grid's one clock, the workspace's (plZone: the today feed's week zone, else the
+  // board's, else this browser's). Block positions, day columns, the now line, a drag, planned blocks, the
+  // hour labels and the times written on blocks all read it, so no label sits beside another clock's hour.
+  // The Book and Move pickers and their panels' times read it too.
+  function wkWallDay(v) { var ms = calMs(v); return ms == null ? "" : plWallOf(ms).date; }
+  function wkHrs(v) { var ms = calMs(v); if (ms == null) return NaN; var a = plWallOf(ms).at; return +a.slice(0, 2) + +a.slice(3, 5) / 60; }
+  function wkAt(date, hours) { return plMoment(date, hours); }
+  function wkTimeOf(v) { var ms = calMs(v); return ms == null ? "" : wsTime(calIso(ms)); }
+  function wkWhenOf(v) { var ms = calMs(v); return ms == null ? "" : wsWhen(calIso(ms)); }
   // A meeting drags when it can be moved and sits whole inside the hours drawn.
   function calCanDrag(m) {
     if (!calCanMove(m) || S.cal.busy[m.event_id]) return false;
     railSpan();
-    var s = new Date(m.start), e = new Date(m.end);
-    if (sentDay(m.start) !== sentDay(m.end)) return false;
-    var sh = s.getHours() + s.getMinutes() / 60, eh = e.getHours() + e.getMinutes() / 60;
+    if (wkWallDay(m.start) !== wkWallDay(m.end)) return false;
+    var sh = wkHrs(m.start), eh = wkHrs(m.end);
     return sh >= WK_H0 && eh <= WK_H1 && eh > sh;
   }
   // cr1#1591 review: whether the week grid draws an event in a day's column:
@@ -16425,8 +16994,8 @@
   // board both ask this, so a block the grid leaves out is listed on the board.
   function wkDrawn(m, d) {
     railSpan();
-    if (!m || m.all_day || calMs(m.start) == null || calMs(m.end) == null || sentDay(m.start) !== d.date) return false;
-    var s = new Date(m.start), e = new Date(m.end), sh = s.getHours() + s.getMinutes() / 60, eh = sentDay(m.end) !== d.date ? 24 : e.getHours() + e.getMinutes() / 60;
+    if (!m || m.all_day || calMs(m.start) == null || calMs(m.end) == null || wkWallDay(m.start) !== d.date) return false;
+    var sh = wkHrs(m.start), eh = wkWallDay(m.end) !== d.date ? 24 : wkHrs(m.end);
     return !(eh <= WK_H0 || sh >= WK_H1);
   }
   // cr1#1643: the hours the grid and the pickers span: 7 AM to 5 PM at the
@@ -16447,11 +17016,10 @@
     if (hrs.end != null && we > h1 && we <= 24) h1 = Math.ceil(we);
     days.forEach(function (d) {
       (d.meetings || []).forEach(function (m) {
-        if (!m || m.all_day || m.solo === true || calMs(m.start) == null || calMs(m.end) == null || sentDay(m.start) !== d.date) return;
+        if (!m || m.all_day || m.solo === true || calMs(m.start) == null || calMs(m.end) == null || wkWallDay(m.start) !== d.date) return;
         if (calMs(m.end) - calMs(m.start) >= RAIL_LONG_MS) return;
-        var s = new Date(m.start), e = new Date(m.end);
-        h0 = Math.min(h0, s.getHours());
-        h1 = Math.max(h1, sentDay(m.end) !== d.date ? 24 : Math.ceil(e.getHours() + e.getMinutes() / 60));
+        h0 = Math.min(h0, Math.floor(wkHrs(m.start)));
+        h1 = Math.max(h1, wkWallDay(m.end) !== d.date ? 24 : Math.ceil(wkHrs(m.end)));
       });
     });
     WK_H0 = Math.max(0, h0); WK_H1 = Math.min(24, h1);
@@ -16460,7 +17028,7 @@
   function wkCovers(d, m, from, to) {
     return (d.meetings || []).some(function (o) {
       if (o === m || o.all_day || calMs(o.start) == null || calMs(o.end) == null) return false;
-      var os = new Date(o.start), oe = new Date(o.end), sh = sentDay(o.start) !== d.date ? 0 : os.getHours() + os.getMinutes() / 60, eh = sentDay(o.end) !== d.date ? 24 : oe.getHours() + oe.getMinutes() / 60;
+      var sh = wkWallDay(o.start) !== d.date ? 0 : wkHrs(o.start), eh = wkWallDay(o.end) !== d.date ? 24 : wkHrs(o.end);
       return sh < to && eh > from;
     });
   }
@@ -16511,7 +17079,7 @@
   function wkFreeWords(d) {
     if (!d || !d.read || d.when === "past" || d.away || !Array.isArray(d.free)) return "";
     var hrs = typeof wpPlaceHours === "function" ? wpPlaceHours(S.today) : { h0: 480, h1: 1080 };
-    var lo = calAt(d.date, hrs.h0 / 60), hi = calAt(d.date, hrs.h1 / 60), n = 0;
+    var lo = wkAt(d.date, hrs.h0 / 60), hi = wkAt(d.date, hrs.h1 / 60), n = 0;
     if (lo == null || hi == null) return "";
     if (d.when === "today") lo = Math.max(lo, Date.now());
     d.free.forEach(function (f) { var a = calMs(f && f.start), z = calMs(f && f.end); if (a == null || z == null) return; a = Math.max(a, lo); z = Math.min(z, hi); if (z > a) n += z - a; });
@@ -16937,6 +17505,11 @@
     wallOf: function (ms) { var d = new Date(ms); return isNaN(d.getTime()) ? null : { date: sentDay(ms), min: d.getHours() * 60 + d.getMinutes() }; },
     momentOf: function (date, min) { return calAt(date, min / 60); }
   };
+  // cr1#1743: the grid's own clock (wkDay, wkHrs, wkAt), so a placed block lands where the grid draws one
+  var WP_CLOCK_WS = {
+    wallOf: function (ms) { var d = wkWallDay(ms); return d ? { date: d, min: Math.round(wkHrs(ms) * 60) } : null; },
+    momentOf: function (date, min) { return wkAt(date, min / 60); }
+  };
   // 158mj a: the placing hours are the seat's working hours, 8 AM to 6 PM at the least, widened to the
   // seat's own hours as the grid is (railSpan); a meeting outside them widens the grid, never the placing.
   // 158mj (a), as ruled: the seat's own working hours exactly when the feed names them (a 9-to-5 seat places only
@@ -16964,7 +17537,7 @@
   function wpWeekInput(view, blocks, clock) {
     var M = weekModel(view);
     if (!M || !Array.isArray(M.days) || !M.days.length) return null;
-    var ck = clock || WP_CLOCK_BROWSER, nowMs = Date.now(), hrs = wpPlaceHours(S.today);
+    var ck = clock || WP_CLOCK_WS, nowMs = Date.now(), hrs = wpPlaceHours(S.today);
     // 158mn: each browser day's hard time is clipped from ALL the meetings the built feed holds (its `days`,
     // `before` and `after`, weekends included), not only the meetings its own model day lists: with the browser in
     // another zone than the workspace, a meeting's browser day can be the next or the last workspace day (Wednesday
@@ -17025,13 +17598,13 @@
       h += '<div class="wkc' + (isToday ? " today" : "") + (d.when === "past" ? " pastday" : "") + '" data-wkday="' + esc(d.date) + '"' + (d.read ? "" : ' data-wkunread="1"') + '><div class="wkd"' + (wkFreeWords(d) ? ' data-free="' + esc(wkFreeWords(d)) + '"' : "") + ">" + esc(isToday ? "Today" : fmtDate(d.date)) + "</div>";
       // R7a W2: a day the feed does not hold says so, and draws nothing on its hours
       if (!d.read) { h += '<div class="wkunread quiet">' + esc(WK_NOT_READ_LINE) + "</div></div>"; return; }
-      if (isToday) { var nd = new Date(now), nh = nd.getHours() + nd.getMinutes() / 60; if (nh >= WK_H0 && nh <= WK_H1) h += '<div class="wknow" aria-hidden="true" style="top:' + (34 + Math.round((nh - WK_H0) * WK_PX)) + 'px"></div>'; }
+      if (isToday) { var nh = wkHrs(now); if (nh >= WK_H0 && nh <= WK_H1) h += '<div class="wknow" aria-hidden="true" style="top:' + (34 + Math.round((nh - WK_H0) * WK_PX)) + 'px"></div>'; }
       // cr1#1591 review (it was the Today rail's): meetings that overlap
       // share their day's width, side by side, each pressable and draggable
       var placed = [];
       (d.meetings || []).forEach(function (m) {
         if (!wkDrawn(m, d)) return;
-        var s = new Date(m.start), e = new Date(m.end), sh = s.getHours() + s.getMinutes() / 60, eh = sentDay(m.end) !== d.date ? 24 : e.getHours() + e.getMinutes() / 60;
+        var sh = wkHrs(m.start), eh = wkWallDay(m.end) !== d.date ? 24 : wkHrs(m.end);
         var a = Math.max(sh, WK_H0), b = Math.min(eh, WK_H1);
         // cr1#1562: a meeting crossing 5 PM stays in its column, unless moving it up would cover a meeting before it
         if (a + 17 / WK_PX > WK_H1) { var up = Math.max(WK_H0, WK_H1 - 17 / WK_PX); if (!wkCovers(d, m, up, a)) a = up; }
@@ -17050,13 +17623,13 @@
         var m = p.m, a = p.a, b = Math.min(p.b, WK_H1), drag = calCanDrag(m), key = m.event_id || meetKey(m);
         if (typeof toOff === "function" && toOff(m)) {   // cr1#1833: its time and "A meeting", nothing to press or drag
           h += '<div class="wev held-title' + (calMs(m.end) <= now ? " past" : "") + '" style="top:' + (34 + Math.round((a - WK_H0) * WK_PX) + 1) + "px;height:" + Math.max(Math.round((b - a) * WK_PX) - 3, 14) + "px"
-            + (p.cols > 1 ? ";left:calc(3px + (100% - 6px) * " + p.col + " / " + p.cols + ");right:auto;width:calc((100% - 6px) / " + p.cols + " - 2px)" : "") + '"><span class="tt">' + esc(fmtTime(m.start)) + " " + (m.calendar === "personal" || m.personal === true ? "personal" : TO_WORDS) + "</span></div>";   // cr1#1784 part B: marked personal (a week row says personal: true)
+            + (p.cols > 1 ? ";left:calc(3px + (100% - 6px) * " + p.col + " / " + p.cols + ");right:auto;width:calc((100% - 6px) / " + p.cols + " - 2px)" : "") + '"><span class="tt">' + esc(wkTimeOf(m.start)) + " " + (m.calendar === "personal" || m.personal === true ? "personal" : TO_WORDS) + "</span></div>";   // cr1#1784 part B: marked personal (a week row says personal: true)
           return;
         }
         var side = p.cols > 1 ? ";left:calc(3px + (100% - 6px) * " + p.col + " / " + p.cols + ");right:auto;width:calc((100% - 6px) / " + p.cols + " - 2px)" : "";
         h += '<button class="wev' + (calMs(m.end) <= now ? " past" : "") + (isBlock(m) ? " block" : "") + (m.hub_moved ? " moved" : "") + '" type="button" data-wmeet="' + esc(key) + '"' + (drag ? ' data-drag="' + esc(m.event_id) + '" data-dragday="' + esc(d.date) + '"' : "")
-          + ' style="top:' + (34 + Math.round((a - WK_H0) * WK_PX) + 1) + "px;height:" + Math.max(Math.round((b - a) * WK_PX) - 3, 14) + "px" + side + '" title="' + esc(fmtTime(m.start) + " to " + fmtTime(m.end) + " · " + (m.personal ? "Personal" : showTitle(m.title, { kind: "meeting" }))) + '">'
-          + '<span class="tt">' + esc(fmtTime(m.start)) + " " + esc(showTitle(m.title, { kind: "meeting" })) + "</span></button>";
+          + ' style="top:' + (34 + Math.round((a - WK_H0) * WK_PX) + 1) + "px;height:" + Math.max(Math.round((b - a) * WK_PX) - 3, 14) + "px" + side + '" title="' + esc(wkTimeOf(m.start) + " to " + wkTimeOf(m.end) + " · " + (m.personal ? "Personal" : showTitle(m.title, { kind: "meeting" }))) + '">'
+          + '<span class="tt">' + esc(wkTimeOf(m.start)) + " " + esc(showTitle(m.title, { kind: "meeting" })) + "</span></button>";
       });
       // cr1#1541: what the owner planned onto this day, as dashed blocks
       if (typeof plBlocksHtml === "function") h += plBlocksHtml(d);
@@ -17065,7 +17638,10 @@
     h += "</div>";
     // R7a W2 (S7 5.3): the weekend is not drawn; its meetings are counted under Friday
     if (M.weekend) h += '<div class="sub wkwkend">' + M.weekend + (M.weekend === 1 ? " meeting " : " meetings ") + esc(M.weekendWord) + (M.weekend === 1 ? " weekend is" : " weekend are") + " not shown here.</div>";
-    putHtml(el, wkViewsHtml(M.view) + stale + h);   // SF05: an older feed says so above the grid
+    // cr1#1743: the grid reads the workspace's clock; where this browser's reads otherwise, it says so once (as Today does)
+    var zn = typeof wsZoneNote === "function" ? wsZoneNote() : "", znote = zn ? '<div class="sub wkzone zonenote">' + esc(zn) + "</div>" : "";
+    putHtml(el, wkViewsHtml(M.view) + stale + znote + h);   // SF05: an older feed says so above the grid
+    if (S.pl && S.pl.placing) plOutline(S.pl.placing.day, S.pl.placing.start, S.pl.placing.mins);   // g106: the outline survives a redraw
     // cr1#1647 P3: on a phone a day is the screen's width (CSS); the first draw of a week shows today, and a redraw
     // leaves a day the owner swiped to where it is
     try {
@@ -17081,7 +17657,7 @@
     var pick = $("weekpick"), open = S.cal.weekOpen, pm = null, pd = null;
     if (open) days.forEach(function (d) { (d.meetings || []).forEach(function (m) { if (!pm && (m.event_id || meetKey(m)) === open) { pm = m; pd = d; } }); });
     if (!pm) { S.cal.weekOpen = null; putHtml(pick, ""); return; }
-    putHtml(pick, '<div class="wkpick"><div class="mt1">' + esc(showTitle(pm.title, { kind: "meeting" })) + '</div><div class="mwhen">' + esc(fmtWhen(pm.start) + (pm.end ? " to " + fmtTime(pm.end) : "")) + (pm.personal ? "" : meetingWith(pm)) + "</div>" + weekPages(pm, pd, open) + calTools(pm) + weekAnswers(pm) + "</div>");
+    putHtml(pick, '<div class="wkpick"><div class="mt1">' + esc(showTitle(pm.title, { kind: "meeting" })) + '</div><div class="mwhen">' + esc(wkWhenOf(pm.start) + (pm.end ? " to " + wkTimeOf(pm.end) : "")) + (pm.personal ? "" : meetingWith(pm)) + "</div>" + weekPages(pm, pd, open) + calTools(pm) + weekAnswers(pm) + "</div>");
   }
   // v1 gap 16 (S7 5.8, W8's page half): a meeting pressed on the Week grid
   // opens the same pages Today opens. `meetingOf` finds the meeting among the
@@ -17104,6 +17680,7 @@
     if (tm && !toOff(tm) && !(typeof toHeldKey === "function" && toHeldKey(meetKey(tm)))) return { kind: "meet", key: meetKey(tm) };
     return null;
   }
+  var WEEK_PREP_ONE_QUIET = "No brief yet; Prep this one writes one.";   // cr1#2373
   function weekPages(m, d, k) {
     if (!m || m.personal === true || m.calendar === "personal") return "";
     if (typeof toOff === "function" && toOff(m)) return "";
@@ -17114,9 +17691,11 @@
     else {
       var brief = readyBrief(m), shown = !!brief && S.cal.weekPrep === k;
       if (brief) acts += '<button class="act primary" type="button" data-wkprep="' + esc(k) + '" aria-expanded="' + (shown ? "true" : "false") + '">' + (shown ? "Hide the brief" : "Prep") + "</button>";
-      else acts += jumpLink(jumpText("prep", m.title, when), "Prep", "primary");
+      // cr1#2373 (g94): Today's Prep this one, on a Week meeting with no brief, under Today's own gate (prepOneCan)
+      var one = !brief && typeof prepOneHtml === "function" ? prepOneHtml(m) : "";
+      if (!brief) acts += one || jumpLink(jumpText("prep", m.title, when), "Prep", "primary");
       if (shown) body = '<div class="prepbox on">' + prepHtml(brief) + "</div>";
-      else if (!brief && !readyWritten(m)) body = '<div class="quiet">No brief yet; Prep writes one.</div>';
+      else if (!brief && !readyWritten(m)) body = '<div class="quiet">' + (one ? WEEK_PREP_ONE_QUIET : "No brief yet; Prep writes one.") + "</div>";
     }
     acts += jumpLink(jumpText(over ? "past" : "upcoming", m.title, when), "Open in chat");
     return '<div class="parts wkpages">' + acts + "</div>" + body;
@@ -17304,7 +17883,7 @@
     if (at == null || !(at > Date.now())) { S.cal.moveLine = "Pick a time that is still ahead."; renderCalMove(); return; }
     if (at === calMs(m.start)) { S.cal.moveLine = "That is the time it has now."; renderCalMove(); return; }
     // cr1#1539 P2: a picked time is sent only on a day the calendar read covered
-    if (how === "pick" && !calDayList().some(function (d) { return d.date === sentDay(calIso(at)); })) { S.cal.moveLine = CAL_UNREAD_DAY_LINE; renderCalMove(); return; }
+    if (how === "pick" && !calDayList().some(function (d) { return d.date === wkWallDay(at); })) { S.cal.moveLine = CAL_UNREAD_DAY_LINE; renderCalMove(); return; }
     // the owner's card: the first press on a time arms it; the same time again moves it
     if (CAL_TWO_PRESS && !calArm("move:" + id + ":" + at)) { S.cal.moveLine = ""; renderCalMove(); return; }
     S.cal.moveLine = ""; S.cal.moveDrop = null;
@@ -17370,7 +17949,7 @@
     var m = calMeetingByEvent(el.getAttribute("data-drag")); if (!m || !calCanDrag(m)) return;
     var week = !!el.closest("#weekgrid"), s = new Date(m.start), e = new Date(m.end);
     S.cal.drag = { el: el, m: m, id: m.event_id, pid: ev.pointerId != null ? ev.pointerId : null, x0: ev.clientX, y0: ev.clientY, on: false, week: week, px: week ? WK_PX : RAIL_PX, pad: week ? 34 : 0,
-      start0: s.getHours() + s.getMinutes() / 60, dur: (e.getTime() - s.getTime()) / 3600000, day0: sentDay(m.start), start: null, day: null, style0: el.getAttribute("style") || "",
+      start0: wkHrs(m.start), dur: (e.getTime() - s.getTime()) / 3600000, day0: wkWallDay(m.start), start: null, day: null, style0: el.getAttribute("style") || "",
       touch: ev.pointerType === "touch", t0: Date.now(), timer: null };
     // By touch a meeting drags only after the finger has rested on it; the
     // ring shows when it has. The timer draws the ring and nothing else.
@@ -17403,15 +17982,15 @@
     g.start = start; g.day = day;
     var top = g.pad + Math.round((start - WK_H0) * g.px) + 1;
     g.el.setAttribute("style", g.style0.replace(/top:\s*-?[\d.]+px/, "top:" + top + "px") + (shift ? ";transform:translateX(" + shift + "px)" : ""));
-    var at = calAt(day, start), tt = g.el.querySelector(".tt");
-    if (tt && at != null) tt.textContent = (day !== g.day0 ? fmtWhen(calIso(at)) : fmtTime(calIso(at))) + " " + showTitle(g.m.title, { kind: "meeting" });
+    var at = wkAt(day, start), tt = g.el.querySelector(".tt");
+    if (tt && at != null) tt.textContent = (day !== g.day0 ? wkWhenOf(at) : wkTimeOf(at)) + " " + showTitle(g.m.title, { kind: "meeting" });
   }
   function onCalUp(ev) {
     var g = S.cal.drag; if (!g || (g.pid != null && ev.pointerId != null && ev.pointerId !== g.pid)) return;
     if (!g.on) { calDragEnd(false); return; }   // it never moved: an ordinary press
     S.cal.dropAt = Date.now();
     var box = $(g.week ? "weekgrid" : "rail"), inside = calInside(box, ev.clientX, ev.clientY, 24);
-    var at = g.start != null && g.day ? calAt(g.day, g.start) : null, same = g.start === g.start0 && g.day === g.day0, m = g.m;
+    var at = g.start != null && g.day ? wkAt(g.day, g.start) : null, same = g.start === g.start0 && g.day === g.day0, m = g.m;
     calDragEnd(true);
     if (g.unread) return;   // R7a W2 round 2: let go over a day not read, nothing
     if (!inside || same || at == null || !(at > Date.now())) return;
@@ -17775,7 +18354,7 @@
     return out.sort(function (a, b) { return a.s - b.s; });
   }
   function plPrepRowHtml(x) {
-    var m = x.m, when = jumpWhen(m, x.d.date), at = fmtDate(x.d.date) + " " + fmtTime(m.start);
+    var m = x.m, when = jumpWhen(m, x.d.date), at = fmtDate(x.d.date) + " " + wkTimeOf(m.start);
     if (x.walled) return '<div class="fr plr plprep"><span class="fnum" aria-hidden="true"></span><div class="frline"><div class="frt">' + esc("Prep for a meeting, " + at) + "</div></div></div>";
     var ppl = (m.people || []).filter(Boolean), who = ppl.length ? String(ppl[0]) + (ppl.length > 1 ? " +" + (ppl.length - 1) : "") : "";
     return '<div class="fr plr plprep"><span class="fnum" aria-hidden="true"></span><div class="frline"><div class="frt">' + esc("Prep for " + showTitle(m.title, { kind: "meeting" })) + '</div><div class="frw">' + esc(at + (who ? " · " + who : "")) + "</div></div>"
@@ -17865,13 +18444,13 @@
     if (!S.pl || !d) return "";
     var h = "", map = plPlanned();
     Object.keys(map).sort(function (x, y) { return map[x].start - map[y].start; }).forEach(function (k) {
-      var b = map[k]; if (sentDay(calIso(b.start)) !== d.date) return;
-      var s = new Date(b.start), sh = s.getHours() + s.getMinutes() / 60, eh = sh + b.mins / 60;
+      var b = map[k]; if (wkWallDay(b.start) !== d.date) return;
+      var sh = wkHrs(b.start), eh = sh + b.mins / 60;
       if (eh <= WK_H0 || sh >= WK_H1) return;
       var a = Math.max(sh, WK_H0), z = Math.min(eh, WK_H1);
       if (a + 17 / WK_PX > WK_H1) a = Math.max(WK_H0, WK_H1 - 17 / WK_PX);
       h += '<button class="wev plan' + (b.state === "proposed" ? " prop" : "") + '" type="button" data-pblock="' + esc(b.cid) + '" data-pstate="' + esc(b.state) + '" data-pat="' + esc(plAtOf(b.start)) + '" data-pmin="' + b.mins + '" style="top:' + (34 + Math.round((a - WK_H0) * WK_PX) + 1) + "px;height:" + Math.max(Math.round((z - a) * WK_PX) - 3, 14) + 'px" title="'
-        + esc((b.state === "proposed" ? "Proposed: " : "Planned: ") + plShowWhen(b.start, b.end) + " · " + showTitle(b.title)) + '"><span class="tt">' + esc(fmtTime(calIso(b.start))) + " " + esc(showTitle(b.title)) + "</span></button>";
+        + esc((b.state === "proposed" ? "Proposed: " : "Planned: ") + plShowWhen(b.start, b.end) + " · " + showTitle(b.title)) + '"><span class="tt">' + esc(wkTimeOf(b.start)) + " " + esc(showTitle(b.title)) + "</span></button>";
     });
     return h;
   }
@@ -18104,7 +18683,9 @@
       sub = x.sub;
       // cr1#1641 item 13: one action on the row, Find a time; how long to
       // plan for and Open in chat are one press away, with Done and Drop.
-      acts = '<button class="act" type="button" data-plfind="' + esc(cid) + '">Find a time</button>';
+      // g106 (S7 5.10, D49): Plan, then a time on the week, the route by keyboard and by touch
+      acts = '<button class="act" type="button" data-plplace="' + esc(cid) + '" title="Then click a time on the week">Plan</button>'
+        + '<button class="act" type="button" data-plfind="' + esc(cid) + '">Find a time</button>';
       rest = '<div class="parts"><button class="chip" type="button" data-pllen="' + esc(cid) + '" title="How long to plan for it">' + esc(PL_LEN_WORDS[plLen(cid)]) + "</button>" + jump + "</div>";
     }
     return '<div class="fr plr" data-plrow="' + esc(cid) + '"' + (planned ? ' data-plstate="' + esc(planned.state) + '"' : "") + '><span class="fnum" aria-hidden="true">' + (x.late ? '<i class="ldot"></i>' : "") + "</span>"
@@ -18166,7 +18747,7 @@
     var pb = "";
     keys.sort(function (a, b) { return map[a].start - map[b].start; }).forEach(function (k) { var b = map[k]; pb += plRowHtml({ id: b.cid, title: b.title, late: false }, b); });
     h += plSecHtml("planned", "Planned", '<div class="calnote">Planned on this page. Your calendar is not changed.</div>' + (pb || '<div class="quiet">Nothing planned yet.</div>'), fold.planned !== true, keys.length);
-    putHtml(el, h);
+    putHtml(el, plPlacingHtml() + h);   // g106: while placing, the line that says so sits at the top of the column
   }
   // gap 18: one folding section of the To plan column; the fold is kept while the page is open
   var PL_FOCUS_SHOWN = 3;
@@ -18204,17 +18785,9 @@
       if (g.el && g.el.classList) g.el.classList.add("drag");
     }
     if (ev.preventDefault) ev.preventDefault();
-    var cols = document.querySelectorAll("#weekgrid .wkc"), day = null, start = null;
-    for (var i = 0; i < cols.length; i++) {
-      if (cols[i].getAttribute("data-wkunread") === "1") continue;   // R7a W2 round 2: no plan on a day not read
-      var r = cols[i].getBoundingClientRect();
-      if (r.width && x >= r.left && x < r.right && y >= r.top - 10 && y <= r.bottom + 10) {
-        day = cols[i].getAttribute("data-wkday");
-        start = Math.min(Math.max(Math.round((WK_H0 + (y - 12 - r.top - 34) / WK_PX) * 4) / 4, WK_H0), WK_H1 - g.mins / 60);
-        break;
-      }
-    }
+    var slot = plSlotAt(x, y, g.mins), day = slot ? slot.day : null, start = slot ? slot.start : null;
     g.day = day; g.start = start;
+    plOutline(day, start, g.mins);   // g104: where it lands, and whether it fits
     var at = day && start != null ? calAt(day, start) : null;
     g.ghost.setAttribute("style", "left:" + (x - 80) + "px;top:" + (y - 12) + "px;height:" + Math.max(Math.round(g.mins / 60 * WK_PX) - 3, 24) + "px");
     g.ghost.textContent = (at != null ? plShowWhen(at, at + g.mins * 60000) + " " : "") + plTitle(g.cid);
@@ -18222,6 +18795,7 @@
   function plEnd() {
     var g = S.pl.drag; S.pl.drag = null; if (!g) return null;
     if (g.ghost && g.ghost.parentNode) g.ghost.parentNode.removeChild(g.ghost);
+    plOutline(null);
     if (g.el && g.el.classList) g.el.classList.remove("drag");
     if (g.on || S.pl.stale) { S.pl.stale = false; var wg = $("weekgrid"), wp = $("wkplan"); if (wg) wg.hubHtml = null; if (wp) wp.hubHtml = null; renderCalParts(); }
     return g;
@@ -18234,6 +18808,71 @@
     S.pl.dropAt = Date.now();
     if (!g.day || g.start == null) return;   // let go outside the week: nothing
     plDrop(g, g.day, g.start);
+  }
+  // ---- g104, g106: where a block lands, drawn in the grid, and Plan then a time ----
+  // The day column and quarter hour under a point on the week (a day not read takes nothing), the block's
+  // length kept inside the grid's hours. One reader for a drag, a click and a hover.
+  function plSlotAt(x, y, mins) {
+    var cols = document.querySelectorAll("#weekgrid .wkc");
+    for (var i = 0; i < cols.length; i++) {
+      if (cols[i].getAttribute("data-wkunread") === "1") continue;   // R7a W2 round 2: no plan on a day not read
+      var r = cols[i].getBoundingClientRect();
+      if (r.width && x >= r.left && x < r.right && y >= r.top - 10 && y <= r.bottom + 10)
+        return { day: cols[i].getAttribute("data-wkday"), start: Math.min(Math.max(Math.round((WK_H0 + (y - 12 - r.top - 34) / WK_PX) * 4) / 4, WK_H0), WK_H1 - mins / 60) };
+    }
+    return null;
+  }
+  // Why a block may not start there, in the drop's own words; "" where it fits
+  function plPlaceNo(day, start, mins) {
+    var at = calAt(day, start), d = plWeekDays().filter(function (x) { return x.date === day; })[0];
+    if (at == null || !(at > Date.now())) return PL_PAST_LINE;
+    if (d && d.away) return PL_AWAY_LINE;
+    return plDropRefused(day, start, mins);
+  }
+  // The outline in the day's column: where the block would land, its time when it fits, the reason when not
+  function plOutline(day, start, mins) {
+    Array.prototype.slice.call(document.querySelectorAll("#weekgrid .pdrop")).forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+    if (!day || start == null) return;
+    var cols = document.querySelectorAll("#weekgrid .wkc"), col = null;
+    for (var i = 0; i < cols.length; i++) if (cols[i].getAttribute("data-wkday") === day) col = cols[i];
+    if (!col) return;
+    var no = plPlaceNo(day, start, mins), at = calAt(day, start), el = document.createElement("div");
+    el.className = "pdrop " + (no ? "no" : "ok"); el.setAttribute("data-pdrop", no ? "no" : "ok");
+    el.setAttribute("style", "top:" + (34 + Math.round((start - WK_H0) * WK_PX)) + "px;height:" + Math.max(Math.round(mins / 60 * WK_PX) - 3, 14) + "px");
+    el.textContent = no || (at != null ? plShowWhen(at, at + mins * 60000) : "");
+    col.appendChild(el);
+  }
+  var PL_PLACING_LINE = "Placing {title}. Click a time on the week.", PL_PLACING_KEYS = "Or use the arrow keys and Enter.";
+  // g106: Plan on a row starts placing it; the outline starts at the first open quarter hour from now on
+  // the week, and follows the pointer, a click, or the arrow keys
+  function plStartPlacing(cid) {
+    var mins = plLen(cid), days = plWeekDays().filter(function (d) { return !d.away; }), day = null, start = null;
+    for (var i = 0; i < days.length && day == null; i++) {
+      for (var h = WK_H0; h <= WK_H1 - mins / 60; h += 0.25) { if (!plPlaceNo(days[i].date, h, mins)) { day = days[i].date; start = h; break; } }
+    }
+    if (day == null && days.length) { day = days[0].date; start = WK_H0; }
+    S.pl.placing = { cid: cid, mins: mins, day: day, start: start };
+    var wg = $("weekgrid"); if (wg && wg.classList) wg.classList.add("placing");
+    renderPlanPanel(); plOutline(day, start, mins);
+  }
+  function plStopPlacing() {
+    if (!S.pl.placing) return;
+    S.pl.placing = null; plOutline(null);
+    var wg = $("weekgrid"); if (wg && wg.classList) wg.classList.remove("placing");
+    renderPlanPanel();
+  }
+  // A time picked while placing: refused where a drop is, the placing kept so another time can be picked;
+  // else the same save as a drop (plDrop: one row, its Undo), through the plan writer as it stands
+  function plPlaceAt(day, start) {
+    var p = S.pl.placing; if (!p || !day || start == null) return;
+    var no = plPlaceNo(day, start, p.mins); if (no) { banner(no, true); p.day = day; p.start = start; plOutline(day, start, p.mins); return; }
+    var cid = p.cid; plStopPlacing();
+    plDrop({ cid: cid, mins: p.mins, planned: plPlanned()[cid] || null }, day, start);
+  }
+  function plPlacingHtml() {
+    var p = S.pl.placing; if (!p) return "";
+    return '<div class="plplacing" role="status">' + esc(PL_PLACING_LINE.replace("{title}", showTitle(plTitle(p.cid), { empty: "this item" }))) + ' <span class="sub">' + esc(PL_PLACING_KEYS) + "</span> "
+      + '<button class="chip" type="button" data-plact="unplace">Stop</button></div>';
   }
   // v1 gap 11 (S7 5.6): a drop is refused where the existing start check
   // (wpStartCheck, W5) refuses a block: on a meeting or other taken time, on
@@ -18277,6 +18916,7 @@
       else if (a === "drop") { S.pl.proposed = null; renderCalParts(); }
       else if (a === "leave" && S.pl.proposed) { S.pl.proposed.items = S.pl.proposed.items.filter(function (x) { return x.cid !== id; }); if (!S.pl.proposed.items.length) S.pl.proposed = null; renderCalParts(); }
       else if (a === "undo") plUndo(id);
+      else if (a === "unplace") plStopPlacing();
       else if (a === "back") plPutBack(id);
       else if (a === "focusmore") { S.pl.focusAll = !S.pl.focusAll; renderPlanPanel(); }   // gap 18
       return;
@@ -18284,6 +18924,7 @@
     b = t.closest("button[data-pllen]");
     if (b) { var c = b.getAttribute("data-pllen"); S.pl.len[c] = PL_LENS[(PL_LENS.indexOf(plLen(c)) + 1) % PL_LENS.length]; renderCalParts(); return; }
     b = t.closest("button[data-plfind]"); if (b) { plFind(b.getAttribute("data-plfind")); return; }
+    b = t.closest("button[data-plplace]"); if (b) { plStartPlacing(b.getAttribute("data-plplace")); return; }
     b = t.closest("button[data-wprep]");
     if (b) { var k = b.getAttribute("data-wprep"); if (S.pl.prepOpen[k]) delete S.pl.prepOpen[k]; else S.pl.prepOpen[k] = true; renderWeekReady(); return; }
     var o = t.closest("[data-plopen]");
@@ -18291,6 +18932,31 @@
   }
   document.addEventListener("pointerdown", plDown);
   document.addEventListener("pointermove", plMove);
+  // g106: while placing, the outline follows a mouse or pen over the week, and a click there is the time
+  document.addEventListener("pointermove", function (ev) {
+    var p = S.pl && S.pl.placing; if (!p || S.pl.drag || ev.pointerType === "touch") return;
+    var slot = plSlotAt(ev.clientX, ev.clientY, p.mins); if (!slot) return;
+    if (slot.day !== p.day || slot.start !== p.start) { p.day = slot.day; p.start = slot.start; plOutline(p.day, p.start, p.mins); }
+  });
+  document.addEventListener("click", function (ev) {
+    var p = S.pl && S.pl.placing, t = ev.target; if (!p || !t || !t.closest || !t.closest("#weekgrid")) return;
+    if (t.closest(".wkviews, [data-wkview]")) return;   // the This/Next switch stays a switch
+    var slot = plSlotAt(ev.clientX, ev.clientY, p.mins); if (!slot) return;
+    if (ev.stopPropagation) ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault();
+    plPlaceAt(slot.day, slot.start);
+  }, true);
+  // g106 (D49): the keyboard route: the arrow keys move the outline a quarter hour or a day, Enter places, Escape stops
+  document.addEventListener("keydown", function (ev) {
+    var p = S.pl && S.pl.placing; if (!p) return;
+    var a = document.activeElement; if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName || "")) return;
+    var k = ev.key, days = plWeekDays().map(function (d) { return d.date; }), i = days.indexOf(p.day);
+    if (k === "Escape") plStopPlacing();
+    else if (k === "Enter") plPlaceAt(p.day, p.start);
+    else if (k === "ArrowUp" || k === "ArrowDown") { p.start = Math.min(Math.max((p.start == null ? WK_H0 : p.start) + (k === "ArrowUp" ? -0.25 : 0.25), WK_H0), WK_H1 - p.mins / 60); plOutline(p.day, p.start, p.mins); }
+    else if ((k === "ArrowLeft" || k === "ArrowRight") && days.length) { p.day = days[Math.min(Math.max(i + (k === "ArrowLeft" ? -1 : 1), 0), days.length - 1)]; plOutline(p.day, p.start, p.mins); }
+    else return;
+    if (ev.preventDefault) ev.preventDefault();
+  });
   document.addEventListener("pointerup", plUp);
   document.addEventListener("pointercancel", plCancel);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") plCancel(); });
@@ -19604,7 +20270,9 @@
   function hashAll(values) {
     var sub = hasher(), todo = [];
     if (!sub) return Promise.reject(new Error("this view cannot hash"));
-    (values || []).forEach(function (v) { v = normOf(v); if (v && !HASHES[v] && todo.indexOf(v) < 0) todo.push(v); });
+    // review S2 of #2382: a seen map, not indexOf, so a forward's whole raw body is one pass
+    var seen = Object.create(null);
+    (values || []).forEach(function (v) { v = normOf(v); if (v && !HASHES[v] && !seen[v]) { seen[v] = 1; todo.push(v); } });
     return Promise.all(todo.map(function (v) {
       return sub.digest("SHA-256", new TextEncoder().encode(v)).then(function (buf) {
         var b = new Uint8Array(buf), h = ""; for (var i = 0; i < b.length; i++) h += ("0" + b[i].toString(16)).slice(-2);
@@ -20460,7 +21128,7 @@
   }
   function liveLines() {
     var L = S.live, out = [], mailOn = !!liveMailPlan().calls, chatOn = !!liveChatPlan();
-    L.heldN = 0;
+    L.heldN = 0; L.heldChat = 0;
     Object.keys(L.items).forEach(function (k) {
       var a = L.items[k];
       // the wall and off-limits again at every draw: a feed that changed
@@ -20473,7 +21141,7 @@
         read: read, hub: hub, cleared: !!hub, needs: !(read && read.state === "ok" && read.needs === false) };
       // cr1#2021 (S5-A2a): the display name, the sender's name, the subject and the snippet are screened
       // S5 5.17: a line a timed check found while the list was open waits, counted, until Show them
-      if (L.hold && L.hold[k]) { L.heldN += 1; return; }
+      if (L.hold && L.hold[k]) { L.heldN += 1; if (a.src === "chat") L.heldChat += 1; return; }
       out.push(ibHold(ln, ibTexts([ln.who, a.name, a.subject, a.snippet]), "L:" + a.n));
     });
     return out;
@@ -20488,7 +21156,10 @@
     Object.keys(L.hold).forEach(function (k) { if (!L.items[k]) delete L.hold[k]; });
   }
   function liveShowNew() { var L = S.live; Object.keys(L.hold || {}).forEach(function (k) { (L.seen = L.seen || {})[k] = true; }); L.hold = {}; }
-  var NEW_LINE_ONE = "1 new line. ", NEW_LINE_MANY = "{n} new lines. ";
+  // g34 (Coord M30): the owner's word, email, not the build's word, line
+  // Coord M30, on #2421's open point: "emails" when every held line is mail, "messages" when any chat is among them
+  var NEW_LINE_ONE = "1 new email. ", NEW_LINE_MANY = "{n} new emails. ";
+  var NEW_LINE_ONE_MSG = "1 new message. ", NEW_LINE_MANY_MSG = "{n} new messages. ";
   // cr1#1635: a landed row's read is the `why` the Inbox run wrote, and its
   // verdict is the run's own `needs` field beside it (false: nothing is
   // needed from the owner). A row with no verdict is one the run listed for
@@ -20618,11 +21289,14 @@
   // cr1#1635: a read never starts with a dash. The inbox page the run lands
   // sets its why after one, and a feed built before this fix carries it.
   function plainWhy(t) { return String(t == null ? "" : t).replace(/^[\s\u2014\u2013\u2012\u00b7-]+/, ""); }
+  function ibSynthOf(it) { return it && it.title_held !== true && typeof it.synth === "string" ? it.synth.trim() : ""; }
   function readText(l) {
     if (l.held) return "";   // cr1#2021: a held line's read is not drawn
     if (l.hub) return (l.hub.result && l.hub.result.line) || "Cleared.";
     if (!l.live && l.invite) return "No action needed: " + l.invite.synth;   // S5-A8: its one sentence
-    if (!l.live) { var w = plainWhy(l.it.why); return l.needs ? (w ? "Needs you: " + w : "Needs you.") : (w ? "No action needed: " + w : "No action needed."); }
+    // g28 (S5 5.2, IB-2): a landed row's line is the run's summary (`synth`, g51) where it wrote one, else its why.
+    // A row whose texts the run's screen held (`title_held`) carries no summary, so it reads its why.
+    if (!l.live) { var w = plainWhy(ibSynthOf(l.it) || l.it.why); return l.needs ? (w ? "Needs you: " + w : "Needs you.") : (w ? "No action needed: " + w : "No action needed."); }
     var r = l.read;
     if (r && r.state === "ok") return (r.needs ? "Needs you: " : "No action needed: ") + plainWhy(r.why);
     if (r && r.state === "reading") return S.live.readWait ? READ_WAIT_LINE : "Reading it.";
@@ -20751,15 +21425,92 @@
   // sentence, and it is not counted, suggested or listed for the morning (S5 5.14). The meetings it reads for an
   // answer (140f) are feed/today's. The run writes event_start and event_id on an invitation (S5-B4), so "past" and
   // "answered" by the matched meeting fire too; the morning list skips the same lines as morning_message.needs_you.
+  // g45: the meeting an open invitation line answers, by the calendar's own id alone (never a title or a time),
+  // only where the page can answer it (canAnswer: a verified calendar connector, not personal, not all day)
+  function ibInviteMeeting(it, ln) {
+    if (!it || it.kind !== "calendar_invite" || (ln && ln.invite) || typeof canAnswer !== "function") return null;
+    var eid = typeof it.event_id === "string" ? it.event_id : "", ms = (S.today && Array.isArray(S.today.meetings)) ? S.today.meetings : [];
+    if (!eid) return null;
+    for (var i = 0; i < ms.length; i++) if (ms[i] && ms[i].event_id === eid) return canAnswer(ms[i]) ? ms[i] : null;
+    return null;
+  }
+  var IB_INVITE_ANSWERS = [["accept", "Accept", "accept"], ["tentative", "Tentative", "mark tentative"], ["decline", "Decline", "decline"]];
+  var IB_INVITE_ARM_MS = 20000;   // the first press stays armed this long, by the clock (a late or early timer never decides)
+  var IB_INVITE_REREAD_LINE = "The invitation changed while the answer waited, so nothing was answered. Press again.";
+  var IB_INVITE_ANSWERED_LINE = "This meeting was answered while the answer waited, so nothing more was sent.";
+  function ibInviteHoldKey(it) { return it && it.kind === "calendar_invite" && typeof it.event_id === "string" && it.event_id ? "rsvp:" + it.event_id : ""; }
+  function ibInviteActs(it, m) {
+    var hk = ibInviteHoldKey(it);
+    if (!hk || S.answering[calKey(m)] || sendHeld(hk)) return "";
+    var res = calResult(m); if (res && res.result && res.result.outcome === "applied") return "";
+    return IB_INVITE_ANSWERS.map(function (a) {
+      var at = S.pendingSend[hk + ":" + a[0]], armed = !!at && Date.now() - at <= IB_INVITE_ARM_MS;
+      return '<button class="act' + (armed ? " warn" : "") + '" data-iact="rsvp" data-ans="' + a[0] + '" data-n="' + esc(it.n) + '">' + (armed ? "Press again to " + a[2] : a[1]) + "</button>";
+    }).join("");
+  }
+  // g45: the press. The line must clear the press-time screen (cr1#2021: held, off limits, unscreened) and the
+  // meeting must be answerable and not held (feed_today marks held a meeting with anyone left out or unchecked
+  // against the off-limits list, the organiser among them). Two presses, then the hold; at its end the line is
+  // found again by its thread and the meeting by its calendar id, both screened again, before answerDirect.
+  function onInviteAnswer(btn, it) {
+    var ans = btn.getAttribute("data-ans"), hk = ibInviteHoldKey(it), m = ibInviteMeeting(it, landedLine(it, S.inbox));
+    if (!hk || !m || ["accept", "tentative", "decline"].indexOf(ans) < 0) return;
+    if (sendHeld(hk)) return;
+    if (calAnswered(m)) { banner(IB_INVITE_ANSWERED_LINE, true); renderInbox(); return; }   // review M1
+    if (typeof ibPressClear !== "function" || !ibPressClear(it) || m.held === true) { banner((typeof ibPressLine === "function" && ibPressLine(it)) || IB_HELD_SEND_LINE, true); renderInbox(); return; }
+    var pk = hk + ":" + ans, first = S.pendingSend[pk];
+    IB_INVITE_ANSWERS.forEach(function (a) { if (a[0] !== ans) delete S.pendingSend[hk + ":" + a[0]]; });
+    if (!first || Date.now() - first > IB_INVITE_ARM_MS) {
+      S.pendingSend[pk] = Date.now(); renderInbox();
+      setTimeout(function () { if (S.pendingSend[pk] && Date.now() - S.pendingSend[pk] > IB_INVITE_ARM_MS) { delete S.pendingSend[pk]; renderInbox(); } }, IB_INVITE_ARM_MS + 50);
+      return;
+    }
+    if (Date.now() - first < SEND_CONFIRM_MIN_MS) return;   // a double-click is one press
+    delete S.pendingSend[pk];
+    var k0 = ikey(it);
+    function calDraw() { renderToday(); if (typeof renderWeekGrid === "function") renderWeekGrid(); }
+    var wasHeld = false;
+    // the countdown in the reader; the Today and Week cards only when the hold starts or ends (review M1's SHOULD)
+    function draw() { renderInbox(); var on = sendHeld(hk); if (on !== wasHeld) { wasHeld = on; calDraw(); } }
+    sendHold(hk, function () {
+      wasHeld = false;
+      var now = holdRow(it, k0), nm = now ? ibInviteMeeting(now, landedLine(now, S.inbox)) : null;
+      if (!now || !nm || nm.event_id !== it.event_id || nm.held === true || typeof ibPressClear !== "function" || !ibPressClear(now)) {
+        banner(IB_INVITE_REREAD_LINE, true); renderInbox(); calDraw(); return;
+      }
+      // review M1: answered from Today or Week (or under way there) while this waited: the newer answer stands
+      if (calAnswered(nm)) { banner(IB_INVITE_ANSWERED_LINE, true); renderInbox(); calDraw(); return; }
+      answerDirect(nm, ans);
+    }, draw);
+  }
   function ibInviteClosed(it) {
     if (!it || it.kind !== "calendar_invite" || typeof inviteClosed !== "function") return null;
     return inviteClosed(it, (S.today && Array.isArray(S.today.meetings)) ? S.today.meetings : [], Date.now());
   }
+  // g29 (handoff 4.5): the Inbox's four day groups, on the workspace clock (never UTC, never the viewer's own
+  // zone when the workspace names one): Today, Yesterday, Earlier this week (2 to 6 days), Older (7 or more)
+  var IB_DAY_GROUPS = ["Today", "Yesterday", "Earlier this week", "Older"];
+  function ibDaysAgo(ts) {
+    var ms = ts ? Date.parse(ts) : NaN; if (isNaN(ms)) return NaN;
+    return Math.round((Date.parse(plWallOf(Date.now()).date + "T12:00:00Z") - Date.parse(plWallOf(ms).date + "T12:00:00Z")) / 86400000);
+  }
   function dayLabel(ts) {
-    var d = new Date(ts); if (!ts || isNaN(d)) return "Earlier";
-    var t = new Date(), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-    var days = Math.round((b.getTime() - a.getTime()) / 86400000);
-    return days <= 0 ? "Today" : (days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }));
+    var days = ibDaysAgo(ts);
+    return isNaN(days) ? IB_DAY_GROUPS[3] : days <= 0 ? IB_DAY_GROUPS[0] : days === 1 ? IB_DAY_GROUPS[1] : days < 7 ? IB_DAY_GROUPS[2] : IB_DAY_GROUPS[3];
+  }
+  // g26 (handoff 4.6): a row's time in the meta column, on the workspace clock: under an hour "12m", earlier
+  // today the clock time, yesterday "Yest", this week the weekday ("Mon"), older the date ("Mar 3")
+  var IB_WHEN_YEST = "Yest";
+  function ibRowWhen(ts) {
+    var ms = ts ? Date.parse(ts) : NaN; if (isNaN(ms)) return "";
+    var now = Date.now(), ago = now - ms;
+    if (ago >= 0 && ago < 3600000) return Math.max(1, Math.floor(ago / 60000)) + "m";
+    var d = plWallOf(ms).date, days = ibDaysAgo(ts);
+    if (isNaN(days)) return "";
+    if (days <= 0) return wsTime(new Date(ms).toISOString());
+    if (days === 1) return IB_WHEN_YEST;
+    var at = new Date(d + "T12:00:00Z");
+    return days < 7 ? at.toLocaleDateString([], { weekday: "short", timeZone: "UTC" }) : at.toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
   }
   function inboxTabOn() { var s = $("tab-inbox"); return !!(s && /(^|\s)on(\s|$)/.test(s.className || "")); }
   function paneBusy() {
@@ -20819,14 +21570,22 @@
     if (!w && typeof ibUndoBtns === "function") acts += ibUndoBtns(done);   // Undo on a draft this page made (suites run parts of the page alone)
     // cr1#2224: a confirmed send counting down shows its time and Undo, and no other press on the row
     if (!w && !sent && held) acts += holdHtml(hk);
+    var ihk = ibInviteHoldKey(it);   // g45: an invitation's answer counting down
+    if (!w && !sent && ihk && sendHeld(ihk)) { acts += holdHtml(ihk); held = true; }
     if (!w && !sent && !held) {
+      // g45 (S5 5.14, S5-A8): an open invitation whose calendar id is one of Today's meetings the page can answer
+      // takes Accept, Tentative and Decline. An answer is sent, so it goes as Send does: two presses, then the
+      // ten-second hold with Undo (cr1#2224), the line and the meeting screened again when it goes
+      var invM = ibInviteMeeting(it, ln);
+      if (invM) acts += calendarTag(invM) + ibInviteActs(it, invM);
       if (boxOpen && String(text).trim() && !blanks.length) {
         acts += '<button class="act ' + (pend ? "warn" : "primary") + '" data-iact="send" data-n="' + esc(it.n) + '">' + (pend ? "Press again to send" : "Send") + "</button>";
         if (!drafted) acts += '<button class="act" data-iact="draft" data-n="' + esc(it.n) + '">Draft</button>';
       }
       if (email && !boxOpen) acts += '<button class="act primary" data-iact="reply" data-n="' + esc(it.n) + '">Reply</button>' + fwdBtn(it);   // cr1#2219
       // gap 13: an open box with nothing in it offers a draft in the owner's voice
-      if (email && boxOpen && !String(text).trim()) acts += ibVoiceBtn(it, "data-iact");
+      // cr1#1841: a quick reply on every email row with nothing in its box (a row the run drafted has its deep reply)
+      if (email && !String(text).trim()) acts += ibVoiceBtn(it, "data-iact");
       acts += '<button class="act" data-iact="snooze" data-n="' + esc(it.n) + '" title="Set this thread aside in your mailbox for three days">Later, 3 days</button>';
       if (it.thread_id) acts += '<button class="act" data-iact="drop" data-n="' + esc(it.n) + '" title="Take this thread off your inbox until a newer message arrives">Drop</button>';
       if (email) acts += '<button class="act" data-iact="teach" data-n="' + esc(it.n) + '" aria-expanded="' + (S.teach[k] ? "true" : "false") + '">' + (S.teach[k] ? "Close" : "Teach") + "</button>";
@@ -20837,7 +21596,9 @@
     var fill = (blanks.length && !w) ? '<div class="sub"><span class="tag wait">Fill in ' + esc(blanks.join(", ")) + ' before sending</span></div>' : "";
     // cr1#677: what the owner typed is kept by thread, never rebuilt from
     // the original draft on a redraw.
-    var draft = (boxOpen && !w) ? fill + fieldsHtml(it, k) + "<textarea class=\"draft\" aria-label=\"Reply draft\" data-n=\"" + esc(it.n) + '" data-ikey="' + esc(k) + '"' + (it.draft && it.draft.body ? "" : ' placeholder="Write your reply"') + ">" + esc(text) + "</textarea>" : "";
+    // cr1#1841: the run's draft, untouched, says it is the deep reply
+    var deep = (boxOpen && !w && it.draft && it.draft.body && (typed == null || typed === it.draft.body)) ? '<div class="sub"><span class="tag ok">' + esc(IB_DEEP_LINE) + "</span></div>" : "";
+    var draft = (boxOpen && !w) ? deep + fill + fieldsHtml(it, k) + "<textarea class=\"draft\" aria-label=\"Reply draft\" data-n=\"" + esc(it.n) + '" data-ikey="' + esc(k) + '"' + (it.draft && it.draft.body ? "" : ' placeholder="Write your reply"') + ">" + esc(text) + "</textarea>" : "";
     var teach = (!w && !sent && !held) ? teachBox(it) : "";
     draft += (!w && !sent) ? ibVoiceNote(it) : "";
     draft += !w ? fwdBox(it) : "";   // cr1#2219
@@ -20887,7 +21648,7 @@
             acts += '<button class="act ' + (pend ? "warn" : "primary") + '" data-lact="send" data-n="' + esc(it.n) + '">' + (pend ? "Press again to send" : "Send") + "</button>";
             if (!drafted && canDraftDirect(it)) acts += '<button class="act" data-lact="draft" data-n="' + esc(it.n) + '">Draft</button>';
           }
-        } else acts += '<button class="act primary" data-lact="reply" data-n="' + esc(it.n) + '">Reply</button>' + fwdBtn(it);   // cr1#2219
+        } else acts += '<button class="act primary" data-lact="reply" data-n="' + esc(it.n) + '">Reply</button>' + ibVoiceBtn(it, "data-lact") + fwdBtn(it);   // cr1#1841, cr1#2219
       }
       if (!sent) draft += fwdBox(it);
     } else if (it.link) acts += '<a class="act" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open in ' + esc((CHAT && CHAT.server) || "chat") + "</a>";
@@ -21290,11 +22051,13 @@
     var shown = lines.slice(0, S.ishown);
     if (!shown.some(function (l) { return l.key === S.isel; })) S.isel = shown.length ? shown[0].key : "";
     var active = document.activeElement, refocus = active && active.getAttribute && active.closest && active.closest("#inboxrows") ? active.getAttribute("data-isel") : null;
-    var h = "", day = null;
+    var h = "", day = null, perDay = {};
+    shown.forEach(function (l) { var g = dayLabel(l.ts); perDay[g] = (perDay[g] || 0) + 1; });
     shown.forEach(function (l) {
       var d = dayLabel(l.ts);
-      if (d !== day) { day = d; h += '<div class="iday">' + esc(d) + "</div>"; }
-      var needs = l.needs && !l.cleared, nk = needOf(l), when = l.ts ? (d === "Today" ? fmtTime(l.ts) : fmtWhen(l.ts)) : "";
+      // g29: the group's label with its count beside it
+      if (d !== day) { day = d; h += '<div class="iday" data-iday="' + esc(d) + '">' + esc(d) + ' <span class="n">' + perDay[d] + "</span></div>"; }
+      var needs = l.needs && !l.cleared, nk = needOf(l), when = ibRowWhen(l.ts);
       var picked = '" role="option" aria-selected="' + (l.key === S.isel ? "true" : "false") + '" data-isel="' + esc(l.key) + '">';
       // cr1#1644: a line set aside (Drop or Snooze waiting to be saved, Cleared or
       // Later here) folds to one line, what was done and on what, its Undo beside it
@@ -21311,7 +22074,7 @@
       h += '<button class="ir' + picked +
         // ruling 246 (1): the need icon in the dot's place, its label the hover title; no need known, the dot as before
         (nk ? '<span class="idot ineed' + (needs ? " need" : "") + '" data-need="' + nk + '" role="img" title="' + esc(NEED_KINDS[nk][0]) + '" aria-label="' + esc(NEED_KINDS[nk][0]) + '">' + needSvg(nk) + "</span>"
-          : '<span class="idot' + (needs ? " need" : "") + '"' + (needs ? ' title="May need you"' : "") + "></span>") + '<span class="iwho">' + srcLogo(l) + esc(l.who) + '</span><span class="isub">' + esc(l.subject) + '</span><span class="iwhen">' + esc(when) + "</span>" +
+          : '<span class="idot' + (needs ? " need" : "") + '"' + (needs ? ' title="May need you"' : "") + "></span>") + '<span class="iwho">' + srcLogo(l) + esc(l.who) + '</span><span class="isub">' + esc(l.subject) + '</span><span class="iwhen"' + (l.ts ? ' title="' + esc(wsWhen(l.ts)) + '"' : "") + ">" + esc(when) + "</span>" +
         // cr1#1641 item 7 (cr1#1645): nothing shows under a row until its read
         // lands; "Reading it." and "Not read yet." show in the reader, and a
         // screen reader still hears them on the row (.srlive).
@@ -21336,8 +22099,8 @@
       if (batch) ch += esc(batch.result.line) + " " + undoBtn(batch, "Put those lines back");
       cl.innerHTML = ch; cl.hidden = !ch;
     }
-    var nl = $("newline"), held = (S.live && S.live.heldN) || 0;
-    if (nl) { nl.innerHTML = held ? esc(held === 1 ? NEW_LINE_ONE : NEW_LINE_MANY.replace("{n}", String(held))) + '<button class="act" data-live="shownew">' + (held === 1 ? "Show it" : "Show them") + "</button>" : ""; nl.hidden = !held; }
+    var nl = $("newline"), held = (S.live && S.live.heldN) || 0, anyChat = !!(S.live && S.live.heldChat);
+    if (nl) { nl.innerHTML = held ? esc(held === 1 ? (anyChat ? NEW_LINE_ONE_MSG : NEW_LINE_ONE) : (anyChat ? NEW_LINE_MANY_MSG : NEW_LINE_MANY).replace("{n}", String(held))) + '<button class="act" data-live="shownew">' + (held === 1 ? "Show it" : "Show them") + "</button>" : ""; nl.hidden = !held; }
     if (typeof renderIbf === "function") renderIbf(all);   // cr1#2213
     var more = $("loadOlder");
     if (more) {
@@ -22286,6 +23049,9 @@ var pwVoice = (function () {
         S.choices.forEach(function (c) { if (c.by_page === true) S.soon.pageSeen[c.id] = true; });
         if (!choicesReady) { choicesReady = true; applySoonEnsure(); } else if (pageNew || sendLeft) applySoonEnsure(); }, onErr);
       // S1-P12: the owner clause (S0 5.8, S3 5.2); dormant until feed/counts is published (PA3); Work's Items (S6-A1) read its `n` and `work`; S1-P13b reads takes_takeback
+      // g58 (S6 5.2, S0 5.6): Work's list with its people by id, and the one lookup from an id to a name
+      db.doc("feed/list").onSnapshot(function (snap) { lifeFeed(); var l = snap.exists ? snap.data() : null; S.wlist = l && Array.isArray(l.rows) ? l : null; if (typeof renderWorkList === "function") renderWorkList(); if (typeof renderTodo === "function") renderTodo(); }, onErr);   // g22: Today's rows join it too
+      db.doc("feed/people_table").onSnapshot(function (snap) { lifeFeed(); var t = snap.exists ? snap.data() : null; S.ptable = t && Array.isArray(t.rows) ? t : null; S.ptById = null; if (typeof renderWorkList === "function") renderWorkList(); if (typeof renderTodo === "function") renderTodo(); }, onErr);
       db.doc("feed/counts").onSnapshot(function (snap) { lifeFeed(); var c = snap.exists ? snap.data() : null; S.counts = c ? { owner: c.owner, line: c.line, n: c.n, work: c.work, takes_takeback: c.takes_takeback === true } : null; renderLights(); if (typeof renderWorkList === "function") renderWorkList(); }, onErr);
       db.doc("feed/brief").onSnapshot(function (snap) { lifeFeed(); S.brief = snap.exists ? snap.data() : null; renderBriefTab(); }, onErr);
       db.doc("feed/week").onSnapshot(function (snap) { lifeFeed(); S.week = snap.exists ? piScrub(snap.data()) : null; renderWeek(); }, onErr);
@@ -22320,7 +23086,7 @@ var pwVoice = (function () {
       // cr1#1745: the follow-ups waiting on the wrap-up page, their words in this doc only
       db.doc("feed/followups").onSnapshot(function (snap) { S.followups = snap.exists ? snap.data() : null; if (typeof renderWrapView === "function") renderWrapView(); if (typeof renderPast === "function" && S.today) renderTodayParts(); }, onErr);
       // cr1#1706: the Still yours? review's own small doc
-      db.doc("feed/stillyours").onSnapshot(function (snap) { S.stillyours = snap.exists ? piScrub(snap.data()) : null; if (S.wk) { renderStillYours(); renderCleanUp(); } }, onErr);
+      db.doc("feed/stillyours").onSnapshot(function (snap) { S.stillyours = snap.exists ? piScrub(snap.data()) : null; if (S.wk) { renderStillYours(); renderCleanUp(); } else renderCleanLine(); }, onErr);
       // cr1#1784 part A: the new sections' documents, one snapshot each; a missing one is null and draws nothing
       ["focus", "urgent", "pfollow", "allopen"].forEach(function (k) { db.doc("feed/" + k).onSnapshot(function (snap) { S[k] = snap.exists ? piScrub(snap.data()) : null; hhFeedRead(k); renderTodayParts(); if (k === "focus" && typeof renderWorkList === "function") renderWorkList(); if (k === "focus" && typeof renderWeekPlan === "function") renderWeekPlan(); }, onErr); });   // S6-A2: Work's Focus card; gap 18: Week's To plan
       // cr1#1017: the page's own measure, the last seven days of it; this load is one open.

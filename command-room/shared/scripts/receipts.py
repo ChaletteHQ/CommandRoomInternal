@@ -115,6 +115,8 @@ CANONICAL_TASK_IDS = frozenset({
     "cockpit-refresh",  # COCKPIT1 four-task shape (cr1#619)
     "cockpit-update",  # cr1#1722 - Apply and Refresh as one run; the two ids above stay so their receipts read forever
     "cockpit-morning",  # cr1#1722 step 2 - the one Morning run; the Prep and Inbox ids stay, its parts still write under them
+    "cockpit-drafts",  # cr1#2209 - in-depth replies drafted through the working day; one pack_run per run
+    "cockpit-work",  # cr1#1801 - Hub Work drains the job list a page press writes; one pack_run per run
     "commitments",   # CTS1 — retired taskId; kept forever so pre-split receipts stay readable (append-only history)
     "waiting-on",    # CTS1 Surface 1 — the re-scoped daily chat (successor of `commitments`; new receipts land here)
     "my-plate",      # CTS1 Surface 2 — the owner-me act-list chat
@@ -280,6 +282,8 @@ RECEIPT_TYPES: dict[str, dict] = {
     "cockpit-refresh":{"types": frozenset({"pack_run"})},  # COCKPIT1 (cr1#619)
     "cockpit-update": {"types": frozenset({"pack_run"})},  # cr1#1722
     "cockpit-morning": {"types": frozenset({"pack_run"})},  # cr1#1722 step 2
+    "cockpit-drafts": {"types": frozenset({"pack_run"})},  # cr1#2209
+    "cockpit-work": {"types": frozenset({"pack_run"})},  # cr1#1801
     "commitments":        {"types": frozenset({"pack_run"})},
     # CTS1 — the two split surfaces. `commitments` keeps its row above so
     # pre-split receipts read forever; the waiting-on window computation
@@ -1242,6 +1246,81 @@ def log_fire_stopped(workspace_root, task_id, abort_code, *, fired_via=None,
     finally:
         if no_cache:
             _os.environ.pop(no_cache, None)
+    return stamped[0] if stamped else event
+
+
+#: cr1#1466 F-3: the hard-failure row's type, read by
+#: `task_watchdog.check_task_failures`.
+TASK_FAILURE_TYPE = "scheduled_task_failure"
+#: ...and its closed reasons. The health check quotes the reason to the owner
+#: word for word, so the words are fixed here, never the chat's own text (no
+#: name, no mail text, no path can reach the owner's health line this way).
+TASK_FAILURE_REASONS = {
+    "workspace_data_unreadable": "The workspace data could not be read.",
+    "workspace_unwritable": "The workspace could not be written to.",
+    "other": "The run hit an error it could not get past.",
+}
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _fire_day(workspace_root) -> str:
+    """The fire's day on the owner's clock (`task_watchdog._now_local`: the
+    workspace zone on a merged seat, the machine clock on a legacy one); this
+    machine's date only if that cannot be read."""
+    try:
+        from task_watchdog import _now_local
+
+        return _now_local(workspace_root).date().isoformat()
+    except Exception:  # noqa: BLE001
+        return _dt.date.today().isoformat()
+
+
+def log_task_failure(workspace_root, task_id, reason_code, *, day=None,
+                     env=None) -> dict:
+    """Record that a scheduled fire hit a HARD failure and could not go on
+    (cr1#1466 F-3).
+
+    The orchestrators' failure step ("stop, record the failure, say one
+    plain line") calls this through the write door. One
+    `scheduled_task_failure` row of a fixed shape:
+    `{task_id, day, reason_code, reason, machine?}`.
+
+    - `task_id`: the canonical task id (`normalize_task_id`), required.
+    - `reason_code`: one key of TASK_FAILURE_REASONS; anything else is
+      refused. `reason` is that key's fixed sentence, written by this
+      function, never handed in.
+    - `day`: the fire's day, `YYYY-MM-DD` (today on the owner's clock when
+      not given).
+
+    `task_watchdog.check_task_failures` reads `data.task_id` and
+    `data.reason`, so the health check names the task, the day and the
+    reason."""
+    import os as _os
+
+    environ = dict(_os.environ) if env is None else dict(env)
+    require_writer_identity(environ, workspace_root=workspace_root)
+    raw = str(task_id or "").strip()
+    canonical = (normalize_task_id(raw) or raw).strip() if raw else ""
+    if not canonical:
+        raise ValueError("task_id is required")
+    code = str(reason_code or "").strip().lower()
+    if code not in TASK_FAILURE_REASONS:
+        raise ValueError("reason_code must be one of "
+                         + ", ".join(sorted(TASK_FAILURE_REASONS)))
+    the_day = str(day or _fire_day(workspace_root)).strip()
+    if not _DAY_RE.match(the_day):
+        raise ValueError(f"day must be YYYY-MM-DD; got {day!r}")
+    data: dict = {"task_id": canonical, "day": the_day, "reason_code": code,
+                  "reason": TASK_FAILURE_REASONS[code]}
+    data.update(machine_fields(environ))
+    from event_gate import append_event
+
+    events_path = Path(workspace_root) / "_hq" / "data" / "events.jsonl"
+    # the type spelled out (not TASK_FAILURE_TYPE) so the event contract's
+    # literal writer detector sees this writer
+    event = {"type": "scheduled_task_failure", "source_skill": "scheduled-task",
+             "data": data}
+    stamped = append_event(events_path, [event], holder="receipts.log_task_failure")
     return stamped[0] if stamped else event
 
 

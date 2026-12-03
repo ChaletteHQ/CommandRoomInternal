@@ -782,7 +782,8 @@ def _text_blanks(texts: Dict[str, Any], ctx: PeopleContext) -> List[str]:
     `row_title` picks, at every cut; the park reason)."""
     import followup_draft
     out = []
-    if _judges_title(texts) and any(followup_draft.title_hidden(t, ctx.hw) for t in _title_cuts(texts)):
+    # each distinct cut once: a title shorter than every cut is one string, judged once, not three times
+    if _judges_title(texts) and any(followup_draft.title_hidden(t, ctx.hw) for t in dict.fromkeys(_title_cuts(texts))):
         out.append("title")
     reason = texts.get("park_reason")
     if isinstance(reason, str) and reason.strip() and followup_draft.title_hidden(reason, ctx.hw):

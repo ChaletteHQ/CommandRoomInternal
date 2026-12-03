@@ -909,6 +909,21 @@ def _reverse_time_planned(workspace_root, change, *, undone_by, source_skill):
                             batch_id=str(change.get("brain_batch_id") or ""))
 
 
+def _reverse_plan_over_due(workspace_root, change, *, undone_by, source_skill):
+    """g118 - take back a date the Week plans' one-time bring-over put back:
+    the planned day (and the old plan's hide) return, only while that
+    put-back is still the item's newest date move. The owner's own undo of
+    the bring-over's batch; NEVER ADD THIS CLASS TO AUTO_ALLOWED."""
+    from plan_bring_over import undo_put_back
+
+    if not _undo_actor_is_person(undone_by):
+        raise BrainUndoError("the Week plans' bring-over is taken back on the owner's own undo only")
+    seq = _seq_of_change_ref(change)
+    if seq is None:
+        return {"status": _UNDO_REFUSED, "why": "unrecorded"}
+    return undo_put_back(workspace_root, seq, undone_by=undone_by, source_skill=source_skill)
+
+
 def _reverse_bring_in_item(workspace_root, change, *, undone_by, source_skill):
     """cr1#1586 - take back one row a bring-in batch wrote: a link leaves
     its project, a copy moves to the archive (never deleted), an item left
@@ -2115,6 +2130,14 @@ REVERSERS: dict[str, dict] = {
                        "otherwise the day goes quiet again; the original "
                        "stays in history",
     },
+    # g118: a date the Week plans' bring-over put back. Owner-only, never auto.
+    "plan_over_due": {
+        "reverse": _reverse_plan_over_due,
+        "reverses_via": "commitment_updated (reversal_of: the put-back's seq; "
+                        "the planned day and its hide return)",
+        "description": "put back the day a Week plan had moved an item's date "
+                       "to, before Week plans kept each item's own date",
+    },
     # cr1#2210: time the owner planned on the Week. Owner-only, never auto.
     "time_planned": {
         "reverse": _reverse_time_planned,
@@ -2853,7 +2876,10 @@ def _in_batch(data: dict, batch_id: str) -> bool:
     if batch_id is _ANY_BATCH:
         return True
     return (data.get("brain_batch_id") == batch_id
-            or data.get(PARENT_BATCH_KEY) == batch_id)  # DD-5: a run ref resolves its groups
+            or data.get(PARENT_BATCH_KEY) == batch_id  # DD-5: a run ref resolves its groups
+            # g112: a Week block the bring-over (g118) made from an old plan is
+            # that plan's too, so the old plan's Put it back takes it back
+            or (data.get("brain_change_class") == "time_planned" and data.get("plan_of") == batch_id))
 
 
 def _changes_for_brain_batch(events: list[dict], batch_id: str) -> list[dict]:
@@ -3706,6 +3732,8 @@ _REFUSED_WHY = {
     # in its folder, or could not be moved to the archive; it is left as it is.
     "gone": "it is no longer in its folder",
     "could_not_archive": "it could not be moved to the archive",
+    # g112: the Week plan this date came from was put back since
+    "plan_put_back": "its Week plan was put back since",
 }
 
 
@@ -4424,6 +4452,7 @@ _CLASS_PHRASES = {
     # cr1#1463 - the owner's own note on a commitment, never an auto detector's.
     "commitment_note": "added a note to a commitment",
     "time_planned": "planned time on the Week",
+    "plan_over_due": "put an item's date back when Week plans stopped moving dates",
     # cr1#1586 - the owner's own bring-in, never an auto detector's.
     "bring_in_link": "linked something you brought in",
     "bring_in_copy": "copied in something you brought in",

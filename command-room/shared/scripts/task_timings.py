@@ -286,11 +286,23 @@ TASKS: Dict[str, Dict[str, Any]] = {
                    _CH + "feed_stillyours", _CH + "feed_followups", _CH + "feed_voice", _CH + "feed_pfollow",
                    _CH + "maintenance_status", _CH + "feed_urgent", _CH + "feed_focus", _CH + "feed_allopen", _CH + "feed_prepx")),
     ]),
+    # cr1#2209: Hub Drafts. The inbox file's resolve and seams, its own read,
+    # the pick, the voice per pick, the write-back, then the shared receipt.
+    "cockpit-drafts": _hub("drafts", [
+        ("standdown", ("inbox_drafting:weekend_stand_down",)),
+        ("wall", (_WALL,)),
+        ("discovery", ("inbox_helpers:connector_discovery_step", "inbox_helpers:mail_seams")),
+        ("pick", ("inbox_drafting:pick_for_run",)),
+        ("constraints", ("draft_constraints:load_draft_constraints",)),
+        ("store", ("inbox_drafting:keep_for_run",)),
+    ]),
     "morning-brief": {
         "opener": ("morning_brief_helpers:lateness", None), "lead": (),
         "closers": [("morning_brief_helpers:plan_combined_receipt", None)],
         "phases": [
-            ("lateness", ("morning_brief_helpers:lateness", "morning_brief_helpers:record_fire_stopped")),
+            # cr1#1466 F-3: a hard failure's one row ends the fire like a stop.
+            ("lateness", ("morning_brief_helpers:lateness", "morning_brief_helpers:record_fire_stopped",
+                          "receipts:log_task_failure")),
             ("config", ("morning_brief_helpers:brief_config", "skill_config_writer:save_skill_config")),
             ("wall", (_WALL,)),
             ("context", ("context_loader:load_context", "morning_brief_helpers:chat_context",

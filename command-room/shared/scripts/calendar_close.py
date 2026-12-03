@@ -576,7 +576,8 @@ def _recent_noop_receipt(workspace_root, out: dict, fired_via: str,
     return False
 
 
-def _log_receipt(workspace_root, out: dict, *, fired_via: str) -> None:
+def _log_receipt(workspace_root, out: dict, *, fired_via: str,
+                 receipt_if_empty: bool = True) -> None:
     # FIX3 F3-7. A run that closed nothing, fired the same way, in
     # the same mode, over the same row counts, inside the window is
     # the SAME no-op as the one already on the ledger. Appending it
@@ -590,6 +591,14 @@ def _log_receipt(workspace_root, out: dict, *, fired_via: str) -> None:
         out["deduped"] = True
         return
     out["deduped"] = False
+    # cr1#2387: a run the owner's lookup started ("who is <name>") that did
+    # nothing at all - nothing closed, planned, offered or proposed - writes
+    # no receipt: a question leaves the folder as it found it. A run that
+    # offered something still writes, since its receipt IS the probation
+    # counter that offer spends.
+    if _noop and not receipt_if_empty:
+        out["receipt_skipped"] = "empty"
+        return
     try:
         from receipts import log_receipt
         extra = {}
@@ -635,7 +644,8 @@ def _log_receipt(workspace_root, out: dict, *, fired_via: str) -> None:
 
 
 def run_calendar_close_job(workspace_root, *, apply: bool = False, now_iso=None,
-                           fired_via=None, batch_id=None) -> dict:
+                           fired_via=None, batch_id=None,
+                           receipt_if_empty: bool = True) -> dict:
     """The job. `apply=False` plans only (no receipt). Confirm-first PER
     ROW (F-5): a (row, meeting) pair closes only after it has been offered on
     CALENDAR_CLOSE_CONFIRM_FIRST_RUNS proposing receipts; until then the
@@ -663,7 +673,8 @@ def run_calendar_close_job(workspace_root, *, apply: bool = False, now_iso=None,
                "receipt_line": "", "n_scheduling_open": 0, "n_scheduling_observed": 0,
                "yield": {"book": "0/0", "observed": "0/0"}}
         if apply:
-            _log_receipt(workspace_root, out, fired_via=fired_via)
+            _log_receipt(workspace_root, out, fired_via=fired_via,
+                     receipt_if_empty=receipt_if_empty)
         return out
     import commitment_policy as policy
     p = plan(workspace_root, now_iso=now_iso)
@@ -717,7 +728,8 @@ def run_calendar_close_job(workspace_root, *, apply: bool = False, now_iso=None,
         n_tasks = _propose_tasks(workspace_root, p, out)
         out["receipt_line"] = " ".join(x for x in (
             propose_line(out["n_proposed"] - n_tasks), proposal_line(n_tasks)) if x)
-        _log_receipt(workspace_root, out, fired_via=fired_via)
+        _log_receipt(workspace_root, out, fired_via=fired_via,
+                     receipt_if_empty=receipt_if_empty)
         return out
     # F-5 — split every pair by ITS OWN offer count
     ready, to_offer = [], []
@@ -777,7 +789,8 @@ def run_calendar_close_job(workspace_root, *, apply: bool = False, now_iso=None,
                                 closes_enabled=closes_on))
     lines.append(proposal_line(out["n_proposed"]))
     out["receipt_line"] = " ".join(x for x in lines if x)
-    _log_receipt(workspace_root, out, fired_via=fired_via)
+    _log_receipt(workspace_root, out, fired_via=fired_via,
+                     receipt_if_empty=receipt_if_empty)
     return out
 
 

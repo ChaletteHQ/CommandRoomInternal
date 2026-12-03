@@ -492,7 +492,13 @@ The write is deliberately not movement, so asking about a quiet item does not ma
 Degradation and hard failure are different things, and the merged fire has to keep telling them apart now that it writes deliverables as well as a digest.
 
 - **Connector flake / one source unreachable** — degrade gracefully, and **say nothing about it in the digest** (M's ruling R3, 2026-09-13 — SPEC SURFACEFIX1 5.1). Leave the section that leg would have filled out of the brief, carry the reason into the receipt's `source_gaps` (Phase 5; never `errors`, whose non-empty value the shared chat protocol prints as a tail line) and the pack's `connector_gaps`, and finish the fire. The health check and the weekly maintenance report are where a reader learns a leg was not read; the brief never carries a reachability line of any shape. A prep leg that could not read the calendar is a whole-leg degrade (Phase 2.95), not a failure of the fire.
-- **Hard failure** (entities.json malformed, the workspace unwritable — the fire genuinely cannot proceed): stop, append a `scheduled_task_failure` event carrying the diagnostic verbatim, and surface ONE plain-English line ("Couldn't write this morning's brief — the workspace data looks corrupt. Run `weekly cleanup` to diagnose."). That event is the dead-letter the watchdog reads (`task_watchdog.check_task_failures`) — without it a fire that died mid-run leaves no trace anywhere, which is the silent-death class this whole merge exists to shrink.
+- **Hard failure** (entities.json malformed, the workspace unwritable — the fire genuinely cannot proceed): stop, record the failure through the write door (cr1#1466 F-3: one row of a fixed shape, the task, the day and ONE reason code: `workspace_data_unreadable` when the workspace data cannot be read, `workspace_unwritable` when it cannot be written, `other` for anything else. The writer supplies the words; never pass your own. If the write is refused, stop anyway):
+
+```bash
+python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"reason_code": "<workspace_data_unreadable|workspace_unwritable|other>", "task_id": "morning-brief", "workspace_root": "<WS>"}, "name": "receipts:log_task_failure"}'
+```
+
+Then surface ONE plain-English line ("Couldn't write this morning's brief — the workspace data looks corrupt. Run `weekly cleanup` to diagnose."). That event is the dead-letter the watchdog reads (`task_watchdog.check_task_failures`) — without it a fire that died mid-run leaves no trace anywhere, which is the silent-death class this whole merge exists to shrink.
 
 NEVER silent-retry. NEVER expose tool names or error-class strings in chat.
 

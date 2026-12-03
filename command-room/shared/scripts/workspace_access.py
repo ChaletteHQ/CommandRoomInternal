@@ -435,7 +435,11 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "cockpit_helpers:plan_prune_choices",  # cr1#683 - the applied choices past the window the refresh leg deletes from the page, planned not written here
     "cockpit_helpers:feed_today",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
     "cockpit_helpers:feed_inbox",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
+    "cockpit_helpers:work_prep_pick",  # cr1#1801 - Hub Work's prep job judged with Prep this one's fences against the run's own calendar read, computed not written
     "cockpit_helpers:prep_one_pick",  # cr1#1758 - the judgment of the page's "Prep this one" presses against the run's own calendar read, computed not written
+    "inbox_drafting:weekend_stand_down",  # cr1#2209 - whether a Hub Drafts fire falls on the owner's local Saturday or Sunday, so it stands down; read, not written
+    "inbox_drafting:pick_for_run",  # cr1#2209 - which replies Hub Drafts drafts this run: its read screened against off limits and the page's own presses, then picked; read and computed, not written
+    "inbox_drafting:keep_for_run",  # cr1#2209 - feed/drafts as Hub Drafts writes it back, with every draft to someone off limits left out; read and computed, not written
     "cockpit_helpers:feed_projects",  # cr1#660 - the cockpit page's Projects tab, read only
     "cockpit_helpers:feed_review",  # cr1#779 - the Review tab's rows
     "cockpit_helpers:feed_week",  # cr1#780 - the Done tab's rows
@@ -734,6 +738,8 @@ RUN_WRITER_ALLOWLIST = frozenset({
     "receipts:log_prep_receipt",
     # cr1#603: the bootloader's stop record, before any STOP line it posts
     FIRE_STOP_WRITER,
+    # cr1#1466 F-3: a hard failure's one row, before the fire's plain line
+    "receipts:log_task_failure",
     "exit_doors:apply_fact_closes",
     "calendar_close:run_calendar_close_job",
     # the connector declaration and the update bridge's re-pin (I-7)
@@ -4258,6 +4264,20 @@ SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
             "build": {"writes": True},
             "part": {"writes": False, "arg": "count"},
             "finish": {"writes": True, "arg": ("sent", "notsent", "none")},
+            "fail": {"writes": True, "arg": "code"},
+            "stop": {"writes": True, "arg": "code", "nonce": True},
+        },
+    },
+    # R8 S1: the maintenance fire's device half (`maintenance_script.py`).
+    # `claim` takes the boot's nonce, every later verb the claim's run id.
+    "maintenance_script": {
+        "rel": "shared/scripts/maintenance_script.py",
+        "verbs": {
+            "boot": {"writes": False},
+            "claim": {"writes": True, "nonce": True},
+            "run": {"writes": True},
+            "part": {"writes": False, "arg": "code"},
+            "finish": {"writes": True},
             "fail": {"writes": True, "arg": "code"},
             "stop": {"writes": True, "arg": "code", "nonce": True},
         },

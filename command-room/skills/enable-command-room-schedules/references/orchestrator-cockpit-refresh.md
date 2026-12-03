@@ -74,7 +74,7 @@ It takes every version it needs from those saved answers; there is nothing to pi
 ## 7. The receipt, then the final response
 
 ```bash
-python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"counts": {"refresh": <the answer's counts>}, "fired_via": "<scheduled or manual>", "legs": ["refresh"], "task_id": "cockpit-refresh", "workspace_root": "<WS>"}, "name": "cockpit_helpers:log_run_receipt"}'
+python3 "$RT/shared/scripts/workspace_access.py" run_writer --json '{"args": {"counts": {"refresh": <the answer's counts>}, "fired_via": "<scheduled or manual>", "legs": ["refresh"], "status": "<complete, or error when the light ended in error, or partial when the page tool was absent>", "task_id": "cockpit-refresh", "workspace_root": "<WS>"}, "name": "cockpit_helpers:log_run_receipt"}'
 ```
 
 The final response is the answer's `line` (then the unpack's note, if any), and nothing else. A document under `failed` was not built or was too large to pull; the page keeps its old copy, and it is NOT retried in this run.

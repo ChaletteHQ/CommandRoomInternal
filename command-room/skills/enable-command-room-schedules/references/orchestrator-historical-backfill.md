@@ -163,7 +163,7 @@ Per Rule 9: NO `pack_run seq XYZ logged`, NO entity counts that read like teleme
 
 - Connector rate limit: write what you have, log to `errors[]` in pack_run, surface plain-English `(Connector rate-limited — N items captured, M skipped. Will retry on the next Upcoming Meetings fire.)`
 - Connector unavailable: skip that connector for this chunk, log to `errors[]`, surface `(N connector unavailable — chunk completed without it.)`
-- entities.json malformed: stop, log `scheduled_task_failure`, surface plain-English diagnostic. DO NOT corrupt the cursor.
+- entities.json malformed: stop, record the failure through the write door (`plan run_writer` naming `receipts:log_task_failure` with `task_id` `historical-backfill` and `reason_code` `workspace_data_unreadable`; the writer supplies the words; cr1#1466 F-3), surface plain-English diagnostic. DO NOT corrupt the cursor.
 - Hard failure (filesystem unwritable, etc.): stop, log, surface, leave cursor untouched. Tomorrow's Upcoming Meetings fire detects the stale chunk and fires a recovery.
 
 # What this orchestrator does NOT do
