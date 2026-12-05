@@ -81,6 +81,131 @@ SKIP_LINES = {
 }
 
 
+#: cr1#2416: a morning that skipped because the business address is not
+#: confirmed is said, never silent: the brief ends with one of these lines
+#: (the plan's `ask`), and set-up on an account acting for the owner ends
+#: with `mail_binding_status`'s line. Where the owner confirms it:
+MAIL_CONFIRM_WHERE = "Say 'confirm my business email' and I will ask your mail connector for it."
+MAIL_ASK_LINES = {
+    "unverified_binding": "Your morning email did not go out: your mail connector on this account has not confirmed "
+                          "your business address. " + MAIL_CONFIRM_WHERE,
+    "no_owner_address": "Your morning email did not go out: no one address is set as your business email. "
+                        "Say '<address> is my business account' to set it.",
+    # Gmail confirms the address from its own Sent mail at the morning run (cr1#1249), never at set-up
+    "address_unconfirmed": "Your morning email did not go out: Gmail could not confirm your business address from "
+                           "your sent mail yet. It tries again tomorrow morning.",
+}
+MAIL_SETUP_LINES = {
+    "unverified_binding": "Your morning email waits: your mail connector on this account has not confirmed your "
+                          "business address. " + MAIL_CONFIRM_WHERE,
+    "no_owner_address": "Your morning email waits: no one address is set as your business email. "
+                        "Say '<address> is my business account' to set it.",
+}
+
+
+def mail_binding_status(workspace_root) -> Dict[str, Any]:
+    """cr1#2416: READ ONLY. Whether the morning email can go to the owner's
+    business address from this account, in plain words: `{ok: True, line: ""}`,
+    or `{ok: False, reason, line}` with the one line set-up ends with (what to
+    confirm and where). A Gmail seat confirms its address from its own Sent
+    mail at the morning run, so set-up says nothing about it (`ok: None`).
+    Any other reason the morning would not send is said by its own flow, so
+    it answers `ok: None` with no line. Never raises; nothing is written."""
+    try:
+        own = owner_address(workspace_root)
+    except Exception:  # noqa: BLE001 - an unreadable book is said by its own flow
+        return {"ok": None, "reason": "unreadable", "line": ""}
+    if own.get("ok"):
+        return {"ok": True, "reason": "", "line": ""}
+    reason = str(own.get("reason") or "")
+    if reason in MAIL_SETUP_LINES:
+        return {"ok": False, "reason": reason, "line": MAIL_SETUP_LINES[reason]}
+    return {"ok": None, "reason": reason, "line": ""}
+
+
+#: cr1#2416: what "confirm my business email" says, by outcome. Only
+#: `confirmed` wrote anything.
+CONFIRM_LINES = {
+    "confirmed": "Confirmed: your mail connector is signed in as your business address, so your morning email "
+                 "can go out from the next morning run.",
+    "already": "Your business address is already confirmed on this account's mail connector; nothing changed.",
+    "mismatch": "Your mail connector is not signed in as your business address, so nothing was confirmed. Sign it "
+                "in to that address in claude.ai Settings, Connectors, then ask again.",
+    "several": "Your mail connector is signed in to more than one account, so I cannot tell which one your "
+               "morning email would go out from, and nothing was confirmed. Leave only your business address "
+               "signed in on it in claude.ai Settings, Connectors, then ask again.",
+    "no_answer": "Your mail connector did not say who it is signed in as, so nothing was confirmed. Ask again in "
+                 "a moment.",
+    "cannot_check": "This mail connector cannot say who it is signed in as, so nothing was confirmed; the morning "
+                    "run confirms it from your sent mail instead.",
+    "no_owner_address": "No one address is set as your business email, so nothing was confirmed. Say "
+                        "'<address> is my business account' first.",
+    "no_mail": "No mail connector is set for your email, so nothing was confirmed.",
+    "unreadable": "Your settings could not be read, so nothing was confirmed.",
+}
+
+
+def confirm_business_email(workspace_root, *, answer: Any = None, error: Any = None) -> Dict[str, Any]:
+    """cr1#2416: A WRITER, run only on the owner's own words ("confirm my
+    business email"). The mail connector's own answer about who it is
+    signed in as (its identity tool, `connector_setup.identity_plan`, read by
+    `connector_jobs.identities_from_answer`) confirms the ONE business-primary
+    address on the declared email connector: `{changed, outcome, line}`.
+
+    It stamps the binding `connector_asserted` through the one setter,
+    `connector_config.set_account_classification`, and ONLY when the answer
+    names that address exactly (folded case, trimmed) and names no other:
+    the morning send names no account, so a connector signed in to several
+    goes out from its own default, which may be another mailbox (B4 MUST 1,
+    the same rule as identity_gate's M3). A call that failed
+    (`error`), an answer it cannot read, another address, no one business
+    address, no declared mail connector, or a connector with no identity
+    reader stamps nothing and says why. A binding already confirmed is not
+    written again. The provider and server come from the book, never from
+    the caller. Never raises."""
+    import connector_config as cc
+    import connector_jobs as cj
+
+    def out(outcome: str, changed: bool = False) -> Dict[str, Any]:
+        return {"changed": changed, "outcome": outcome, "line": CONFIRM_LINES[outcome]}
+
+    root = Path(str(workspace_root))
+    try:
+        ent = cc.load_entities(root)
+        if not isinstance(ent, dict) or not ent:
+            return out("unreadable")
+        prim = [a for a in cc.accounts(entities=ent) if a.get("role") == "business-primary"
+                and cc._norm_addr(a.get("address"))]
+        if len(prim) != 1:
+            return out("no_owner_address")
+        address = cc._norm_addr(prim[0].get("address"))
+        row = cc._declared_backend_raw("email", root) or {}
+        sid, provider = row.get("server_id"), str(row.get("provider") or "")
+        if not sid:
+            return out("no_mail")
+        if any(isinstance(b, dict) and b.get("server_id") == sid
+               and b.get("binding_verified") == cc.BINDING_CONNECTOR_ASSERTED for b in prim[0].get("bindings") or []):
+            return out("already")
+        if provider in SENT_MAIL_PROVIDERS:
+            return out("cannot_check")
+        if error:
+            return out("no_answer")
+        said = {cc._norm_addr(x) for x in cj.identities_from_answer(provider, answer)}
+        said.discard("")
+        if not said:
+            return out("no_answer")
+        if address not in said:
+            return out("mismatch")
+        if len(said) != 1:
+            return out("several")
+        cc.set_account_classification(root, prim[0].get("address"), holder="morning_message",
+                                      binding={"server_id": sid, "provider": provider,
+                                               "binding_verified": cc.BINDING_CONNECTOR_ASSERTED})
+        return out("confirmed", True)
+    except Exception:  # noqa: BLE001 - nothing confirmed on any failure
+        return out("unreadable")
+
+
 def skip_line(reason: str, workspace_root=None) -> str:
     """The line said for a skip `reason`. `unset` follows the mail adapter's
     own line (`provenance.mail_ask_line`), so the self-send never sends the
@@ -805,7 +930,10 @@ def plan_send(workspace_root, *, now_iso=None, meetings: Optional[List[Dict[str,
                 "day": None}
 
     def skip(reason: str) -> Dict[str, Any]:
-        return {"send": False, "purpose": PURPOSE, "reason": reason, "line": skip_line(reason, root), "day": day}
+        out = {"send": False, "purpose": PURPOSE, "reason": reason, "line": skip_line(reason, root), "day": day}
+        if reason in MAIL_ASK_LINES:   # cr1#2416: said at the end of the brief, never a silent skip
+            out["ask"] = MAIL_ASK_LINES[reason]
+        return out
 
     with _Lock(root) as lock:
         if not lock.held:

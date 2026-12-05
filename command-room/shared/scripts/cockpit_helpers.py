@@ -879,6 +879,11 @@ CHAT_DIRECT = {
                     "after_key": "afterDateTime", "after_kind": "iso", "offset_in": "offset",
                     "args_verified": True, "answer_verified": False},
 }
+#: cr1#2411 Part B (the owner's yes, 2026-12-03): the one chat write the page may make, a reply in the
+#: Slack direct or group message a row came from, after the owner's two presses and the hold. Offered only
+#: once the seat's chat write job has passed its send test (`chat_direct`); the page also checks the tool's
+#: own inputs before it offers Reply. Teams has none until a send tool is verified on a real seat.
+CHAT_REPLY = {"slack": {"tool": "slack_send_message", "channel_key": "channel_id", "text_key": "message"}}
 #: How far back the page asks for chat messages.
 CHAT_DAYS = 2
 _UUIDISH_RE = re.compile(r"^[0-9a-f]{8}-", re.I)
@@ -1628,7 +1633,33 @@ def chat_direct(workspace_root=None) -> Optional[Dict[str, Any]]:
     server = connector_display_name(sid) if sid and not _UUIDISH_RE.match(sid) else plan["server"]
     out = json.loads(json.dumps(plan))
     out.update({"provider": provider, "server": server, "days": CHAT_DAYS, "tools": [plan["list"]]})
+    reply = _chat_reply(provider, workspace_root)
+    if reply:
+        out["reply"] = reply
+        out["tools"].append(reply["tool"])
     return out
+
+
+def _chat_reply(provider: str, workspace_root) -> Optional[Dict[str, Any]]:
+    """cr1#2411 Part B: the chat reply tool for this seat, or None. Only Slack's, and only when the
+    chat job may be used to write AND its send test has passed (`job.test.passed_at`): a seat set up
+    before jobs (no job block), one whose test never ran, a refused job or an unreadable book all
+    answer None, so the page offers no Reply."""
+    reply = CHAT_REPLY.get(provider)
+    if not reply:
+        return None
+    try:
+        import connector_config
+        job = connector_config.connector_job("chat", workspace_root, purpose="write")
+    except Exception:  # noqa: BLE001 - fail closed
+        return None
+    if not isinstance(job, dict) or connector_config.is_refused(job):
+        return None
+    block = job.get("job")
+    test = block.get("test") if isinstance(block, dict) and isinstance(block.get("test"), dict) else {}
+    if not str(test.get("passed_at") or "").strip():
+        return None
+    return dict(reply)
 
 
 def job_lines(workspace_root=None) -> Optional[Dict[str, str]]:
@@ -2763,9 +2794,34 @@ def _apply_failed_rows(d: Dict[str, Any]) -> int:
     refusal or as already done. A row with no `said` (a folded copy a snooze
     covered, or a row written before cr1#1378) is not counted: its error may
     be a refusal on purpose, and the Hub never names a failure on a guess."""
-    return sum(1 for a in d.get("actions") or []
-               if isinstance(a, dict) and a.get("outcome") == "error"
-               and str(a.get("said") or "") and str(a.get("said")) not in _APPLY_NOT_FAILED)
+    return len(_apply_failed_list(d))
+
+
+def _apply_failed_list(d: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The failed rows themselves (`_apply_failed_rows`' one rule)."""
+    return [a for a in d.get("actions") or []
+            if isinstance(a, dict) and a.get("outcome") == "error"
+            and str(a.get("said") or "") and str(a.get("said")) not in _APPLY_NOT_FAILED]
+
+
+def _apply_distinct(actions: Any) -> int:
+    """cr1#2367 (cr1#2029 review NIT): how many items a run's audit rows
+    stand for (`n` is the item, so two presses on one item count once).
+    Since cr1#2029 a run can write more than one audit entry
+    under the same id (`n`), so the count is of distinct ids and never reads
+    "3 of 1"; a row with no id counts once. Pure."""
+    seen: set = set()
+    n = 0
+    for a in actions or []:
+        if not isinstance(a, dict):
+            continue
+        cid = str(a.get("n") or "")
+        if not cid:
+            n += 1
+        elif cid not in seen:
+            seen.add(cid)
+            n += 1
+    return n
 
 
 def _apply_trouble(workspace_root, now: _dt.datetime) -> Optional[Dict[str, Any]]:
@@ -2776,7 +2832,8 @@ def _apply_trouble(workspace_root, now: _dt.datetime) -> Optional[Dict[str, Any]
     row that had a failed row, stopping at the first clean one. Answers the
     `failing` entry `{job_id, name, fires, since, at, n_failed, n_choices}`
     for the newest such streak (`at` and the counts from the newest run,
-    cr1#1385), or None. READ
+    cr1#1385; cr1#2367: both counts are of distinct choices, so "n of N"
+    never counts one take-back's entries one by one), or None. READ
     ONLY."""
     from events_io import load_events_org_scoped
     from schedule_config import task_display_name
@@ -2804,8 +2861,9 @@ def _apply_trouble(workspace_root, now: _dt.datetime) -> Optional[Dict[str, Any]
     # cr1#1722: the save is the Hub Update's now, so the note names that task.
     # The entry keeps its `job_id`: every released page finds it by that id.
     return {"job_id": "cockpit-apply", "name": task_display_name("cockpit-update"), "fires": len(streak),
-            "since": _iso(streak[-1][0]), "at": _iso(streak[0][0]), "n_failed": _apply_failed_rows(newest),
-            "n_choices": len([a for a in newest.get("actions") or [] if isinstance(a, dict)])}
+            "since": _iso(streak[-1][0]), "at": _iso(streak[0][0]),
+            "n_failed": _apply_distinct(_apply_failed_list(newest)),
+            "n_choices": _apply_distinct(newest.get("actions"))}
 
 
 def schedule_holder_status(workspace_root, env: Optional[Dict[str, str]] = None
@@ -4557,6 +4615,21 @@ def _brief_rel(workspace_root, art: Any) -> Optional[str]:
     return rel
 
 
+def _device_ws(given: Optional[str]) -> Optional[str]:
+    """cr1#2415 B: the workspace's path on the customer's computer, for the
+    prep links. A line never passes it: the door refuses any path outside
+    the folder it runs beside, so on a seat whose computer path is not the
+    session's folder an absolute path in the arguments is `refused_path`.
+    The door forwards `CR_DEVICE_WORKSPACE` to the child instead; a value
+    still given (a caller in code, a test) wins."""
+    import os as _os
+
+    import schedule_config as sc
+
+    value = str(given or _os.environ.get(sc.DEVICE_WORKSPACE_ENV, "") or "").strip()
+    return value or None
+
+
 def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
                *, now_iso=None, device_workspace: Optional[str] = None,
                week_until: Optional[str] = None, week_ahead_rel: Optional[str] = None,
@@ -4594,6 +4667,7 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
     `WEEK_AHEAD_UNREAD_LINE` in `week_lines`; `before` and `days` are as
     without it. With no `week_ahead_rel`, `after` holds only what `meetings`
     covers, clamped to `week_until` as before."""
+    device_ws = _device_ws(device_workspace)   # cr1#2415 B
     ckind = calendar_stamp(workspace_root)   # cr1#1815
     now = _now(now_iso)
     horizon = now + _dt.timedelta(hours=UPCOMING_HOURS)
@@ -4723,6 +4797,11 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
             newest[rec["meeting_id"]] = rec  # oldest first, so the last wins
             series.setdefault(rec["meeting_id"], []).append(rec)
         ws_tz = _workspace_tz(workspace_root)
+        # cr1#1466 F-6: each meeting's newest prep outcome, when it failed
+        try:
+            misses = _prep_misses(workspace_root, events=log, outcomes=prep_outcomes)
+        except Exception:  # noqa: BLE001 - a bad book leaves the rows as they were
+            misses = {}
         for r in rows:
             rec = newest.get(r["meeting_id"])
             if not rec:
@@ -4734,6 +4813,11 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
             # date, the series' newest stands for the prose, as before, and
             # there are no parts.
             own = _occurrence_receipt(series.get(r["meeting_id"]) or [], r.get("start"), ws_tz)
+            # cr1#2404: with no brief for this date and the newest prep run failed,
+            # another date's brief is not this occurrence's prep: the row says the
+            # prep failed (below) instead of showing an older brief as ready
+            if not own and misses.get(r["meeting_id"]):
+                continue
             rec = own or rec
             rel = _brief_rel(workspace_root, rec.get("artifact"))
             if rel:
@@ -4744,16 +4828,12 @@ def feed_today(workspace_root, meetings: Optional[List[Dict[str, Any]]] = None,
                 parts = prep_parts(workspace_root, rel) if own and r.get("calendar") != "personal" else None
                 if parts:
                     r["prep_parts"] = parts
-                if device_workspace:
-                    r["prep_on_pc"] = str(device_workspace).rstrip("/\\") + "/" + rel
+                if device_ws:
+                    r["prep_on_pc"] = str(device_ws).rstrip("/\\") + "/" + rel
             if rec.get("dt"):
                 r["prep_at"] = _iso(rec["dt"])
         # cr1#1466 F-6: a meeting with no prep whose newest prep run failed
         # says why, in a closed line; one with a prep, or never tried, says nothing
-        try:
-            misses = _prep_misses(workspace_root, events=log, outcomes=prep_outcomes)
-        except Exception:  # noqa: BLE001 - a bad book leaves the rows as they were
-            misses = {}
         for r in rows:
             code = misses.get(r["meeting_id"])
             if code and not r.get("prep") and not r.get("solo"):
@@ -5821,6 +5901,15 @@ def _feed_projects_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001 - an unread loose-ends list says so, never a guessed empty
         out["errors"].append("no_home")
         out["no_home"] = {"rows": [], "n": None, "n_hidden": 0}
+    # cr1#2212: the work streams Command Room suggests (suggest, never create): an optional block an
+    # older page never reads; an unread one is said in `errors`, never a guessed empty
+    try:
+        import stream_suggest
+
+        out["suggested_streams"] = stream_suggest.suggested_streams(root, _iso(now))
+    except Exception:  # noqa: BLE001 - nothing suggested, and said so
+        out["errors"].append("suggested_streams")
+        out["suggested_streams"] = []
     # cr1#1584: the Tidy section's piles, read apart from the cards too: an
     # optional block an older page never reads.
     try:
@@ -5925,6 +6014,129 @@ def _feed_projects_build(workspace_root, *, now_iso=None) -> Dict[str, Any]:
         "counted_from_log": bool(from_log or list_from_log),
     })
     return _with_words(workspace_root, out)
+
+
+#: S3 PA5/PC1 (`feed/streams`): how many key people travel on one thread.
+STREAMS_KEY_PEOPLE_CAP = 12
+
+
+def feed_streams(workspace_root, *, now_iso=None, projects: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """READ. `feed/streams` (S3 PA5/PC1): `{generated_at, words, threads, work_streams, priorities, n_hidden,
+    errors}`, the work streams in ids and short keys, made from `feed/projects` (`projects`, the document the
+    same run built; built here when not given), so its cards, screens and caps are that document's: a thread
+    it leaves out is left out here and counted in `n_hidden`.
+
+    `threads[]` is `{id, n, ws, org, st, wl, kp}`: the name, the parent work stream's id, the company id, the
+    status, the personal-line side (`work_lane`) and the key people (#2399), person ids only. A name that
+    names someone hidden, or any name when who is hidden cannot be read, goes out as "" (#2402's screen).
+    `work_streams[]` is `{id, n, org, threads}`. `priorities` is `{order, rows}`, each row `{id, s, state,
+    threads, owner}`, `owner` the owner's person id where it is someone other than the Hub's owner and not
+    hidden (left off otherwise, and for every row when who is hidden cannot be read). Never writes."""
+    if projects is None:
+        projects = feed_projects(workspace_root, now_iso=now_iso)
+    root = Path(str(workspace_root))
+    errors = [e for e in (projects.get("errors") or []) if e in ("cards", "priorities")]
+    try:
+        hw = _promise_screen(workspace_root)
+    except Exception:  # noqa: BLE001 - unread: every name is held
+        hw = None
+
+    def _name(v: Any, cap: int = 160) -> str:
+        s = str(v or "")
+        return "" if not s or _thread_name_held(s, hw) else s[:cap]
+
+    hp = _hidden_people(workspace_root)
+    rows = [r for r in projects.get("rows") or [] if isinstance(r, dict) and r.get("id")]
+    try:
+        kp = _streams_key_people(root, {str(r["id"]) for r in rows}, hp)
+    except Exception:  # noqa: BLE001 - no key people named, and said so
+        kp = {}
+        errors.append("key_people")
+    threads = [{"id": str(r["id"]), "n": _name(r.get("name")), "ws": str(r.get("work_stream") or ""),
+                "org": str(r.get("company_id") or ""), "st": str(r.get("status") or "active"),
+                "wl": bool(r.get("work_lane")), "kp": kp.get(str(r["id"]), [])}
+               for r in rows]
+    streams = [{"id": str(w.get("id") or ""), "n": _name(w.get("name")), "org": str(w.get("company_id") or ""),
+                "threads": [str(t) for t in w.get("threads") or []]}
+               for w in projects.get("work_streams") or [] if isinstance(w, dict) and w.get("id")]
+    pr = projects.get("priorities") if isinstance(projects.get("priorities"), dict) else {}
+    try:
+        owners = None if hp.get("unread") else _priority_owner_ids(root, hp)
+    except Exception:  # noqa: BLE001 - no owner named
+        owners = None
+    prows = []
+    for p in pr.get("confirmed") or []:
+        if not isinstance(p, dict) or not p.get("id"):
+            continue
+        pid = str(p["id"])
+        row: Dict[str, Any] = {"id": pid, "s": _name(p.get("statement"), 200),
+                               "state": str(p.get("state") or "") or None,
+                               "threads": [str(t) for t in p.get("threads") or []]}
+        if owners and owners.get(pid):
+            row["owner"] = owners[pid]
+        prows.append(row)
+    ids = [r["id"] for r in prows]
+    order = [str(x) for x in pr.get("order") or [] if str(x) in ids] or ids
+    out: Dict[str, Any] = {"generated_at": projects.get("generated_at") or _iso(_now(now_iso)),
+                           "threads": threads, "work_streams": streams,
+                           "priorities": {"order": order, "rows": prows},
+                           "n_hidden": int(projects.get("n_hidden") or 0), "errors": errors}
+    return _with_words(workspace_root, out, projects.get("words"))
+
+
+def _priority_owner_ids(root: Path, hp: Dict[str, Any]) -> Dict[str, str]:
+    """`{priority id: its owner's person id}` for each open priority owned by someone other than the Hub's
+    owner (the source `_priority_owner_names` reads), leaving out anyone hidden. Ids only (S3 D14)."""
+    from objective_state import list_open_objectives
+
+    hidden = set(hp.get("ids") or ())
+    owner = _owner_id(root)
+    out: Dict[str, str] = {}
+    for row in list_open_objectives(root):
+        pid = str(row.get("owner_person_id") or "")
+        if row.get("thread_id") and pid and pid != owner and pid not in hidden:
+            out[str(row["thread_id"])] = pid[:80]
+    return out
+
+
+def _streams_key_people(root: Path, tids: set, hp: Dict[str, Any]) -> Dict[str, List[str]]:
+    """#2399 (S6w WS-R5, S0 W-66): `{thread id: [person id]}`, the starred people among the parties
+    `people_of` finds on the thread's rows, most rows first. Never the owner; nobody hidden (a merge's
+    earlier id counts as the person); nobody at all when who is hidden cannot be read. Ids only, never a
+    name join."""
+    if hp.get("unread") or not tids:
+        return {}
+    import people_of as po
+    import people_view as pv
+    from event_refs import threads_of
+    from events_io import load_events_owner_scoped
+
+    stars = set(pv.starred_ids(pv.load_stars(root)))
+    if not stars:
+        return {}
+    hidden = set(hp.get("ids") or ())
+    me = _owner_id(root)
+    events = load_events_owner_scoped(str(root))[0]
+    ctx = po.people_context(root, events)
+    if po._ctx_unread(ctx):
+        return {}
+    counts: Dict[str, Dict[str, int]] = {}
+    for ev in events:
+        if not isinstance(ev, dict) or str(ev.get("type") or "") not in po.OBJ_BY_TYPE:
+            continue
+        on = [t for t in threads_of(ev) if t in tids]
+        if not on:
+            continue
+        for party in po.people_of(ev, ctx):
+            pid = str(party.get("id") or "")
+            if (not pid or party.get("owner") or pid == me or pid not in stars or pid in hidden
+                    or str(party.get("was") or "") in hidden):
+                continue
+            for t in on:
+                c = counts.setdefault(t, {})
+                c[pid] = c.get(pid, 0) + 1
+    return {t: [p for p, _n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))][:STREAMS_KEY_PEOPLE_CAP]
+            for t, c in counts.items()}
 
 
 #: The Review tab (cr1#779): at most this many rows are today's, the rest sit
@@ -9168,20 +9380,42 @@ def _held_part(part: Any, hw: Optional[Dict[str, Any]]) -> bool:
 LIST_HELD_CUT_MIN = 20
 
 
+def _ws1(v: Any) -> str:
+    """cr1#2438 (B4's fix check of #2439, NIT): words with their whitespace collapsed, as a draft writes a title."""
+    return " ".join(str(v or "").split())
+
+
 def _list_held_words(book: Optional[Dict[str, str]], listed: Any) -> List[str]:
     """cr1#2438: the book's own words of each item `_list_held_ids` holds, for the rows and drafts that carry an
     item's words with no id (a thread panel's open rows, a person's list draft)."""
     if not listed:
         return []
-    return [w for w in dict.fromkeys(str((book or {}).get(i) or "").strip() for i in listed) if w]
+    return [w for w in dict.fromkeys(_ws1((book or {}).get(i)) for i in listed) if w]
 
 
 def _is_held_words(v: Any, words: List[str]) -> bool:
     """cr1#2438: `v` is one of `words`, or a cut of one at least `LIST_HELD_CUT_MIN` characters long."""
-    t = str(v or "").strip().rstrip("\u2026").rstrip()
+    t = _ws1(v).rstrip("\u2026").rstrip()
     if not t or not words:
         return False
     return any(t == w or (len(t) >= LIST_HELD_CUT_MIN and w.startswith(t)) for w in words)
+
+
+_THREAD_NAME_MEMO: Dict[str, Any] = {"hw": None, "m": {}}
+
+
+def _thread_name_held(name: Any, hw: Optional[Dict[str, Any]]) -> bool:
+    """cr1#2402: a thread name names someone hidden, by the drafts' screen in its title mode (`_fd_title_hidden`;
+    True when it cannot be read). A thread's name rides many rows, so each name is judged once per screen."""
+    if hw is None:
+        return True
+    if _THREAD_NAME_MEMO["hw"] is not hw:
+        _THREAD_NAME_MEMO["hw"], _THREAD_NAME_MEMO["m"] = hw, {}
+    m = _THREAD_NAME_MEMO["m"]
+    key = str(name)
+    if key not in m:
+        m[key] = _fd_title_hidden(key, hw)
+    return m[key]
 
 
 def _hold_row(r: Dict[str, Any], hw: Optional[Dict[str, Any]], book: Optional[Dict[str, str]] = None,
@@ -9216,6 +9450,16 @@ def _hold_row(r: Dict[str, Any], hw: Optional[Dict[str, Any]], book: Optional[Di
         r["title_held"] = True
         for k in HELD_OFFER_KEYS:
             r.pop(k, None)
+    # cr1#2402: the row's thread name is judged by its words as its title is; a name that names someone hidden
+    # (or any name, when who is hidden cannot be read) goes out as ""
+    # B4 on #2453 (SHOULD 1): the same name rides as All open's `where` and a to-do's last move (`last_action.on`)
+    for k in ("project", "where"):
+        pj = r.get(k)
+        if isinstance(pj, str) and pj and _thread_name_held(pj, hw):
+            r[k] = ""
+    la = r.get("last_action")
+    if isinstance(la, dict) and isinstance(la.get("on"), str) and la["on"] and _thread_name_held(la["on"], hw):
+        la.pop("on", None)
     ctx = r.get("context")
     if isinstance(ctx, str) and ctx:
         parts = ctx.split(" · ")
@@ -9278,7 +9522,7 @@ def _words_index(book: Dict[str, str]) -> Tuple[Dict[str, List[str]], Dict[str, 
         pre: Dict[str, List[Tuple[str, str]]] = {}
         short: Dict[int, Dict[str, List[str]]] = {}
         for i, w in (book or {}).items():
-            w = str(w or "").strip()
+            w = _ws1(w)
             if not w:
                 continue
             exact.setdefault(w, []).append(i)
@@ -9297,7 +9541,7 @@ def _ids_for_words(book: Dict[str, str], texts: List[str]) -> set:
     exact, pre, _short = _words_index(book)
     out: set = set()
     for v in texts:
-        t = str(v or "").strip().rstrip("\u2026").rstrip()
+        t = _ws1(v).rstrip("\u2026").rstrip()
         if not t:
             continue
         out.update(exact.get(t, ()))
@@ -9312,7 +9556,7 @@ LIST_HELD_DRAFT_CUT = 60
 
 def _draft_lines(*texts: Any) -> List[str]:
     """cr1#2438: a draft's subject and body as lines, each without its bullet."""
-    return [ln.strip().lstrip("-\u2022*").strip() for t in texts for ln in str(t or "").splitlines() if ln.strip()]
+    return [_ws1(ln.strip().lstrip("-\u2022*")) for t in texts for ln in str(t or "").splitlines() if ln.strip()]
 
 
 def _draft_names_words(lines: List[str], w: str) -> bool:
@@ -9880,7 +10124,8 @@ WORK_COUNTS_NO_OWNER_LINE = "No owner is on record for this workspace yet, so Wo
 
 def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any]] = None,
                counts_out: Optional[Dict[str, Any]] = None,
-               list_out: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               list_out: Optional[Dict[str, Any]] = None,
+               list_pages_out: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """A WRITER (building the plate mints display numbers). The Commitments
     tab, the Overdue tab and the Today tab's Move these today: the plate's own
     data view, serialized, never re-derived (`plate_view.plate_data_view` is
@@ -9906,13 +10151,16 @@ def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any
     g58 (S6 5.2, S0 5.6, D14): `list_out`, when given, is cleared and filled
     with `feed/list` (`list_doc`): every listed row, screened as the plate's
     own rows are, with its people by id. It is left empty when it cannot be
-    built, so the page keeps reading the plate."""
+    built, so the page keeps reading the plate. cr1#2397: `list_pages_out`
+    (a list) takes its pages after the first (`list_doc`'s `pages_out`)."""
     from plate_view import plate_data_view
 
     if isinstance(counts_out, dict):
         counts_out.clear()
     if isinstance(list_out, dict):
         list_out.clear()
+    if isinstance(list_pages_out, list):
+        list_pages_out.clear()
     if isinstance(view_out, dict):
         view_out.pop("view", None)  # cleared here too, before anything here can raise (158ec NIT 3)
     now = _now(now_iso)
@@ -10113,12 +10361,15 @@ def feed_plate(workspace_root, *, now_iso=None, view_out: Optional[Dict[str, Any
         try:
             list_out.update(list_doc(workspace_root, rows + list(feed.get("late_rows") or []), opens,
                                      generated_at=feed["generated_at"], titles_unread=_hw is None,
-                                     parks=_parks))
+                                     parks=_parks, screen=_hw, pages_out=list_pages_out))
         except Exception:  # noqa: BLE001 - no list document: the page reads the plate, as before
             list_out.clear()
+            if isinstance(list_pages_out, list):
+                list_pages_out.clear()
         # cr1#2438: every row feed/list holds (its own verdict, a record not found, who is hidden unread) is held on
-        # the plate too, by id, so the two documents never disagree on a row's words
-        _th = frozenset(str(x.get("id")) for x in list_out.get("rows") or [] if isinstance(x, dict) and x.get("th"))
+        # the plate too, by id, so the two documents never disagree on a row's words (cr1#2397: on every page)
+        _th = frozenset(str(x.get("id")) for x in (list_pages_rows(list_out, list_pages_out) or {}).get("rows") or []
+                        if isinstance(x, dict) and x.get("th"))
         if _th:
             for lst in (feed, focus, lead, chase, schedule):
                 _hold_tree(lst, _hw, _full, _th)
@@ -12724,6 +12975,11 @@ def feed_people(workspace_root, *, now_iso=None, table_out: Optional[Dict[str, A
 #: characters (REFRESH_DOC_LIMIT less room); past it the list is cut from the end (`cut`, `complete: false`).
 LIST_BUDGET = 200_000
 LIST_TITLE_CAP = 200
+#: cr1#2397: feed/list in pages (S6 5.2 `pages`, `page`), so Work, search and Everything with cover the whole
+#: book. Page 1 stays `feed/list` (a released page reads it alone, as before); page k is `feed/list_p{k}`, each
+#: under `LIST_BUDGET`. Past `LIST_PAGE_MAX` pages the list is cut from the end and says so, as one page was.
+LIST_PAGE_MAX = 8
+LIST_PAGE_DOCS: Tuple[str, ...] = tuple(f"feed/list_p{k}" for k in range(2, LIST_PAGE_MAX + 1))
 #: The directions `people_of.lead_party` reads; any other bucket (waiting for a yes) reads every party.
 _LIST_DIRECTIONS = ("you_owe", "owed_to_you", "unowned")
 
@@ -12769,8 +13025,9 @@ def _list_people(ev: Optional[Dict[str, Any]], bucket: str, ctx: Any) -> Dict[st
 
 def list_doc(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str, Any]], *, generated_at: str = "",
              titles_unread: bool = False, parks: Optional[Dict[str, Dict[str, Any]]] = None,
-             ctx: Any = None) -> Dict[str, Any]:
-    """READ. `feed/list` (S6 5.2), one page: `{generated_at, owner, pages, page, n_rows, cut, complete,
+             ctx: Any = None, screen: Any = False,
+             pages_out: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """READ. `feed/list` (S6 5.2), page 1: `{generated_at, owner, pages, page, n_rows, cut, complete,
     rows}`, and `people_unread: true` when who is hidden cannot be read. `rows` are the plate's own
     listed rows (`feed_plate`'s: those inside its cap already held by its own passes; every row's words are
     judged again by the people contract's verdict, the only screen for the rows past the cap), in its order, each in
@@ -12779,16 +13036,30 @@ def list_doc(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str, A
     `ph` when none may be shown. Never a name, an address or a source line: names come from
     `feed/people_table`, the source from the plate. A field holding its default is left off (the page
     reads a missing one as it). Over `LIST_BUDGET` it is cut from the end and says so; a row past the
-    budget is counted and never judged (on a seat-sized book the verdict is most of this build's time)."""
+    budget is counted and never judged (on a seat-sized book the verdict is most of this build's time).
+
+    cr1#2397: with `pages_out` (a list, cleared here) the rows go on in pages of up to `LIST_BUDGET` each, up to
+    `LIST_PAGE_MAX` pages: page 1 is the answer and pages 2.. are appended to `pages_out`, each with the same
+    top (`generated_at`, `owner`, `pages`, `n_rows`, `people_unread`) and its own `page` and `rows`, every row
+    judged the same way. Each page's `cut` and `complete` say the rows not in that document (as one page did, so
+    a Hub that reads page 1 alone still says it is not the whole list); `cut_last` counts only the rows past the
+    last page, which are the only rows cut. Without it, one page, as before."""
     import people_of as po
     from cru_match import _commitment_id
 
     owner = _owner_id(workspace_root)
     if ctx is None:
         ctx = po.people_context(workspace_root)
+    # cr1#2402: the thread name is screened by its words (the plate's own screen when it passes it; else read here)
+    if screen is False:
+        screen = _promise_screen(workspace_root)
     unread = bool(getattr(ctx, "unread", True))
     evs = {str(_commitment_id(ev)): ev for ev in opens or [] if isinstance(ev, dict)}
-    kept: List[Dict[str, Any]] = []
+    if isinstance(pages_out, list):
+        pages_out.clear()
+    max_pages = LIST_PAGE_MAX if isinstance(pages_out, list) else 1
+    book: List[List[Dict[str, Any]]] = [[]]
+    kept = book[0]
     room = LIST_BUDGET
     n_rows = 0
     full = False
@@ -12815,7 +13086,8 @@ def list_doc(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str, A
             "d": {"yo": not u and b == "you_owe", "ow": not u and b == "owed_to_you", "un": not u and b == "unowned"},
             "u": u, "due": str(r.get("due") or "")[:10], "op": str(origin.get("date") or "")[:10],
             "ln": str(r.get("lane") or ""), "ts": str(r.get("project_id") or ""),
-            "tsn": "" if th else str(r.get("project") or "")[:120], "fo": len(r.get("folded_ids") or []),
+            "tsn": "" if th or _thread_name_held(r.get("project") or "", screen) else str(r.get("project") or "")[:120],
+            "fo": len(r.get("folded_ids") or []),
         }
         if row["ln"] == "parked":
             row["hp"] = None if parks is None else bool((parks.get(rid) or {}).get("hub"))
@@ -12823,17 +13095,41 @@ def list_doc(workspace_root, rows: List[Dict[str, Any]], opens: List[Dict[str, A
         row = {k: v for k, v in row.items() if k in ("id", "t", "d", "hp") or v not in ("", False, 0, [], None)}
         size = len(json.dumps(row, separators=(",", ":"))) + 1
         if size > room:
-            full = True
-            continue
+            if len(book) >= max_pages or not kept:
+                full = True
+                continue
+            kept = []          # cr1#2397: the next page
+            book.append(kept)
+            room = LIST_BUDGET
         kept.append(row)
         room -= size
-    cut = n_rows - len(kept)
-    out: Dict[str, Any] = {"generated_at": generated_at, "owner": {"id": owner} if owner else None,
-                           "pages": 1, "page": 1, "n_rows": n_rows, "cut": cut, "complete": cut == 0,
-                           "rows": kept}
+    past = n_rows - sum(len(b) for b in book)
+    top: Dict[str, Any] = {"generated_at": generated_at, "owner": {"id": owner} if owner else None,
+                           "pages": len(book), "n_rows": n_rows}
     if unread:
-        out["people_unread"] = True
-    return out
+        top["people_unread"] = True
+    # cr1#2397 (Office review B12 on #2504, MUST): `cut` and `complete` keep their meaning on every page, the rows
+    # NOT in this document, so a released Hub that reads feed/list alone still says page 1 is not the whole list
+    # and that its search looks only at those rows. `cut_last` is the rows past the last page, which a Hub that
+    # reads every page says once it has read them.
+    pages = [dict(top, page=k + 1, cut=n_rows - len(b), complete=n_rows == len(b), cut_last=past, rows=b)
+             for k, b in enumerate(book)]
+    if isinstance(pages_out, list):
+        pages_out.extend(pages[1:])
+    return pages[0]
+
+
+def list_pages_rows(first: Any, more: Any) -> Optional[Dict[str, Any]]:
+    """cr1#2397: feed/list's pages as one list document (page 1's top, every page's rows in order), for the held
+    set a later part reads (`_list_held_of`). Pages of another build (`generated_at`) are left out. None
+    without page 1."""
+    if not isinstance(first, dict):
+        return None
+    rows = list(first.get("rows") or [])
+    for doc in more or []:
+        if isinstance(doc, dict) and doc.get("generated_at") == first.get("generated_at"):
+            rows.extend(doc.get("rows") or [])
+    return dict(first, rows=rows)
 
 
 #: g57/g58 (S0 5.6): `feed/people_table`, the page's one lookup from a person id to a name and a
@@ -13367,7 +13663,11 @@ BRIEF_DIR = Path("_hq") / "briefings"
 BRIEF_TEXT_CAP = 16000
 BRIEF_NONE_LINE = "No morning brief has run today."
 BRIEF_CUT_LINE = "(The brief continues in the Morning Brief chat.)"
-_BRIEF_FILE_RE = re.compile(r"^morning-(\d{4}-\d{2}-\d{2})\.md$")
+#: cr1#2414: the day's first brief is `morning-<date>.md`, a later run's
+#: `morning-<date>-<HHMMSS>[-<n>].md` - the same pattern as
+#: `morning_brief_helpers.BRIEF_SNAPSHOT_RE` (pinned equal by BRIEFKEEP1), and
+#: nothing else, so a sync client's conflict copy is never shown.
+_BRIEF_FILE_RE = re.compile(r"^morning-(\d{4}-\d{2}-\d{2})(?:-(\d{6})(?:-([2-9]|[1-9]\d+))?)?\.md$")
 _BRIEF_HEAD_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 _BRIEF_BOLD_HEAD_RE = re.compile(r"^(?:\*\*([^*]+)\*\*|__([^_]+)__):?\s*$")
 _BRIEF_ITEM_RE = re.compile(r"^[-*•]\s+(.*\S)\s*$")
@@ -13441,18 +13741,25 @@ def _brief_made_at(root: Path, rel: str) -> Optional[_dt.datetime]:
     """When the saved brief at `rel` was made (cr1#1327): the time of the
     newest Morning Brief `pack_run` receipt whose `digest_path` names that file
     (the receipt `prep_leg.log_combined_receipt` writes, and
-    `end_of_day.read_morning_digest` joins on). A rerun saves the file again,
-    so the newest such receipt made the text shown; a receipt whose brief leg
+    `end_of_day.read_morning_digest` joins on). A receipt whose brief leg
     did not run saved nothing and is passed over. None when no receipt names
     it. The file's own time is never used: a sync or a copy can move it."""
+    return _brief_receipt_times(root).get(rel)
+
+
+def _brief_receipt_times(root: Path) -> Dict[str, _dt.datetime]:
+    """`{rel: newest receipt time}` for every saved brief a Morning Brief
+    `pack_run` receipt names (`_brief_made_at`'s rules). A name only: no path
+    a receipt carries is ever opened from here (cr1#2414, `feed_brief` opens
+    only a file it listed itself)."""
     try:
         from receipts import iter_receipts
         from workspace_paths import normalize_persisted_path
 
         rows = iter_receipts(root, task_ids=["morning-brief"])
     except Exception:  # noqa: BLE001 - a read never breaks the feed
-        return None
-    best: Optional[_dt.datetime] = None
+        return {}
+    best: Dict[str, _dt.datetime] = {}
     for r in rows or []:
         if not isinstance(r, dict):
             continue
@@ -13471,17 +13778,38 @@ def _brief_made_at(root: Path, rel: str) -> Optional[_dt.datetime]:
             named = normalize_persisted_path(named, workspace_root=str(root)) or named
         except Exception:  # noqa: BLE001 - an odd pointer is compared as written
             pass
-        if str(named).replace("\\", "/") != rel:
-            continue
-        if best is None or at > best:
-            best = at
+        named = str(named).replace("\\", "/")
+        if named not in best or at > best[named]:
+            best[named] = at
     return best
+
+
+def _brief_size(path: Path) -> int:
+    """A saved brief's size in bytes, 0 when it cannot be read."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _brief_text(path: Path) -> Optional[str]:
+    """A saved brief's text, or None when it cannot be read or holds nothing
+    (cr1#2414: a save that died after claiming its name leaves an empty file,
+    which is no brief)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return None
+    return text if text.strip() else None
 
 
 def feed_brief(workspace_root, *, now_iso=None) -> Dict[str, Any]:
     """READ (cr1#1310). The Brief tab's feed: today's morning brief as the
-    Morning Brief run saved it to `_hq/briefings/morning-<date>.md`, the
-    same text it posted, so the tab shows nothing the brief did not (its
+    Morning Brief run saved it to `_hq/briefings/morning-<date>.md`, or a
+    later run's `morning-<date>-<HHMMSS>.md` (cr1#2414: of today's, the one
+    the newest receipt names, else the newest saved; an empty file is none,
+    and only a file listed in the folder is opened, never a path a receipt
+    carries), the same text it posted, so the tab shows nothing the brief did not (its
     account-scope rules were applied when it was written). `brief` is
     `{for_date, path, made_at, title, sections, truncated}`, or None when no
     brief has run today; `made_at` is the time of the newest Morning Brief
@@ -13508,21 +13836,29 @@ def feed_brief(workspace_root, *, now_iso=None) -> Dict[str, Any]:
     out["tz"] = _zone_name(root)
     folder = root / BRIEF_DIR
     try:
-        dates = sorted(m.group(1) for p in folder.iterdir()
-                       for m in [_BRIEF_FILE_RE.match(p.name)] if m and p.is_file())
+        found = [(m, p) for p in folder.iterdir()
+                 for m in [_BRIEF_FILE_RE.match(p.name)] if m and p.is_file()]
     except OSError:
-        dates = []
+        found = []
+    # cr1#2414: a day can hold several briefs (each later run saves its own,
+    # `morning_brief_helpers.save_brief_snapshot`). Today's shown is the one
+    # the newest receipt names, else the newest saved; an empty one is none.
+    texts = {p.name: t for m, p in found if m.group(1) == out["today"]
+             for t in [_brief_text(p)] if t is not None}
+    dates = sorted({m.group(1) for m, p in found if p.name in texts or _brief_size(p) > 0})
     if dates:
         out["last_for_date"] = dates[-1]
-    if out["today"] not in dates:
+    todays = sorted(((m.group(2) or "", int(m.group(3) or 1)), p.name)
+                    for m, p in found if m.group(1) == out["today"] and p.name in texts)
+    if not todays:
         return _with_words(workspace_root, out)
-    path = folder / f"morning-{out['today']}.md"
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except (OSError, ValueError):
-        return _with_words(workspace_root, out)
-    rel = (BRIEF_DIR / path.name).as_posix()
-    made = _brief_made_at(root, rel)
+    times = _brief_receipt_times(root)
+    named = [(times[rel], name) for _k, name in todays
+             for rel in [(BRIEF_DIR / name).as_posix()] if rel in times]
+    name = max(named)[1] if named else todays[-1][1]
+    text = texts[name]
+    rel = (BRIEF_DIR / name).as_posix()
+    made = times.get(rel)
     title, sections, cut = _brief_sections(text.splitlines(), BRIEF_TEXT_CAP)
     out["brief"] = {"for_date": out["today"], "path": rel,
                     "made_at": _iso(made) if made else None, "title": title, "sections": sections, "truncated": cut}
@@ -13601,7 +13937,12 @@ CONTEXT_EDIT_VERBS = EDIT_VERBS | {"context"}
 #: cr1#1540: an update the owner posts on a thread (`update`, on `stream_edit`
 #: only), the order he keeps his priorities in and a thread starred into one
 #: (`order` and `star`, on `priority_edit` only). `hub_edit` writes each.
-STREAM_EDIT_VERBS = CONTEXT_EDIT_VERBS | {"update"}
+#: cr1#2212 1b: Confirm and Not now on a suggested work stream
+#: (`_apply_stream_suggestion`), pressed on the suggestion's own row.
+SUGGEST_VERBS = frozenset({"confirm", "notnow"})
+#: Review of #2483: the most item ids one suggestion Confirm reads from the page
+SUGGEST_IDS_CAP = 200
+STREAM_EDIT_VERBS = CONTEXT_EDIT_VERBS | {"update"} | SUGGEST_VERBS
 PRIORITY_EDIT_VERBS = EDIT_VERBS | {"order", "star"}
 #: cr1#1632, Attached: a link or a file on a meeting (`attach`) and its
 #: Remove (`undo`), written by `hub_edit` (the press's own row is the record).
@@ -15565,6 +15906,10 @@ def apply_hub_choices(workspace_root, choices: Optional[List[Dict[str, Any]]] = 
         through `commitment_state.add_commitment_note`, with Take back):
         `hub_edit.apply_one`, through each record's own writer, judged
         before any write;
+      * stream_edit `confirm` / `notnow` (cr1#2212 1b): a suggested work
+        stream made and its items homed, or put off for a while, through
+        `_apply_stream_suggestion`, which reads the suggestion again from the
+        book and refuses one no longer offered before any write;
       * meeting_edit `attach` / `undo` (cr1#1632, Attached): a link or a
         file on a meeting, and its Remove, through `hub_edit.apply_one`,
         whose own row is the record; a name or address naming someone off
@@ -15733,6 +16078,9 @@ def apply_hub_choices(workspace_root, choices: Optional[List[Dict[str, Any]]] = 
                 import hub_meeting
 
                 r.update(hub_meeting.apply_one(root, c, actor))
+            elif kind == "stream_edit" and verb in SUGGEST_VERBS:
+                # cr1#2212 1b: a suggested work stream, confirmed or put off
+                r.update(_apply_stream_suggestion(root, c, now, "hub"))
             elif kind in EDIT_KINDS and (verb in EDIT_VERBS or (verb in ("context", "attach") and verb in _edit_verbs(kind))
                                          or (verb in ("update", "order", "star") and verb in _edit_verbs(kind))):
                 import hub_edit
@@ -16507,6 +16855,143 @@ def _home_press(workspace_root, cid: str, verb: str, value: Any, ledger_open: se
         # line never claims nothing was written.
         line = HEARD_TRACKED_ONLY_LINE + (" " + half if half else "")
     return handler, outcome, line
+
+
+def _suggestion_written(evs: list, choice_id: str) -> Optional[Dict[str, Any]]:
+    """cr1#2212 1b: what a suggestion press already wrote, so Apply twice
+    writes nothing: its Not now (a `chat_dismissal` naming the press) or a
+    home its Confirm gave (`hub_choice` "<press>:<item>")."""
+    import open_list as ol
+
+    if not choice_id:
+        return None
+    homes = []
+    for ev in evs:
+        d = ev.get("data") if isinstance(ev, dict) and isinstance(ev.get("data"), dict) else {}
+        if ev.get("type") == "chat_dismissal" and d.get("hub_choice") == choice_id:
+            return {"outcome": "already", "line": "Already applied.", "replayed": True}
+        if (ev.get("type") == "reclassification" and d.get("origin") == ol.HOME_ORIGIN
+                and str(d.get("hub_choice") or "").startswith(choice_id + ":")):
+            homes.append(ev)
+    if homes:
+        return {"outcome": "already", "line": "Already applied.", "replayed": True,
+                "target_id": (homes[-1].get("data") or {}).get("target_thread_id")}
+    return None
+
+
+def _apply_stream_suggestion(workspace_root, c: Dict[str, Any], now, label: str) -> Dict[str, Any]:
+    """cr1#2212 1b, a WRITER: Confirm and Not now on a suggested work stream
+    (`stream_suggest.suggested_streams`; ruling 2026-11-09, suggest, never
+    create). The press names the suggestion (`n`, "stream_suggestion:<org>");
+    the book decides everything else.
+
+      * `notnow`: one `chat_dismissal` on the suggestion's id, quiet for
+        `stream_suggest.NOT_NOW_QUIET_DAYS` (the mute the suggestions read).
+      * `confirm`: the suggestion is read again from the book; one that is
+        no longer offered (its items filed, someone on it hidden, Not now
+        pressed, the company given a stream) is refused before any write.
+        The stream is named from the company record, made once through
+        `_create_stream` (or the live work stream of that name taken as it
+        is), and each item the book lists is homed through `_assign_home`,
+        the one place a home is written, its press "<press>:<item>". Review
+        of #2483 (privacy, Coord M30): the page sends the ids its card drew
+        (`input.ids`) and only those move, each still in the book's offer and
+        open, so the page can narrow the move but never widen it; none left
+        is a refusal. Every line counts only what moved of those, never the
+        book's total for the company.
+
+    A refusal writes nothing. Answers `{outcome, line, ...}`."""
+    import stream_suggest as ss
+    from event_gate import append_event
+    from events_io import load_events_owner_scoped
+
+    root = Path(str(workspace_root))
+    verb = str(c.get("action") or "").strip().lower()
+    choice_id = str(c.get("id") or "").strip()
+    sid = str(c.get("n") or "").strip()[:200]
+    if not sid.startswith(ss.SUGGESTION_PREFIX) or len(sid) == len(ss.SUGGESTION_PREFIX):
+        return {"outcome": "refused", "line": ss.SUGGESTION_GONE_LINE}
+    evs = load_events_owner_scoped(str(root))[0]
+    done = _suggestion_written(evs, choice_id)
+    if done is not None:
+        return done
+    if verb == "notnow":
+        until = (now + _dt.timedelta(days=ss.NOT_NOW_QUIET_DAYS)).astimezone(_dt.timezone.utc)
+        ev = {"type": "chat_dismissal", "source_skill": SOURCE_SKILL, "primary_thread_id": "",
+              "data": {"target_id": sid, "surface": "hub", "item_class": "stream_suggestion",
+                       "snooze_until": until.strftime("%Y-%m-%dT%H:%M:%SZ"), "via": "hub.stream_suggestion",
+                       "hub_choice": choice_id}}
+        append_event(root / "_hq" / "data" / "events.jsonl", ev, holder="cockpit_helpers")
+        return {"outcome": "applied", "line": ss.NOT_NOW_LINE.format(days=ss.NOT_NOW_QUIET_DAYS),
+                "target_id": sid}
+    # confirm: the suggestion as the book offers it now, never the page's copy
+    now_iso = _iso(now)
+    offer = next((s for s in ss.suggested_streams(root, now_iso) if s.get("id") == sid), None)
+    if offer is None:
+        return {"outcome": "refused", "line": ss.SUGGESTION_GONE_LINE}
+    name = str(offer.get("name") or "").strip()
+    how, found = _stream_for_name(root, name, evs)
+    if how in ("taken", "archived", "closed"):
+        rec = found or {}
+        held = str(rec.get("canonical_name") or rec.get("display_name") or name)
+        line = (NEW_STREAM_TAKEN_LINE.format(name=name) if how == "taken" else
+                (NEW_STREAM_ARCHIVED_LINE if how == "archived" else NEW_STREAM_CLOSED_LINE).format(
+                    name=held, what="a thread"))
+        return {"outcome": "refused", "line": line}
+    if how == "new":
+        refused = _stream_folder_refusal(root, name)
+        if refused:
+            return {"outcome": "refused", "line": refused}
+    ledger_open: set = set()
+    try:
+        from cru_match import load_open_commitments
+
+        ep = root / "_hq" / "data" / "events.jsonl"
+        for ev in (load_open_commitments(ep) if ep.exists() else []):
+            d = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+            if d.get("id"):
+                ledger_open.add(str(d["id"]))
+    except Exception:  # noqa: BLE001 - nothing open can be read, so nothing is moved
+        return {"outcome": "error", "line": ss.SUGGESTION_GONE_LINE}
+    inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+    sent = inp.get("ids") if isinstance(inp.get("ids"), list) else []
+    drawn = {str(i) for i in sent[:SUGGEST_IDS_CAP] if isinstance(i, str)}
+    ids = [i for i in offer.get("ids") or [] if i in drawn and i in ledger_open]
+    if not ids:
+        return {"outcome": "refused", "line": ss.SUGGESTION_GONE_LINE}
+    folder: Dict[str, Any] = {}
+    target = found or ""
+    if how in ("new", "resume"):
+        try:
+            target = _create_stream(root, name, found if how == "resume" else None, folder_out=folder)
+        except ValueError:
+            return {"outcome": "error", "line": NEW_STREAM_FAILED_LINE}
+        except _HalfMadeStream:
+            return {"outcome": "error", "line": NEW_STREAM_HALF_LINE.format(name=name)}
+        except _StreamUnsure:
+            return {"outcome": "error", "line": NEW_STREAM_UNSURE_LINE.format(name=name)}
+        evs = load_events_owner_scoped(str(root))[0]
+    moved = 0
+    for cid in ids:
+        _h, outcome, _line = _assign_home(root, cid, target, ledger_open, now, label, f"{choice_id}:{cid}",
+                                          extra={"stream_suggestion": sid}, events=evs)
+        moved += outcome == "applied"
+    total = len(ids)   # what the card drew and the book still offers, never the book's whole count
+    made = how in ("new", "resume")
+    if not made and not moved:
+        return {"outcome": "refused", "line": ss.NONE_INTO_LINE.format(name=name), "target_id": target, "moved": 0}
+    if made:
+        line = f"Started the work stream {name}" + (
+            ss.MOVED_ALL_LINE.format(n=moved) if moved == total else
+            ss.MOVED_LINE.format(n=moved, total=total) if moved else ss.NONE_MOVED_LINE)
+    else:
+        # review of #2458: the stream is already there (a Confirm stopped part way,
+        # or new items since): the items move into it, no second stream
+        line = ss.MOVED_INTO_LINE.format(name=name, what=(f"its {moved} open items" if moved == total
+                                                         else f"{moved} of its {total} open items"))
+    if folder and not folder.get("ok"):
+        line += NEW_STREAM_NO_FOLDER_LINE
+    return {"outcome": "applied", "line": line, "target_id": target, "moved": moved}
 
 
 def _home_events(evs: list) -> list:
@@ -17881,6 +18366,8 @@ _UPDATE_TODO = ("feed/mine", "feed/plate", "feed/projects", "feed/people", "stat
 UPDATE_NARROW: Dict[str, Tuple[str, ...]] = {
     **{"commitment:" + v: _UPDATE_WORK for v in ("done", "drop", "context", "snooze", "reopen", "assign",
                                                  "unassign", "newstream", "notwork", "park", "unpark")},
+    # S3 PC1: a press that makes or takes back a thread also changes the work streams map's threads
+    **{"commitment:" + v: _UPDATE_WORK + ("feed/streams",) for v in ("newstream", "unassign")},
     **{"review:" + v: _UPDATE_WORK for v in ("confirm", "not relevant", "hold")},
     # a learned rule's question: Settings lists the rule once it is answered, and a
     # learned rule is part of the voice the page writes in (cr1#1812, feed/voice)
@@ -17888,21 +18375,26 @@ UPDATE_NARROW: Dict[str, Tuple[str, ...]] = {
        for v in ("confirm proposal", "dismiss proposal")},
     # the Record tab's Put it back can undo a learned rule, which Settings lists
     "week:week:undo": _UPDATE_WORK + ("feed/settings", "feed/voice"),
-    "week:tidy:archive": _UPDATE_WORK + ("feed/settings",),
+    "week:tidy:archive": _UPDATE_WORK + ("feed/settings", "feed/streams"),  # S3 PC1: an archived thread leaves the map
     **{"stillyours:" + v: _UPDATE_WORK + ("feed/stillyours",) for v in ("refresh", "keep", "done", "drop")},
     **{"settings:" + v: ("feed/settings", "feed/week") + (("feed/voice",) if v != "budget" else ())
        for v in ("rule edit", "rule off", "rule delete", "budget")},
     # a star moves the person on the People tab and the top line's ranking
-    **{"people:" + v: ("feed/people", "feed/plate", "feed/pfollow", "feed/urgent") for v in ("star", "unstar")},  # cr1#1786: a starred sender
+    # S3 PC1: and the work streams map, whose key people are the starred ones (#2399)
+    **{"people:" + v: ("feed/people", "feed/plate", "feed/pfollow", "feed/urgent", "feed/streams")
+       for v in ("star", "unstar")},  # cr1#1786: a starred sender
     # a to-do and a "waiting on them" are open items with no home yet: they are
     # on the plate, under No home yet on the work streams, and on that person
     "hub:todo:add": _UPDATE_TODO,
     "hub:waiting:add": _UPDATE_TODO,  # cr1#1786: _UPDATE_TODO already names feed/urgent (Urgent's waiting-on-others)
     # the Record tab's recap lists the open priorities
-    **{"hub:priority_edit:" + v: ("feed/projects", "feed/board", "feed/plate", "feed/week")
+    # S3 PC1: and the work streams map, which carries the priorities (order, wording, owner)
+    **{"hub:priority_edit:" + v: ("feed/projects", "feed/streams", "feed/board", "feed/plate", "feed/week")
        for v in ("add", "rename", "star", "order", "undo")},
     # a to-do names its work stream on Today's lists
-    **{"hub:stream_edit:" + v: ("feed/projects", "feed/board", "feed/plate", "feed/mine") for v in ("update", "context")},
+    # S3 PC1: and the work streams map, which carries each thread's name and status
+    **{"hub:stream_edit:" + v: ("feed/projects", "feed/streams", "feed/board", "feed/plate", "feed/mine")
+       for v in ("update", "context")},
     # a note on a person changes nothing but their card
     "hub:person_edit:context": ("feed/people",),
     **{"hub:commitment_edit:" + v: _UPDATE_WORK for v in ("rename", "context")},
@@ -19644,9 +20136,10 @@ REFRESH_READS: Tuple[Tuple[str, str], ...] = (
 REFRESH_PLATE_FAILED_LINE = "The plate could not be read, so the Hub was not refreshed."
 #: Every document a refresh may write, and no other (never another task's light).
 # g57: the people table right after the people, as the reads part builds it
-REFRESH_DOCS: Tuple[str, ...] = (("feed/plate", "feed/counts", "feed/list")
+REFRESH_DOCS: Tuple[str, ...] = (("feed/plate", "feed/counts", "feed/list") + LIST_PAGE_DOCS
                                  + tuple(x for d, _n in REFRESH_READS
-                                         for x in ((d, "feed/people_table") if d == "feed/people" else (d,)))
+                                         for x in ((d, "feed/people_table") if d == "feed/people"
+                                                   else (d, "feed/streams") if d == "feed/projects" else (d,)))
                                  + ("feed/week", "status/maintenance", "status/refresh"))
 #: cr1#1638: the refresh's own light is one of its documents (sorted last, so
 #: it lands after every feed); a second refresh that finds it held by a live
@@ -19682,6 +20175,9 @@ TODAY_READ_REL = "_hq/.system/hub-today/today_read.json"
 TODAY_READ_MAX_AGE_H = 24
 ONE_CALL_DOCS: Dict[str, Tuple[str, ...]] = {
     "refresh": REFRESH_DOCS, "update": UPDATE_PULL_DOCS, "prep": ("feed/today",), "inbox": ("feed/inbox",),
+    # cr1#2191 part 3: the Morning's early Inbox rows keep their own folder, so the last full run's feed (read
+    # for a press's sender and for the next early landing's drafts) is replaced only by a full run
+    "inbox_early": ("feed/inbox",),
     # cr1#1801 (review of #1828): Hub Work's prep keeps its own folder, never Hub Morning's
     "work": ("feed/today",)}
 #: Every document a pulled part may carry, whichever task built it.
@@ -19702,6 +20198,7 @@ ONE_CALL_GONE_LINES: Dict[str, str] = {
     "work": "That job's answers were replaced by a newer job: do not prep again; the job's own line says how it went.",
     "inbox": ("That inbox run's answers were replaced by a newer run: do not run the inbox chain again; "
               "the newer run's light says how it went."),
+    "inbox_early": "Those early Inbox rows were replaced by a newer run: carry on; the full run lands everything.",
 }
 
 
@@ -19966,16 +20463,24 @@ def _refresh_parts(sizes: List[Tuple[str, int]]) -> List[List[str]]:
     return parts
 
 
+#: cr1#2397: a builder's answer for a document this run has nothing to publish in (a Work list page the book
+#: does not reach): no row, nothing kept, not a failure.
+NOT_THIS_RUN = object()
+
+
 def _one_call_build(built: Dict[str, Dict[str, Any]], report: List[Dict[str, Any]], doc: str, fn) -> None:
     """Build one document of a one-call run: its answer in `built`, its row
     (built or not, and its seconds) in `report`. A failed build is named and
-    left out, never raised, except the write door's own refusal."""
+    left out, never raised, except the write door's own refusal. A builder
+    that answers `NOT_THIS_RUN` leaves no row (cr1#2397)."""
     import time
 
     t0 = time.monotonic()
     row: Dict[str, Any] = {"doc": doc, "ok": True}
     try:
         val = fn()
+        if val is NOT_THIS_RUN:
+            return
         if not isinstance(val, dict):
             raise ValueError("the answer is not an object")
         built[doc] = val
@@ -20033,8 +20538,8 @@ def _keep_built(workspace_root, task: str, report: List[Dict[str, Any]],
 #: once for itself; the documents of all of them land in the one scratch
 #: folder under the first call's token, in this order, the light last.
 REFRESH_STAGES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
-    ("plate", ("feed/plate", "feed/counts", "feed/list")),
-    ("reads", ("feed/projects", "feed/board", "feed/mine", "feed/mail_rules",
+    ("plate", ("feed/plate", "feed/counts", "feed/list") + LIST_PAGE_DOCS),
+    ("reads", ("feed/projects", "feed/streams", "feed/board", "feed/mine", "feed/mail_rules",
                "feed/people", "feed/people_table", "feed/brief", "feed/pfollow", "feed/focus", "feed/allopen")),
     ("review", ("feed/review",)),
     ("record", ("feed/settings", "feed/stillyours", "feed/followups", "feed/voice", "feed/urgent", "feed/prepx", "feed/week", "status/maintenance")),
@@ -20051,7 +20556,7 @@ REFRESH_STAGE_MISSING_LINE = "Part of the refresh did not finish ({what}), so th
 #: cr1#1715: a document that was not built, or was too large to pull, is not
 #: published; the light names it rather than saying done.
 REFRESH_DOC_WORDS: Dict[str, str] = {
-    "feed/projects": "the work streams", "feed/board": "the Week board", "feed/mine": "your lists",
+    "feed/projects": "the work streams", "feed/streams": "the work streams map", "feed/board": "the Week board", "feed/mine": "your lists",
     "feed/mail_rules": "the mail rules", "feed/people": "the people", "feed/brief": "the brief",
     "feed/people_table": "the names of your people",
     "feed/review": "To confirm", "feed/settings": "Settings", "feed/week": "the Record tab",
@@ -20063,6 +20568,7 @@ REFRESH_DOC_WORDS: Dict[str, str] = {
     "feed/focus": "Focus", "feed/allopen": "All open",
     "feed/counts": "the Work counts",
     "feed/list": "the Work list",
+    **{d: "the Work list" for d in LIST_PAGE_DOCS},
     # Review round 1 of #1837 (must 1): a list that could not be built is named on the light
     WALL_CARRY_DOC: "the off-limits list",
     "status/maintenance": "the Maintenance record",
@@ -20096,16 +20602,36 @@ def _refresh_builders(workspace_root, now_s: str, since_s: str,
 
     # g58: Work's list comes from the same build, so it is made with the plate and only from it
     lbox: Dict[str, Any] = {}
+    lpages: List[Dict[str, Any]] = []
 
     def _list() -> Dict[str, Any]:
         if not lbox:
             raise RuntimeError("feed/list is built only with the plate")
         return dict(lbox)
 
-    out: Dict[str, Any] = {"feed/plate": lambda: feed_plate(workspace_root, now_iso=now_s, counts_out=box, list_out=lbox),
+    def _list_page(k: int) -> Any:
+        # cr1#2397: page k of this build, or nothing to publish (a book that fits fewer pages)
+        if not lbox:
+            raise RuntimeError("feed/list is built only with the plate")
+        return dict(lpages[k - 2]) if len(lpages) >= k - 1 else NOT_THIS_RUN
+
+    out: Dict[str, Any] = {"feed/plate": lambda: feed_plate(workspace_root, now_iso=now_s, counts_out=box, list_out=lbox,
+                                                            list_pages_out=lpages),
                            "feed/counts": _counts, "feed/list": _list}
+    for k, doc in enumerate(LIST_PAGE_DOCS, start=2):
+        out[doc] = (lambda k=k: _list_page(k))
     for doc, name in REFRESH_READS:
         out[doc] = (lambda name=name: globals()[name](workspace_root, now_iso=now_s))
+    # S3 PA5/PC1: the work streams map is made from the work streams document this run built, so its cards,
+    # screens and caps are that document's; built alone (no projects this run) it reads them itself
+    pbox: Dict[str, Any] = {}
+
+    def _projects() -> Dict[str, Any]:
+        pbox["doc"] = feed_projects(workspace_root, now_iso=now_s)
+        return pbox["doc"]
+
+    out["feed/projects"] = _projects
+    out["feed/streams"] = lambda: feed_streams(workspace_root, now_iso=now_s, projects=pbox.get("doc"))
     # g57/g58: the people table comes from the People tab's own read, made right after it
     table: Dict[str, Any] = {}
 
@@ -20290,7 +20816,7 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
         if name == "plate":
             plate_built = built
         elif run_list is None and plate_built is not None and isinstance(plate_built.get("feed/list"), dict):
-            run_list = plate_built["feed/list"]
+            run_list = list_pages_rows(plate_built["feed/list"], [plate_built.get(d) for d in LIST_PAGE_DOCS])
         if name == "plate":
             # This run wrote its own light to running before this call; settling the
             # copy read before that would overwrite it and break the finish's pin.
@@ -20306,7 +20832,7 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
         if narrow is not None:
             # S6-P12: the Work counts are the plate's numbers; a rebuild of the plate rebuilds them
             # g57: and a rebuild of the people rebuilds their table
-            docs = tuple(d for d in docs if d in narrow or (d in ("feed/counts", "feed/list") and "feed/plate" in narrow)
+            docs = tuple(d for d in docs if d in narrow or (d in ("feed/counts", "feed/list") + LIST_PAGE_DOCS and "feed/plate" in narrow)
                          or (d == "feed/people_table" and "feed/people" in narrow))
         today_read = None
         if name == "record" and tsk == "update":
@@ -20320,7 +20846,8 @@ def refresh_all(workspace_root, *, now_iso=None, since_iso=None,
         # cr1#2438 (B4 on #2439, SHOULD 1): a later part holds what THIS run's feed/list holds, built in this call
         # or kept by this run's plate part (by its token); a run that built none leaves each feed to judge its rows
         if name != "plate" and run_list is None and man is not None:
-            run_list = _stage_load(workspace_root, man, "feed/list", tsk)
+            run_list = list_pages_rows(_stage_load(workspace_root, man, "feed/list", tsk),
+                                       [_stage_load(workspace_root, man, d, tsk) for d in LIST_PAGE_DOCS])
         run_held = _list_held_of(run_list) if name != "plate" and isinstance(run_list, dict) else None
 
         def _build(built=built, report=report, docs=docs, today_read=today_read, run_held=run_held) -> None:
@@ -22087,6 +22614,241 @@ def work_prep_pick(workspace_root, job: Optional[Dict[str, Any]] = None,
     return {"ok": False, "meetings": [], "refused": line or PREP_ONE_LINES["not_found"]}
 
 
+#: cr1#1801: Hub Work's `writeup` job, the capture leg narrowed to one
+#: meeting. Each refusal ends the job failed with its line, never retried.
+WRITEUP_LINES = {
+    "not_found": "That meeting is not on the calendar this run read, so nothing was written up.",
+    "personal": "That is on your personal calendar, and nothing personal is written up here.",
+    "all_day": "That one runs all day, and an all-day event is not written up.",
+    "not_ended": "That meeting has not ended yet.",
+    "unchecked": "Who is on that meeting could not be checked just now, so nothing was written up.",
+    "off_limits": "Everyone else on that meeting is off limits, so nothing was written up.",
+    "no_notes": "Meeting notes are not read for this folder, so nothing was written up.",
+    "no_window": "The meeting notes could not be checked just now, so nothing was written up.",
+}
+#: How far before its event a write-up's notes may start, as the capture's
+#: own binding allows (`meeting_binding.EARLY_MINUTES`).
+WRITEUP_EARLY_MINUTES = 10
+
+
+def work_writeup_window(workspace_root, job: Optional[Dict[str, Any]] = None,
+                        events: Optional[List[Dict[str, Any]]] = None, *, check: str = "", run_id: str = "",
+                        now_iso=None) -> Dict[str, Any]:
+    """READ/COMPUTE. cr1#1801: Hub Work's `writeup` job. The same capture
+    leg Maintenance's `meeting-capture` job runs (Phases 3 to 4.8 of
+    `orchestrator-past-meetings.md`), narrowed in code to ONE calendar
+    occurrence: the one the job's key names in the run's OWN calendar read
+    (`events`, each with its `event_id`), as `work_prep_pick` maps it.
+
+    Answers `{ok, window, refused}`. `window` is the capture's own window
+    (`eod_helpers.catchup_window(task_id="meeting-capture")`, so its
+    connector fields are the capture's own) with its span set to the
+    meeting's (from `WRITEUP_EARLY_MINUTES` before its start to its end),
+    plus `only_occurrence` (the binding's own shape: `event_id`, `key`,
+    `start`, `end`, `title`, `calendar`, for `eod_helpers.dedup_meetings`)
+    and `no_capture_receipt: True`.
+
+    NEVER THE CAPTURE'S RECEIPT. The capture's window runs since the last
+    capture receipt (`catchup.maintenance_window`); a write-up that wrote
+    one would move that start past every meeting before it, and the next
+    scheduled capture would never read them. So the window carries neither
+    `maintenance_window` nor `capture_leg_start` (the two things
+    `eod_incremental.log_capture_pass_receipt` takes from a capture's
+    window), and the job's result lands on Hub Work's own receipt only.
+
+    Refused, each with its one plain line (`WRITEUP_LINES`): the claim's
+    check does not hold, a key the run's read does not hold (or holds
+    twice), a personal or all-day event, one that has not ended, one whose
+    people could not be checked against off limits, one where everyone
+    else is off limits, and a seat whose meeting notes are not read.
+    Writes nothing."""
+    import hub_jobs as hj
+
+    j = job if isinstance(job, dict) else {}
+    f = j.get("fields") if isinstance(j.get("fields"), dict) else {}
+    claim = f.get("claim") if isinstance(f.get("claim"), dict) else {}
+
+    def no(why: str) -> Dict[str, Any]:
+        return {"ok": False, "window": None, "refused": WRITEUP_LINES.get(why, why)}
+
+    handed = hj.job_handed(run_id, claim.get("where"), job, check)
+    if not handed["ok"]:
+        return {"ok": False, "window": None, "refused": handed["line"]}
+    if str(f.get("kind") or "") != "writeup" or str(f.get("state") or "") != "running":
+        return no("not_found")
+    jk = str(f.get("key") or "").strip().lower()
+    hits = [m for m in events if isinstance(m, dict) and event_key(m.get("event_id")) == jk] \
+        if isinstance(events, list) and re.match(r"^[0-9a-f]{%d}$" % EVENT_KEY_LEN, jk) else []
+    if len(hits) != 1:
+        return no("not_found")
+    m = hits[0]
+    if str(m.get("calendar") or "").lower() == "personal":
+        return no("personal")
+    if _DATE_ONLY_RE.match(str(m.get("start") or "").strip()):
+        return no("all_day")
+    start = _parse(m.get("start"))
+    if start is None:
+        return no("not_found")
+    end = _parse(m.get("end"))
+    if end is None or end <= start:
+        end = start + _dt.timedelta(hours=1)
+    now = _now(now_iso)
+    if end > now:
+        return no("not_ended")
+    wall = _meeting_wall(workspace_root)
+    extras = _meeting_extras(m, wall)
+    if wall is None or "people" not in extras:
+        return no("unchecked")
+    if not extras["people"] and not _no_one_else(m):
+        return no("off_limits")
+    import eod_helpers
+
+    base = eod_helpers.catchup_window(str(workspace_root), task_id="meeting-capture",
+                                      now=_iso(now))
+    win = dict(base) if isinstance(base, dict) else {}
+    if not win or win.get("error"):
+        return no("no_window")
+    if win.get("meetings_skip_reason"):
+        return no("no_notes")
+    lo = start - _dt.timedelta(minutes=WRITEUP_EARLY_MINUTES)
+    for k in ("maintenance_window", "capture_leg_start", "window_incomplete_before"):
+        win.pop(k, None)
+    from catchup import to_connector_iso
+
+    # the capture's own two forms: machine-local naive, and the same instant with its offset
+    lo_n, end_n = (t.astimezone().replace(tzinfo=None) for t in (lo, end))
+    win.update({"start": lo_n.isoformat(), "end": end_n.isoformat(),
+                "start_aware": to_connector_iso(lo_n), "end_aware": to_connector_iso(end_n),
+                "days": 0, "extended": False, "capped": False, "reason": "writeup",
+                "no_capture_receipt": True,
+                "only_occurrence": {"event_id": str(m.get("event_id") or "").strip()[:512], "key": jk,
+                                    "start": _iso(start), "end": _iso(end),
+                                    "title": str(m.get("title") or "").strip()[:200],
+                                    "calendar": str(m.get("calendar") or "").strip().lower(),
+                                    "attendees": [a for a in (m.get("attendees") or []) if isinstance(a, str)][:200]}})
+    return {"ok": True, "window": win, "refused": ""}
+
+
+#: cr1#1801: Hub Work's `enrich` job, a cited research brief on one meeting
+#: ahead, saved beside its prep. The fences are Prep this one's, said in
+#: enrich's words.
+ENRICH_LINES = {
+    "not_found": "That meeting is not on the calendar this run read, so nothing was researched.",
+    "personal": "That is on your personal calendar, and nothing personal is researched here.",
+    "solo": "Nobody else is on that one, so there is nothing to research.",
+    "all_day": "That one runs all day, and an all-day event is not researched.",
+    "over": "That meeting is already over.",
+    "unchecked": "Who is on that meeting could not be checked just now, so nothing was researched.",
+    "off_limits": "Everyone else on that meeting is off limits, so nothing was researched.",
+    "expired": "That press is older than half an hour. Press Enrich with research again.",
+    "nothing_left": "Everything on that meeting names someone kept private, so nothing was researched.",
+}
+ENRICH_SAVED_LINE = "Research brief saved in your meetings folder: {name}."
+#: The common mail domains, never a company to research.
+ENRICH_FREEMAIL = frozenset({"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
+                             "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com"})
+
+
+def work_enrich_pick(workspace_root, job: Optional[Dict[str, Any]] = None,
+                     events: Optional[List[Dict[str, Any]]] = None, *, check: str = "", run_id: str = "",
+                     now_iso=None) -> Dict[str, Any]:
+    """READ/COMPUTE. cr1#1801: Hub Work's `enrich` job judged with every
+    fence Prep this one has (`prep_one_pick`), against the run's OWN
+    calendar read, the job taken only as its claim answered it (as
+    `work_prep_pick`). Answers `{ok, meeting, subject, brief_rel,
+    done_line, refused}`.
+
+    `subject` is what may be researched, in code: the meeting's title, the
+    other people on it as the off-limits wall leaves them (`_meeting_extras`
+    names them), and the companies their addresses name (a common mail
+    domain, the owner's own and an off-limits person's never). The run adds
+    no subject of its own. Coord M30's musts: nobody `hub_work.hidden_people`
+    hides (off limits, or on the owner's personal side) and no held word
+    (`followup_draft.hidden_words`) is in it: a hidden person's name, a
+    company their address names, a title that names them (the title is then
+    left out, and so is it from the file's name and the line). A meeting on
+    the personal calendar or marked personal, or one where who is off limits
+    or hidden cannot be read, is refused before anything is named (fail
+    closed); so is one with nothing left to research. `already` is True when a brief is there already. `brief_rel` is where the brief lands, in the
+    meetings folder beside the prep (`_hq/meetings/Research_<slug>_<date>.html`,
+    the date the meeting's own on the workspace clock); `done_line` names it
+    for the page. Writes nothing."""
+    import hub_jobs as hj
+    from brief_path import _slugify
+
+    def no(line: str) -> Dict[str, Any]:
+        return {"ok": False, "meeting": None, "subject": None, "brief_rel": "", "done_line": "", "already": False,
+                "refused": line}
+
+    j = job if isinstance(job, dict) else {}
+    f = j.get("fields") if isinstance(j.get("fields"), dict) else {}
+    claim = f.get("claim") if isinstance(f.get("claim"), dict) else {}
+    handed = hj.job_handed(run_id, claim.get("where"), job, check)
+    if not handed["ok"]:
+        return no(handed["line"])
+    if str(f.get("kind") or "") != "enrich" or str(f.get("state") or "") != "running":
+        return no(ENRICH_LINES["not_found"])
+    jk = str(f.get("key") or "").strip().lower()
+    req = {"jk": jk, "at": str(claim.get("at") or f.get("at") or ""), "run_id": str(run_id)}
+    pick = prep_one_pick(workspace_root, [req], events, now_iso=now_iso, press_fired=True, run_id=str(run_id))
+    rows = (pick.get("doc") or {}).get("requests") or []
+    if not pick.get("meetings"):
+        why = next((str(r.get("why")) for r in rows if r.get("state") == "refused"), "not_found")
+        return no(ENRICH_LINES.get(why, ENRICH_LINES["not_found"]))
+    picked = pick["meetings"][0]
+    m = next(e for e in events if isinstance(e, dict) and event_key(e.get("event_id")) == jk)
+    if m.get("personal") is True:
+        return no(ENRICH_LINES["personal"])
+    wall = _meeting_wall(workspace_root)
+    extras = _meeting_extras(m, wall)
+    if wall is None or "people" not in extras:
+        return no(ENRICH_LINES["unchecked"])
+    # Coord M30 (must): who is hidden, and the words held for them, or nothing at all
+    import followup_draft
+    import hub_work
+
+    hp = _hidden_people(workspace_root)
+    try:
+        hw = followup_draft.hidden_words(Path(str(workspace_root)))
+    except Exception:  # noqa: BLE001 - unread is held
+        hw = None
+    if hp.get("unread") or hw is None:
+        return no(ENRICH_LINES["unchecked"])
+
+    def held(text: Any) -> bool:
+        try:
+            return bool(hub_work.name_is_hidden(text, hp) or followup_draft.names_hidden([text], hw))
+        except Exception:  # noqa: BLE001 - a word that cannot be checked is held
+            return True
+
+    hidden_mail = {str(e) for e in hw.get("emails") or ()}
+    people = [p for p in extras["people"] if not held(p)]
+    own_domains = {a.rsplit("@", 1)[-1] for a in wall["own"] if "@" in a}
+    companies: List[str] = []
+    for a in m.get("attendees") or []:
+        addr = _low(a.get("email") if isinstance(a, dict) else a)
+        if "@" not in addr or addr in wall["own"] or addr in wall["addrs"] or wall_text.fold(addr) in wall["addrs"]:
+            continue
+        dom = addr.rsplit("@", 1)[-1]
+        if (not dom or dom in ENRICH_FREEMAIL or dom in own_domains or dom in companies or addr in hidden_mail
+                or any(e.endswith("@" + dom) for e in hidden_mail) or held(dom)):
+            continue
+        companies.append(dom)
+    title = "" if _fd_title_hidden(picked["title"], hw) else picked["title"]
+    if not (title or people or companies):
+        return no(ENRICH_LINES["nothing_left"])
+    start = _parse(picked["start"])
+    day = start.astimezone(_workspace_tz(workspace_root)).date().isoformat()
+    # B4 (#2480 NIT): the key keeps two same-title meetings on one day apart.
+    name = ("Research_%s_%s_%s.html" % (_slugify(title)[:80], day, jk[:8]) if title
+            else "Research_meeting-%s_%s.html" % (jk[:8], day))
+    rel = "_hq/meetings/" + name
+    return {"ok": True, "meeting": dict(picked, title=title), "refused": "",
+            "already": (Path(str(workspace_root)) / rel).is_file(),
+            "subject": {"title": title, "people": people[:20], "companies": companies[:10]},
+            "brief_rel": rel, "done_line": ENRICH_SAVED_LINE.format(name=name)}
+
+
 #: cr1#1801 (review of #2431, MUST): Hub Work's start and end, the two
 #: commands its instruction file runs in the run's own shell (`work-start`,
 #: `work-finish`). Both read the page's own reads saved as files, as the
@@ -22152,7 +22914,7 @@ def work_peek(reads_dir: str, *, now_iso=None) -> Dict[str, Any]:
 
 
 def work_start(reads_dir: str, out_dir: str, *, run_id: str = "", where: str = "cloud",
-               now_iso=None) -> Dict[str, Any]:
+               n_done: int = 0, n_failed: int = 0, now_iso=None) -> Dict[str, Any]:
     """cr1#1801: Hub Work's start, from the page's `list` on `jobs` and on
     `status` and its `query` on waiting `choices`, saved as files. Answers
     `{ok, stop, nothing, run_id, where, job, check, carry, max_jobs, step,
@@ -22167,7 +22929,10 @@ def work_start(reads_dir: str, out_dir: str, *, run_id: str = "", where: str = "
     past their tries or not made by the Hub (`plan_drain`'s settle), the
     ended jobs cleared (`plan_prune`), and the claim of the next job, every
     one pinned. With no job to take, `nothing: true`, and the light is set
-    done in `batches[0]` instead of running.
+    done in `batches[0]` instead of running: on a run's first start it says
+    `NOTHING_LINE`; on a later start it carries the run's own counts
+    (`n_done`, `n_failed`, as `work_finish` with `last` writes them; review of
+    #2431, NIT).
 
     `job` is the next job exactly as the claim writes it, and `check` is
     `hub_jobs.job_check` over it: every later call takes the job only with
@@ -22208,7 +22973,9 @@ def work_start(reads_dir: str, out_dir: str, *, run_id: str = "", where: str = "
     rest += [_work_write(out_dir, hj.JOB_COLLECTION, w["doc_id"], {}, w["if_version"], op="delete")
              for w in hj.plan_prune(jobs, now_iso=now_s)]
     if not plan["claim"]:
-        done = status_doc(None, "work", "done", hj.NOTHING_LINE, now_iso=now_s, run_id=rid)
+        words = (WORK_DONE_LINE.format(n_done=max(0, int(n_done or 0)), n_failed=max(0, int(n_failed or 0)))
+                 if run_id and (n_done or n_failed) else hj.NOTHING_LINE)
+        done = status_doc(None, "work", "done", words, now_iso=now_s, run_id=rid)
         batches = [[_work_write(out_dir, "status", "work", done, light_v)]]
         if rest:
             batches.append(rest)
@@ -22296,7 +23063,8 @@ def _work_cli(argv: List[str], verb: str) -> int:
             res = {"ok": True, "waiting": True, "line": f"Hub Work could not check its list: {type(exc).__name__}."}
         print(json.dumps(res))
         return 0
-    usage = ("usage: cockpit_helpers.py work-start --reads <folder> --out <folder> [--run-id <id>] [--where <place>]"
+    usage = ("usage: cockpit_helpers.py work-start --reads <folder> --out <folder> [--run-id <id> --done <n> --failed <n>]"
+             " [--where <place>]"
              if verb == "start" else
              "usage: cockpit_helpers.py work-finish --reads <folder> --out <folder> --job <json> --check <hex>"
              " --run-id <id> --result <json> [--where <place>] [--last --done <n> --failed <n>]")
@@ -22305,7 +23073,13 @@ def _work_cli(argv: List[str], verb: str) -> int:
         return 2
     try:
         if verb == "start":
-            res = work_start(reads, out, run_id=arg("--run-id"), where=arg("--where") or "cloud")
+            def _c(name: str) -> int:
+                try:
+                    return int(arg(name) or 0)
+                except ValueError:
+                    return 0
+            res = work_start(reads, out, run_id=arg("--run-id"), where=arg("--where") or "cloud",
+                             n_done=_c("--done"), n_failed=_c("--failed"))
         else:
             try:
                 job, result = json.loads(arg("--job") or "null"), json.loads(arg("--result") or "null")
@@ -22485,6 +23259,9 @@ def prep_all(workspace_root, *, meetings: Optional[List[Dict[str, Any]]] = None,
 
     started = time.monotonic()
     now_s = _iso(_now(now_iso))
+    # cr1#2415 B: the computer's path from the door's forwarded value, so the
+    # read kept for the Updates carries it too
+    device_workspace = _device_ws(device_workspace)
     built: Dict[str, Dict[str, Any]] = {}
     report: List[Dict[str, Any]] = []
     with _one_log_read():
@@ -22551,7 +23328,8 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
               n_accounts: Optional[int] = None, provider: Optional[str] = None,
               task_id: str = "cockpit-inbox", tools: Optional[List[Any]] = None,
               fetch_blocked: Optional[str] = None, now_iso=None,
-              run_id: Optional[str] = None) -> Dict[str, Any]:
+              run_id: Optional[str] = None, early: bool = False,
+              first_landed_at: Optional[str] = None) -> Dict[str, Any]:
     """A WRITER (cr1#1603). The Inbox run after the fetch, in one process with
     the event log read once: the chain (`inbox_helpers.run_inbox_surface`,
     the writer it always was: the page, the capture and reconcile rows, the
@@ -22565,11 +23343,20 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
     which this run never posts. A refusal of the chain is `ok: false` with
     the chain's answer and the error light naming its first line, and no
     feed: the page keeps what it has. The light is `done` with "N threads,
-    M drafted." from the feed's own counts."""
+    M drafted." from the feed's own counts.
+
+    cr1#2191 part 3: `early=True` is the Morning's Inbox rows before the
+    drafts are written (`_inbox_early`): the same rows by the same code,
+    written nowhere in the workspace. The full run's `first_landed_at` (when
+    those rows landed) stamps the receipt's `first_inbox_at_s`, the seconds
+    from `fire_started_at`; with none, the seconds to this call."""
     import time
 
     import inbox_helpers as ih
 
+    if early:
+        return _inbox_early(workspace_root, items=items, fire_started_at=fire_started_at,
+                            n_accounts=n_accounts, fetch_blocked=fetch_blocked, now_iso=now_iso, run_id=run_id)
     started = time.monotonic()
     now_s = _iso(_now(now_iso))
     built: Dict[str, Dict[str, Any]] = {}
@@ -22579,6 +23366,9 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
                           "provider": provider}
     if fetch_blocked:
         kw["fetch_blocked"] = fetch_blocked
+    first_s = _seconds_between(fire_started_at, first_landed_at or now_s)
+    if first_s is not None:
+        kw["first_inbox_at_s"] = first_s   # cr1#2191 acceptance 6
     with _one_log_read():
         res = ih.run_inbox_surface(str(workspace_root), **kw)
         if isinstance(res, dict) and res.get("ok") and res.get("page_rel"):
@@ -22666,6 +23456,119 @@ def inbox_all(workspace_root, *, items: Optional[List[Dict[str, Any]]] = None,
                             now_s=now_s, run_id=run_id, started=started, extra={"result": result},
                             doc="feed/inbox", not_kept_line=INBOX_FEED_FAILED_LINE,
                             operator_reason=op_reason)
+
+
+#: cr1#2191 part 3: the early landing's own line; it is never a light.
+INBOX_EARLY_LINE = "The Inbox rows landed early; the drafts follow."
+
+
+def _inbox_early(workspace_root, *, items: Optional[List[Dict[str, Any]]], fire_started_at: Optional[str],
+                 n_accounts: Optional[int], fetch_blocked: Optional[str], now_iso=None,
+                 run_id: Optional[str] = None) -> Dict[str, Any]:
+    """cr1#2191 part 3: the Morning's Inbox rows, before Phase 4c writes the
+    drafts. The page `run_inbox_surface` would render (`compose_inbox_page`,
+    the same wall, drafts switch, priority cut and view), read by the same
+    `feed_inbox`, so every row passes the same screens. A thread with no
+    draft yet keeps the last full run's draft only through
+    `_inbox_carry_drafts`. Nothing is written in the workspace: no page, no
+    rows, no receipt, no week store, no Urgent base, and no light. The
+    answer is kept in the `inbox_early` folder (pulled with that task), so
+    the last full run's feed stays where its readers find it. Answers the
+    token and parts with `early: true`, `light` None and its own line."""
+    import time
+
+    import inbox_helpers as ih
+
+    started = time.monotonic()
+    now_s = _iso(_now(now_iso))
+    root = str(workspace_root)
+    built: Dict[str, Dict[str, Any]] = {}
+    report: List[Dict[str, Any]] = []
+    with _one_log_read():
+        carried = _inbox_carry_drafts(root, [i for i in (items or []) if isinstance(i, dict)])
+        try:
+            comp = ih.compose_inbox_page(root, carried, fetch_blocked=fetch_blocked or None,
+                                         n_accounts=n_accounts)
+        except Exception as exc:  # noqa: BLE001 - the full run lands everything
+            return {"ok": False, "early": True, "light": None, "line": INBOX_EARLY_LINE,
+                    "error": type(exc).__name__, "seconds": round(time.monotonic() - started, 2)}
+        html = str((comp.get("page") or {}).get("html") or "")
+        _one_call_build(built, report, "feed/inbox", lambda: feed_inbox(
+            root, html, fire_stamp=str(fire_started_at or ""), items=comp["items"], page_rel=None,
+            now_iso=now_s, week=False))
+    out = _one_call_answer(root, "inbox_early", "inbox", report, built, state="done", line=INBOX_EARLY_LINE,
+                           now_s=now_s, run_id=run_id, started=started, extra={}, doc="feed/inbox",
+                           not_kept_line=INBOX_FEED_FAILED_LINE)
+    out.update(early=True, light=None, line=INBOX_EARLY_LINE)
+    return out
+
+
+def _inbox_carry_drafts(root: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """cr1#2191 part 3: `items` with the last full run's draft carried onto a
+    thread that has none yet, so its row does not go blank until this run's
+    drafts land. Only from the last full run's kept feed (never an early
+    one), only where the thread id AND its newest message id match (a newer
+    message never shows an old draft), and only a draft that passes the
+    screens again now, as a draft: nobody on its To or Cc, or the thread's
+    sender, To or Cc, off limits, and no hidden name in its subject or body
+    (the drafts' screen, `followup_draft.draft_names_hidden`). Who is
+    hidden or off limits unread, or any error: nothing is carried. The whole
+    draft goes (its words and its voice stamps); To and Cc are worked out
+    from the thread again by `feed_inbox`, as for any row."""
+    try:
+        f = _refresh_file(_task_scratch(root, "inbox"), "feed/inbox")
+        if not f.exists():
+            return items
+        prev = json.loads(f.read_text(encoding="utf-8"))
+        rows = prev.get("items") if isinstance(prev, dict) else None
+        if not isinstance(rows, list):
+            return items
+        by_tid = {str(r.get("thread_id") or ""): r for r in rows
+                  if isinstance(r, dict) and r.get("thread_id")
+                  and isinstance(r.get("draft"), dict) and str(r["draft"].get("body") or "").strip()}
+        if not by_tid:
+            return items
+        import account_scope_gate as asg
+        import followup_draft
+        import mail_rules as _mr
+
+        if not asg.off_limits_readable(root):
+            return items
+        hw = followup_draft.hidden_words(root)
+        if hw is None:
+            return items
+        off = {_mr.address_of(a) for a in asg.off_limits_senders(root) or () if a}
+        off.discard("")
+    except Exception:  # noqa: BLE001 - nothing carried
+        return items
+    out = []
+    for it in items:
+        row = by_tid.get(str(it.get("thread_id") or ""))
+        if row is None or it.get("draft") or it.get("body_lines") \
+                or str(row.get("message_id") or "") != str(it.get("message_id") or "") or not it.get("message_id"):
+            out.append(it)
+            continue
+        d = row["draft"]
+        try:
+            people = [d.get("to"), d.get("cc"), it.get("sender_email"), it.get("sender")]
+            people += list(it.get("to") or []) if isinstance(it.get("to"), list) else [it.get("to")]
+            people += list(it.get("cc") or []) if isinstance(it.get("cc"), list) else [it.get("cc")]
+            addrs = set()
+            for p in people:
+                for part in re.split(r"[,;]", str(p or "")):
+                    a = _mr.address_of(part)
+                    if a:
+                        addrs.add(a)
+            if addrs & off or followup_draft.draft_names_hidden(d.get("subject"), [d.get("body")], hw):
+                out.append(it)
+                continue
+        except Exception:  # noqa: BLE001 - a draft that cannot be checked is not carried
+            out.append(it)
+            continue
+        out.append(dict(it, draft=str(d.get("body") or ""),
+                        voice_block_sha256=d.get("voice_block_sha256"),
+                        voice_rules_sha256=d.get("voice_rules_sha256"), voice_source=d.get("voice_source")))
+    return out
 
 
 def _json_values(text: str) -> List[Any]:

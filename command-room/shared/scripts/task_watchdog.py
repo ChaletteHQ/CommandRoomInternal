@@ -2765,6 +2765,18 @@ def job_receipt_reason(workspace_root, job_id: str) -> dict:
                 jid = item.get("job_id") if isinstance(item, dict) else item
                 if isinstance(jid, str):
                     listed[key].add(jid)
+        # cr1#1801: a capture the run left due while a write-up held its
+        # receipt says so, in plain words, never as a failure.
+        if job_id == "meeting-capture" and job_id in listed["jobs_due"] and r.get("dt") is not None:
+            try:
+                import task_timings as _tt
+
+                hi = r["dt"].timestamp()
+                if _tt.capture_held_between(workspace_root, hi - 2 * _tt.writeup_hold_s(), hi + 60):
+                    return {"text": _tt.HELD_FOR_WRITEUP_REASON, "quoted": False,
+                            "source": "held_for_writeup", "at": at}
+            except Exception:  # noqa: BLE001 - said as before
+                pass
         if job_id in listed["jobs_failed"]:
             return {"text": _RUN_WORD_REASON["failed"], "quoted": False,
                     "source": "jobs_failed", "at": at}

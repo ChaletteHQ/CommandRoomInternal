@@ -1759,7 +1759,9 @@ def _due_undo_verdict(events_path, cid: str, *, undoing_seq, prior_due,
     The item's date moves are walked in book order as a stack: a reversal
     (`reversal_of`) takes its own move out, a move a `brain_change_undone`
     marker names is already out, and an older put-back with no `reversal_of`
-    takes out the newest move it exactly inverts. The move being undone is
+    takes out the newest move it exactly inverts. cr1#2378: a reversal of
+    such a put-back (the put-back itself undone) puts the move it took out
+    back on the stack, so that move can still be undone. The move being undone is
     the one at `undoing_seq` (the change ref), or, for a surface's per-item
     undo that holds only the `prior_due` the move returned, the one live
     `commitment_due` move that recorded that `prior_due`; two such moves,
@@ -1799,11 +1801,17 @@ def _due_undo_verdict(events_path, cid: str, *, undoing_seq, prior_due,
             batch_of[sq] = d["brain_batch_id"]
         moves.append((sq, d))
     chain: list = []
+    # cr1#2378: the move each older put-back took out, by the put-back's seq,
+    # so a reversal of that put-back puts the move back on the stack
+    taken_by: dict = {}
     sibling_put_back = False
     for sq, d in moves:
         rv = coerce_seq(d.get("reversal_of")) if d.get("reversal_of") is not None else None
         if rv is not None:
             chain = [(s, x) for s, x in chain if s != rv]
+            if rv in taken_by:
+                chain.append(taken_by.pop(rv))
+                chain.sort(key=lambda t: t[0])
             if (undoing_batch and batch_of.get(rv) == undoing_batch
                     and undoing_seq is not None and sq > undoing_seq):
                 sibling_put_back = True   # this undo's own batch, already reversed
@@ -1817,7 +1825,7 @@ def _due_undo_verdict(events_path, cid: str, *, undoing_seq, prior_due,
                 s, x = chain[i]
                 if (_same_day(_due_set(x), d.get("prior_due"))
                         and _same_day(x.get("prior_due"), _due_set(d))):
-                    del chain[i]
+                    taken_by[sq] = chain.pop(i)
                     break
             continue
         if sq in marked:

@@ -238,6 +238,14 @@ PAGE_MAX_DAYS = float(DEFAULT_CAP_DAYS)
 PAGE_ORDER_NEWEST_FIRST = "newest_first"
 PAGE_PART_HEAD = "head"
 PAGE_PART_BACKLOG = "backlog"
+# cr1#2180: the backlog's turn needs a FRESH head as well as a whole one: a
+# head whose `head_until` is more than this before the pass's end is read
+# again first, so the first pass after a night (or a weekend) takes the
+# newest meetings before any older page. The head read so forced carries
+# `forced: true`, and the pass after it gives the backlog its turn whatever
+# the head's age (review of the plan: a seat whose passes are always more
+# than this apart would otherwise never drain its backlog).
+HEAD_FRESH = _dt.timedelta(hours=3)
 # cr1#2179: a HEAD read reaches back this far before where it starts. A
 # meeting is listed by its start, so one still running at a pass (started
 # before that pass's end, not yet captured) would fall before the next head's
@@ -933,8 +941,12 @@ def _newest_first_page(since: _dt.datetime, end: _dt.datetime, span: float,
     again, so today's meetings are drained before any older day is read."""
     span_td = _dt.timedelta(days=span)
     parts = _newest_first_parts(since, end, prev)
-    if (parts is not None and prev.get("part") == PAGE_PART_HEAD
-            and prev.get("read") == "whole"):
+    after_whole_head = (parts is not None and prev.get("part") == PAGE_PART_HEAD
+                        and prev.get("read") == "whole")
+    # cr1#2180: a stale head is read again first, once (see HEAD_FRESH)
+    forced = bool(after_whole_head and not prev.get("forced")
+                  and end - parts[0] > HEAD_FRESH)
+    if after_whole_head and not forced:
         head_until, backlog_until = parts
         until = min(backlog_until, since + span_td)
         page = _page_dict(since, until, end, span, prev)
@@ -956,6 +968,8 @@ def _newest_first_page(since: _dt.datetime, end: _dt.datetime, span: float,
     # cr1#2179: the read reaches back only where the head starts at the end
     # of an earlier read; a head cut to its span has the backlog before it
     read_since = head_since if cut else head_since - HEAD_OVERLAP
+    if forced:
+        page["forced"] = True
     page.update(order=PAGE_ORDER_NEWEST_FIRST, part=PAGE_PART_HEAD,
                 read_since=read_since.isoformat(),
                 read_since_aware=to_connector_iso(read_since),
@@ -1150,6 +1164,8 @@ def _newest_first_receipt_fields(win: dict, page: dict, read_complete,
                     if head_until is not None else None),
         backlog_until=(to_connector_iso(backlog_until)
                        if backlog_until is not None else None))
+    if page.get("forced") and page.get("part") == PAGE_PART_HEAD:
+        rec["forced"] = True   # cr1#2180: the next pass gives the backlog its turn
     out = {PAGE_FIELD: rec}
     if marker is not None or oldest is not None:
         out["read_partial"] = True

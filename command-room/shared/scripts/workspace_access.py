@@ -436,6 +436,8 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "cockpit_helpers:feed_today",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
     "cockpit_helpers:feed_inbox",  # COCKPIT1 (cr1#608) - the cockpit page's engine, read or compute
     "cockpit_helpers:work_prep_pick",  # cr1#1801 - Hub Work's prep job judged with Prep this one's fences against the run's own calendar read, computed not written
+    "cockpit_helpers:work_writeup_window",  # cr1#1801 - Hub Work's write-up job: the capture's window narrowed to the one meeting the job names, computed not written
+    "cockpit_helpers:work_enrich_pick",  # cr1#1801 - Hub Work's enrich job judged with Prep this one's fences; the subject, the brief's path and line, computed not written
     "cockpit_helpers:prep_one_pick",  # cr1#1758 - the judgment of the page's "Prep this one" presses against the run's own calendar read, computed not written
     "inbox_drafting:weekend_stand_down",  # cr1#2209 - whether a Hub Drafts fire falls on the owner's local Saturday or Sunday, so it stands down; read, not written
     "inbox_drafting:pick_for_run",  # cr1#2209 - which replies Hub Drafts drafts this run: its read screened against off limits and the page's own presses, then picked; read and computed, not written
@@ -466,6 +468,7 @@ RUN_HELPER_ALLOWLIST = frozenset({
     "cockpit_helpers:live_sources_check",  # cr1#1765 - set-up is done only when each live source worked or was skipped, judged from the page's record, read only
     "cockpit_helpers:feed_brief",  # cr1#1310 - the Brief tab: today's saved morning brief, as written, read only
     "morning_message:hub_address",  # cr1#1017 - the Hub page the morning message reads its Inbox feed from, read only
+    "morning_message:mail_binding_status",  # cr1#2416 - whether the morning email can reach the business address from this account, and the line set-up ends with; read only
     "cockpit_helpers:miss_search_plan",  # cr1#1202 - what the apply run searches for each "Missed something?" press, computed not written
     "cockpit_helpers:miss_chat_plan",  # cr1#1315 - what report-bug does with the "Something wrong?" chat's message: the route and the one search, computed not written
     "cockpit_helpers:miss_chat_answer",  # cr1#1315 - where that chat's missing item was found and why the Hub missed it, before anything is filed; read only
@@ -747,6 +750,9 @@ RUN_WRITER_ALLOWLIST = frozenset({
     # cr1#667: a declared connector's kind, dials, lists and scope, set from
     # the owner's words at set-up or by one sentence in chat
     "connector_config:set_connector_settings",
+    # cr1#2416: "confirm my business email" - the mail connector's own answer confirms the one
+    # business-primary address through set_account_classification, only on an exact match
+    "morning_message:confirm_business_email",
     "release_actions.connector_display_name_repin_v1:connector_display_name_repin_v1",
     # cr1#1877 slice 0: the connector job record's one writer, and its migration
     "connector_config:set_connector_job",
@@ -874,6 +880,12 @@ RUN_WRITER_ALLOWLIST = frozenset({
     # its Take back, both refused on a merged seat; see their writer table rows
     "commitment_state:add_commitment_note",  # "add context to #N": one note on an open item, its own batch
     "brain_undo:undo_note_batch",  # Take back of ONE note's batch, and nothing else (undo_batch behind it)
+    # cr1#1523 PR 1: a company renamed, archived or brought back from chat,
+    # and the Take back of exactly one such change; see their writer table rows
+    "org_writer:door_rename_org",  # "rename <company> to <name>": the old name kept as an alias, one undo batch
+    "org_writer:door_archive_org",  # "archive <company>": status archived, the record kept whole, one undo batch
+    "org_writer:door_bring_back_org",  # "bring <company> back": status active, one undo batch
+    "brain_undo:undo_org_batch",  # Take back of ONE company change, and nothing else (undo_batch behind it)
     # KEEP THIS NAME LAST, directly above the closing brace - the same anchor
     # discipline as `RUN_HELPER_ALLOWLIST`: removal proofs and later lanes
     # (ORCH2 adds entries) anchor on the two-line string
@@ -881,6 +893,7 @@ RUN_WRITER_ALLOWLIST = frozenset({
     "morning_brief_helpers:morning_pack",  # BRIEFDOOR1 - the brief's pack (mints plate numbers)
     "morning_brief_helpers:plate_lines",  # BRIEFDOOR1 - the plate's brief cut (mints plate numbers)
     "morning_brief_helpers:plan_lane_asked",  # BRIEFDOOR1 - Phase 6.1's mark (takes the ledger lock)
+    "morning_brief_helpers:save_brief_snapshot",  # cr1#2414 - Phase 4's saved brief, create-only, the text in args_file
     "path_repair:fire_time_guard",  # HYGIENE3 - the bridge's Step 0 root guard (it repairs; D-3)
     "recover_corruption:run_recovery_if_needed",  # HYGIENE3 - the bridge's Phase 4.4 self-heal
     "thread_writer:repair_dual_project_key",  # HYGIENE3 - the bridge's Phase 4.4b dual-key repair
@@ -1014,7 +1027,14 @@ HELPER_DOOR_ENV = "CR_HELPER_DOOR"
 #: a reviewed list or it is nothing.
 FORWARD_ENV_KEYS = ("CR_WRITER_ID", "CR_WRITER_DERIVATION",
                     "CR_FIRED_VIA", "CR_DEVICE_WORKSPACE", "CR_TRIGGERED_BY",
-                    "CR_COMPUTER_MARK", "CR_ACCOUNT_MARK")
+                    "CR_COMPUTER_MARK", "CR_ACCOUNT_MARK", "CR_RUN_MODE")
+
+#: cr1#2386: the run mode a question run carries to the door (`CR_RUN_MODE`).
+#: Only this one value crosses, in `forward_env` and in the helper's own
+#: environment; any other is dropped, so no run is ever marked anything but a
+#: question by this variable. (A new forward key re-pins NIGHTM2's forward set.)
+RUN_MODE_ENV = "CR_RUN_MODE"
+RUN_MODE_QUESTION = "question"
 
 #: cr1#1138: the ACCOUNT a write comes from, with no folder name and no
 #: organisation in it (`schedule_holder.derive_account_mark`), so the holder of
@@ -1095,6 +1115,7 @@ R_NOT_IN_MANIFEST = "not_in_manifest"
 R_NOT_ALLOWED_HELPER = "not_allowed_helper"
 R_NOT_ALLOWED_WRITER = "not_allowed_writer"
 R_WRITER_IDENTITY_REQUIRED = "writer_identity_required"
+R_QUESTION_RUN = "question_run_read_only"
 R_STALE_READ = "stale_read"
 R_TIMEOUT = "timeout"
 R_MISSING_PARENT = "missing_parent"
@@ -1150,6 +1171,15 @@ NOT_REMOVED_LINE = ("Not removed: that request pointed at a folder that is "
 #: read those and many of those steps save nothing.
 RECEIPT_WRITER = "receipts:log_receipt"
 RECORD_WRITERS = frozenset({RECEIPT_WRITER, "dormancy:emit_dormancy_signal"})
+#: cr1#2386 (follow-up to #1558): a run that only answers a question writes no
+#: record, however a skill's text is followed. In a run marked as a question
+#: (`CR_RUN_MODE=question`) the door refuses every record writer and the
+#: first-fire settings save before anything runs, with this one line, which the
+#: skill says as it is. Reads are unchanged; a scheduled run and an explicit
+#: "save it" carry no question mark and are unchanged. The door's own step log
+#: (`_hq/.cache/`) is a cache, ruled as the runtime restage is, and stays.
+QUESTION_RUN_REFUSED_WRITERS = RECORD_WRITERS | frozenset({"skill_config_writer:save_skill_config"})
+QUESTION_RUN_LINE = "Not recorded: this was a question, so nothing was saved."
 #: Said BESIDE the answer, which stands. "Could not be confirmed" because a
 #: timeout does not prove nothing landed.
 RECORD_REFUSED_LINE = ("Not saved: this run's record could not be confirmed in "
@@ -1159,6 +1189,53 @@ RECORD_REFUSED_LINE = ("Not saved: this run's record could not be confirmed in "
 #: the job ran, so a chat writing one would move that job's due-ness.
 JOB_RECEIPT_REFUSED_LINE = ("Not saved: only the job itself can record that "
                             "run, so nothing was written.")
+
+#: cr1#1801 (Coord M30's must, B4 review of #2466): Hub Work's one-meeting
+#: write-up never writes the capture's receipt, so the next capture still reads
+#: from its own last one. The door keeps its own step log (`_timed_door`); a
+#: write-up's window asked through it opens a hold, and while the hold is open
+#: the capture's receipt writer is refused here, whatever its arguments. The
+#: hold ends when Hub Work's run writes its own receipt (`log_run_receipt`
+#: under `cockpit-work`), or after the write-up's running limit. A scheduled
+#: capture that ends inside the hold leaves its cursor where it was, and its
+#: next pass reads the same meetings again (each one it processed is skipped).
+CAPTURE_RECEIPT_WRITER = "eod_incremental:log_capture_pass_receipt"
+WRITEUP_WINDOW_STEP = "cockpit_helpers:work_writeup_window"
+WRITEUP_RUN_END = ("cockpit_helpers:log_run_receipt", "cockpit-work")
+WRITEUP_RECEIPT_REFUSED_LINE = ("Not saved: a one-meeting write-up is running, and it never writes the "
+                                "capture's receipt. The next capture reads from its own last one.")
+#: cr1#1801 follow-up: the held refusal's own reason (kept on the step log, so
+#: the Maintenance scorer reads the refusal exactly), and a write-up window
+#: refused because the row that opens its hold could not be kept.
+R_HELD_FOR_WRITEUP = "held_for_writeup"
+R_WRITEUP_UNHELD = "writeup_unheld"
+#: review of #2497 (NIT): an unreadable step log holds the receipt too (fail
+#: closed), and says so in its own words, never "a write-up is running". A log
+#: that stays unreadable holds every capture receipt: the health check then
+#: shows the capture as late until the log can be read again.
+WRITEUP_LOG_UNREAD_LINE = ("Not saved: the record of what is running could not be read, so the capture's "
+                           "receipt is held. The next capture reads the same meetings again.")
+WRITEUP_UNHELD_LINE = ("The write-up did not start: the capture's receipt could not be held for it. "
+                       "Nothing was written.")
+
+
+def writeup_open(workspace_root, now_s: Optional[float] = None) -> bool:
+    """READ. True while a write-up's window, asked through the door, is open:
+    the door's step log holds an ok `work_writeup_window` row younger than the
+    write-up's running limit, with no Hub Work run receipt after it. FAIL
+    CLOSED (cr1#1801 follow-up): a step log that is there but cannot be read is
+    an open hold, so the capture's receipt is held and the next capture re-reads,
+    never skips. The one rule is `task_timings.writeup_hold_at`."""
+    return bool(writeup_hold(workspace_root, now_s))
+
+
+def writeup_hold(workspace_root, now_s: Optional[float] = None) -> str:
+    """READ. Why the capture's receipt is held now, as the door reads it (fail
+    closed): `task_timings.HOLD_OPEN`, `task_timings.HOLD_UNREAD`, or ""."""
+    _ensure_scripts_on_path()
+    import task_timings  # type: ignore
+
+    return task_timings.writeup_hold_why(workspace_root, now_s, fail_closed=True)
 
 #: Files ONE named writer owns (cr1#454). `write` refuses them and names the
 #: writer, so the only way in is that writer, which passes its own name as
@@ -2074,6 +2151,11 @@ def _helper_child_env(ctx: Dict[str, Any],
         value = str(source.get(key, "")).strip()
         if value:
             base[key] = value
+    # cr1#2386 (B4 NIT 1): the run mode crosses as "question" or not at all.
+    if is_question_run(source):
+        base[RUN_MODE_ENV] = RUN_MODE_QUESTION
+    else:
+        base.pop(RUN_MODE_ENV, None)
     return base
 
 
@@ -2427,7 +2509,9 @@ RUNNING_STEP_ENV = "CR_TIMED_STEP"
 
 #: cr1#1602: the door reasons that mean the call's helper or writer ran (or
 #: began to), so its time is kept; every other refusal ran nothing.
-_TIMED_REFUSALS = frozenset({R_TIMEOUT, R_HELPER_FAILED, R_WRITE_UNVERIFIED})
+_TIMED_REFUSALS = frozenset({R_TIMEOUT, R_HELPER_FAILED, R_WRITE_UNVERIFIED,
+                             # cr1#1801: the held capture receipt keeps its row, read exactly by the scorer
+                             R_HELD_FOR_WRITEUP})
 
 
 def _timed_door(fn: Callable[..., Dict[str, Any]]) -> Callable[..., Dict[str, Any]]:
@@ -2444,6 +2528,7 @@ def _timed_door(fn: Callable[..., Dict[str, Any]]) -> Callable[..., Dict[str, An
         started = time.time()
         t0 = time.monotonic()
         out = fn(name, args, **kw)
+        kept = False   # cr1#1801: did the row land (read below for a write-up's window)
         try:
             ran = isinstance(out, dict) and (out.get("ok") or out.get("reason") in _TIMED_REFUSALS)
             if ran and out.get("ws") and isinstance(name, str):
@@ -2463,11 +2548,21 @@ def _timed_door(fn: Callable[..., Dict[str, Any]]) -> Callable[..., Dict[str, An
                         code = str(out.get("reason") or "")
                     elif isinstance(res, dict):
                         code = str(res.get("reason") or res.get("code") or res.get("error") or "answered_no")
-                task_timings.append_step(out["ws"], name, started=started,
-                                         elapsed_ms=int((time.monotonic() - t0) * 1000),
-                                         ok=ok, args=args, code=code)
+                kept = task_timings.append_step(out["ws"], name, started=started,
+                                                elapsed_ms=int((time.monotonic() - t0) * 1000),
+                                                ok=ok, args=args, code=code)
         except Exception:  # noqa: BLE001 - a timing never changes the call's answer
             pass
+        # cr1#1801 follow-up: a write-up's window is the one answer that needs
+        # its row, which opens the hold on the capture's receipt. Asked OUTSIDE
+        # the fail-open timing above (review of #2497, SHOULD 1): a window whose
+        # row was not kept is refused, whether the row failed, the answer named
+        # no workspace, or the timing raised. No write-up runs without its hold.
+        if name == WRITEUP_WINDOW_STEP and isinstance(out, dict) and out.get("ok") is True and not kept:
+            res = out.get("result")
+            if not (isinstance(res, dict) and res.get("ok") is False):   # a refused window holds nothing anyway
+                out = {k: v for k, v in out.items() if k != "result"}
+                out.update(ok=False, reason=R_WRITEUP_UNHELD, line=WRITEUP_UNHELD_LINE)
         return out
 
     return door
@@ -2740,6 +2835,11 @@ def run_writer(name: str, args: Optional[Dict[str, Any]] = None, *,
         return _refuse("run_writer", ctx, started, R_BAD_ARGS, name=name)
     if name not in RUN_WRITER_ALLOWLIST:
         return _refuse("run_writer", ctx, started, R_NOT_ALLOWED_WRITER, name=name)
+    # cr1#2386: a question run records nothing; asked of the environment the
+    # writer would run with, before anything is read or run
+    if name in QUESTION_RUN_REFUSED_WRITERS and is_question_run(env):
+        return _refuse("run_writer", ctx, started, R_QUESTION_RUN, name=name,
+                       line=QUESTION_RUN_LINE)
     if not _module_in_manifest(module, ctx):
         return _refuse("run_writer", ctx, started, R_NOT_IN_MANIFEST, name=name)
     bound: Dict[str, Any] = {}
@@ -2801,6 +2901,17 @@ def run_writer(name: str, args: Optional[Dict[str, Any]] = None, *,
                                    not in _receipts.CHAT_RECEIPT_TASKS):
         return _refuse("run_writer", ctx, started, R_NOT_ALLOWED_WRITER, name=name,
                        line=JOB_RECEIPT_REFUSED_LINE)
+    # cr1#1801: never the capture's receipt while a write-up is running (or,
+    # fail closed, while the record of what is running cannot be read).
+    if name == CAPTURE_RECEIPT_WRITER:
+        _ensure_scripts_on_path()
+        import task_timings as _tt  # type: ignore
+
+        why = writeup_hold(ctx["vm_path"])
+        if why:
+            return _refuse("run_writer", ctx, started, R_HELD_FOR_WRITEUP, name=name,
+                           line=WRITEUP_LOG_UNREAD_LINE if why == _tt.HOLD_UNREAD
+                           else WRITEUP_RECEIPT_REFUSED_LINE)
     # cr1#615: both receipt writers make the ledger's folder before they append,
     # which steps round LEDGERPLACE1's refusal. Asked here, not in the writers:
     # in-process callers start ledgers that way, and a chat never should.
@@ -4132,6 +4243,12 @@ def _device_origin_refusal(verb: str, ctx: Dict[str, Any], started: float,
                    hint=RENDER_IN_CONTAINER_HINT, **fields)
 
 
+def is_question_run(env: Optional[Dict[str, str]] = None) -> bool:
+    """cr1#2386: is this run marked as a question (`CR_RUN_MODE=question`)?"""
+    env = os.environ if env is None else env
+    return str(env.get(RUN_MODE_ENV, "")).strip().lower() == RUN_MODE_QUESTION
+
+
 def forward_env(ctx: Optional[Dict[str, Any]] = None,
                 env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """The variables that cross the door with a rendered command, in order.
@@ -4157,6 +4274,8 @@ def forward_env(ctx: Optional[Dict[str, Any]] = None,
     account = _account_mark_to_forward(env)
     if account:
         out["CR_ACCOUNT_MARK"] = account
+    if is_question_run(env):
+        out[RUN_MODE_ENV] = RUN_MODE_QUESTION   # cr1#2386: only this value crosses
     for key in ("CR_FIRED_VIA", "CR_DEVICE_WORKSPACE", "CR_TRIGGERED_BY"):
         value = str(env.get(key, "")).strip()
         if not value:
@@ -4277,7 +4396,7 @@ SCRIPT_FORMS: Dict[str, Dict[str, Any]] = {
             "claim": {"writes": True, "nonce": True},
             "run": {"writes": True},
             "part": {"writes": False, "arg": "code"},
-            "finish": {"writes": True},
+            "finish": {"writes": True, "flag": "m3"},
             "fail": {"writes": True, "arg": "code"},
             "stop": {"writes": True, "arg": "code", "nonce": True},
         },

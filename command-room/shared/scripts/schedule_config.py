@@ -95,6 +95,28 @@ from pathlib import Path
 from typing import Optional
 
 
+# cr1#2419: Maintenance's start minute and its late fire are ONE value each.
+# The dispatcher's job due-times (maintenance_dispatcher.MAINTENANCE_JOBS)
+# are built from the same values, so a change here moves the fire and every
+# job slot together. The late fire is 18 (6:15 PM), 75 minutes after the
+# 17:00 close: one cron has one minute set, so 17:45 cannot stay beside :15
+# fires, and 17:15 would leave the close only 15 minutes.
+# cr1#2180: meeting capture every two hours, seven days, so the fires are the
+# two-hourly hours 6 AM to 8 PM; the late hour is one of them (owner's card,
+# 2026-12-03: "move to quarter past", eight fires).
+MAINTENANCE_MINUTE = 15
+MAINTENANCE_LATE_HOUR = 18
+MAINTENANCE_HOURS = tuple(sorted({6, 8, 10, 12, 14, 16, 20} | {MAINTENANCE_LATE_HOUR}))
+MAINTENANCE_CRON = f"{MAINTENANCE_MINUTE} {','.join(map(str, MAINTENANCE_HOURS))} * * *"
+
+
+def _maint_time(h: int) -> str:
+    return f"{h % 12 or 12}:{MAINTENANCE_MINUTE:02d} {'AM' if h < 12 else 'PM'}"
+
+
+MAINTENANCE_LABEL = (", ".join(_maint_time(h) for h in MAINTENANCE_HOURS[:-1])
+                     + f", and {_maint_time(MAINTENANCE_HOURS[-1])} daily")
+
 DEFAULT_SCHEDULES: dict[str, dict] = {
     # v2.14.27+ — bare taskIds (no cr- prefix) so the legacy Cowork sidebar title formatting renders cleanly.
     # v3.12.0 — `inbox` shifted from 7:00 to 7:15 so it no longer collides with `morning-brief`
@@ -327,9 +349,18 @@ DEFAULT_SCHEDULES: dict[str, dict] = {
     # 6:45 and the Sunday family to 17:45. The min-gap guard below stays and
     # simply goes inert on this cron; it is still load-bearing for the legacy
     # fleet, which keeps firing the old eight-fire string until it updates.
+    # cr1#2419 (2026-12-02): moved from :45 to :15. Hub Morning starts at
+    # 6:45 on weekdays (cockpit_helpers.COCKPIT_TASKS), and two long runs on
+    # one book at the same minute left stale locks. At :15 the morning fire
+    # captures the night half an hour before Hub Morning reads it.
+    # cr1#2180 (owner ruling 2026-11-30: "we can schedule maintenance over
+    # weekends and more often"): meeting capture is due at every fire, every
+    # two hours 6:15 to 20:15, seven days a week. Eight fires, one minute
+    # value (no cross product), tightest gap 120 minutes. A fire with
+    # nothing due ends at the dispatcher's plan.
     "maintenance": {
-        "cron": "45 6,12,16,17 * * *",
-        "label": "6:45 AM, 12:45 PM, 4:45 PM, and 5:45 PM daily",
+        "cron": MAINTENANCE_CRON,
+        "label": MAINTENANCE_LABEL,
         "enabled": True,
     },
     # REL1 — Relationship Moves: weekly proactive outreach action pack. Fires
@@ -454,8 +485,12 @@ SHIPPED_CRON_HISTORY: dict[str, tuple[str, ...]] = {
     # form is KEPT so an uncustomized install still on it silent-applies.
     # BOOT3 (2026-09-19) appended the hourly-minimum form. BOTH older values
     # are KEPT: an uncustomized install still on either one silent-applies.
+    # cr1#2180 and cr1#2419 (merged back to back, no release between) appended
+    # the :15 two-hourly form; cr1#2180's :45 nine-fire form never shipped, so
+    # it is not here (the history lists only forms that shipped). Every older
+    # form stays: an uncustomized install on any of them silent-applies.
     "maintenance": ("45 6,12,17 * * *", "30,45 6,12,16,17 * * *",
-                    "45 6,12,16,17 * * *"),
+                    "45 6,12,16,17 * * *", MAINTENANCE_CRON),  # cr1#2180 then cr1#2419 (the :15 form)
     # relationship-moves left this history with its retirement (M's ruling
     # 2026-09-24): the history's keys are the default set's keys, and a retired
     # chat is never re-anchored. Its last shipped cron lives on its RETIRED row.
@@ -2136,7 +2171,9 @@ def cron_to_english(expr: str) -> str:
             h = next(iter(hour_set))
             m = next(iter(minute_set)) if len(minute_set) == 1 else 0
             time_str = _format_time(h, m)
-        elif len(hour_set) <= 4 and len(minute_set) == 1:
+        elif len(minute_set) == 1 and len(hour_set) <= 12:
+            # cr1#2180: one minute, up to twelve hours (the maintenance
+            # task's nine-fire cadence) still reads as times, never raw cron
             m = next(iter(minute_set))
             times = [_format_time(h, m) for h in sorted(hour_set)]
             if len(times) == 2:

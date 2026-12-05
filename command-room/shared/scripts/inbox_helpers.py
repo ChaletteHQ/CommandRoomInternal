@@ -2962,6 +2962,51 @@ def receipt_counters(counters) -> Dict[str, int]:
     return out
 
 
+def compose_inbox_view(root: str, items: List[Dict[str, Any]], *,
+                       seams: Optional[Dict[str, Any]] = None,
+                       accounts_seen: Optional[List[Any]] = None,
+                       fetch_blocked: Optional[str] = None,
+                       n_accounts: Optional[int] = None) -> Dict[str, Any]:
+    """COMPOSE (cr1#2191 part 3): the pure part of `run_inbox_surface`, lifted
+    out unchanged so the Morning's early landing builds its rows by the very
+    same code: the wall, the drafts switch, the priority cut (the owner's
+    hide and drop rules, the off-limits senders, the sibling reply, the
+    learned suppressions) and the view. Writes nothing. Answers `{items,
+    fetch_blocked, n_accounts, n_fetched, selection, view}`."""
+    # cr1#1226 review: the wall does not rest on the fire obeying the plan.
+    # When the workspace's own plan reads nothing (a personal mail connector,
+    # every classified mailbox personal, unreadable settings), or the seam
+    # answer says so, no fetched item is processed.
+    walled = fetch_wall(root, seams=seams, accounts_seen=accounts_seen, listing_only=True)
+    if walled:
+        fetch_blocked, items, n_accounts = walled, [], 0
+    elif drafts_paused(root):
+        # Ruling 207: listed and triaged as any other mail, its drafts held while the switch holds (215);
+        # capture and reconcile below stay held (`plan_inbound_capture`, `_without_off_limits`)
+        items = _drafts_held(items)
+    if n_accounts is None:
+        if accounts_seen is not None:
+            n_accounts = len(list(accounts_seen)) or 1
+        else:
+            n_accounts = int((seams or {}).get("n_accounts") or 1)
+    n_fetched = 0 if fetch_blocked else len(items)
+    selection = select_priority(root, items)
+    view = build_inbox_view(root, selection, n_fetched=n_fetched,
+                            fetch_blocked=fetch_blocked)
+    return {"items": items, "fetch_blocked": fetch_blocked, "n_accounts": n_accounts,
+            "n_fetched": n_fetched, "selection": selection, "view": view}
+
+
+def compose_inbox_page(root: str, items: List[Dict[str, Any]], **kw: Any) -> Dict[str, Any]:
+    """COMPOSE (cr1#2191 part 3): `compose_inbox_view` and the page
+    `render_inbox_page` makes from it, exactly as `run_inbox_surface` renders
+    it, with nothing written (the render's audit rows ride `page`, unwritten).
+    Raises when the renderer refuses."""
+    out = compose_inbox_view(root, items, **kw)
+    out["page"] = render_inbox_page(root, out["view"], wrapper="fragment", name_hint=TASK_ID)
+    return out
+
+
 def run_inbox_surface(workspace_root: str, *,
                       items: Optional[List[Dict[str, Any]]] = None,
                       n_accounts: Optional[int] = None,
@@ -2980,7 +3025,8 @@ def run_inbox_surface(workspace_root: str, *,
                       fetch_blocked: Optional[str] = None,
                       window_days: int = 14,
                       prompt_text: str = "",
-                      now: Optional[str] = None) -> Dict[str, Any]:
+                      now: Optional[str] = None,
+                      first_inbox_at_s: Optional[int] = None) -> Dict[str, Any]:
     """A WRITER (on `RUN_WRITER_ALLOWLIST` only) - the inbox chain after the
     fetch, in ONE call (coordinator decision D-2; ruling R-RW3-1 (a)).
 
@@ -3064,26 +3110,10 @@ def run_inbox_surface(workspace_root: str, *,
         except Exception:  # noqa: BLE001
             user = ""
     prov = _provider(seams, provider)
-    # cr1#1226 review: the wall does not rest on the fire obeying the plan.
-    # When the workspace's own plan reads nothing (a personal mail connector,
-    # every classified mailbox personal, unreadable settings), or the seam
-    # answer says so, no fetched item is processed.
-    walled = fetch_wall(root, seams=seams, accounts_seen=accounts_seen, listing_only=True)
-    if walled:
-        fetch_blocked, items, n_accounts = walled, [], 0
-    elif drafts_paused(root):
-        # Ruling 207: listed and triaged as any other mail, its drafts held while the switch holds (215);
-        # capture and reconcile below stay held (`plan_inbound_capture`, `_without_off_limits`)
-        items = _drafts_held(items)
-    if n_accounts is None:
-        if accounts_seen is not None:
-            n_accounts = len(list(accounts_seen)) or 1
-        else:
-            n_accounts = int((seams or {}).get("n_accounts") or 1)
-    n_fetched = 0 if fetch_blocked else len(items)
-    selection = select_priority(root, items)
-    view = build_inbox_view(root, selection, n_fetched=n_fetched,
-                            fetch_blocked=fetch_blocked)
+    composed = compose_inbox_view(root, items, seams=seams, accounts_seen=accounts_seen,
+                                  fetch_blocked=fetch_blocked, n_accounts=n_accounts)
+    items, fetch_blocked, n_accounts = composed["items"], composed["fetch_blocked"], composed["n_accounts"]
+    n_fetched, selection, view = composed["n_fetched"], composed["selection"], composed["view"]
     capture = {"rows": [], "counters": {"n_candidates": 0, "n_captured": 0,
                                         "n_deduped": 0, "n_below_bar": 0,
                                         "n_capped": 0, "n_capture_errors": 0,
@@ -3177,6 +3207,8 @@ def run_inbox_surface(workspace_root: str, *,
     extra.update(delivery.get("receipt_flags") or {})
     if rerun_of:
         extra[_rerun_field()] = rerun_of
+    if isinstance(first_inbox_at_s, int) and not isinstance(first_inbox_at_s, bool) and first_inbox_at_s >= 0:
+        extra["first_inbox_at_s"] = first_inbox_at_s   # cr1#2191 acceptance 6: how soon the rows showed
     if not fetch_blocked and not _off_limits_readable(root):
         extra["off_limits_unread"] = True   # rulings 207 and 215: operator-only; never said to the owner
     duration = _elapsed_ms(fire_started_at)

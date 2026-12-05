@@ -1,7 +1,7 @@
 ---
 name: cockpit-setup
 surfaces: both
-description: "Sets up the owner's Command Room Hub (formerly the cockpit). Fires on: 'set up my hub', 'set up my connectors', 'change my connectors', 'rebuild my hub', 'update my hub', 'where is my hub', 'show my settings' (the Hub's Settings, behind the gear: everything learned and every setting), and the older 'set up my cockpit', 'rebuild my cockpit', 'update my cockpit', 'where is my cockpit'. One private page with a Go button whose first press each day switches every scheduled task back on, preps the next meetings, drafts the inbox, shows the plate and sends the page's choices to the book; a later press refreshes the day. Publishes the page, registers the two Hub tasks, reconfirms Morning Brief and Maintenance, and records the page address in the folder. Does NOT fire on 'brief me on today' (morning-briefing), 'triage my inbox' (inbox-triage), 'show my day', or 'set up command room schedules' (enable-command-room-schedules)."
+description: "Sets up the owner's Command Room Hub (formerly the cockpit). Fires on: 'set up my hub', 'set up my connectors', 'change my connectors', 'confirm my business email', 'rebuild my hub', 'update my hub', 'where is my hub', 'show my settings' (the Hub's Settings, behind the gear: everything learned and every setting), and the older 'set up my cockpit', 'rebuild my cockpit', 'update my cockpit', 'where is my cockpit'. One private page with a Go button whose first press each day switches every scheduled task back on, preps the next meetings, drafts the inbox, shows the plate and sends the page's choices to the book; a later press refreshes the day. Publishes the page, registers the two Hub tasks, reconfirms Morning Brief and Maintenance, and records the page address in the folder. Does NOT fire on 'brief me on today' (morning-briefing), 'triage my inbox' (inbox-triage), 'show my day', or 'set up command room schedules' (enable-command-room-schedules)."
 ---
 
 # cockpit-setup
@@ -90,6 +90,18 @@ python3 "$RT/shared/scripts/workspace_access.py" plan run_writer --json '{"name"
 `result.changed: true` → carry on with Step 2. Anything else → say once that
 the Hub could not be set up because the scheduled chats could not be moved to
 this account, and stop.
+
+**Then check the morning email can reach the owner from this account
+(cr1#2416).** A move leaves the business address unconfirmed on this
+account's mail connector, and the morning email does not go out until it is.
+Never confirm it here:
+
+```bash
+python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"workspace_root": "<WS>"}, "name": "morning_message:mail_binding_status"}'
+```
+
+`ok: false` → Step 6's line ends with its `line`, verbatim (what to confirm
+and where). `ok: true` or `ok: null` → nothing is said about it.
 
 Then read the stored address:
 
@@ -532,12 +544,40 @@ One line: the page address, what Step 2 and Step 2b created, refreshed and
 left alone (five triggers), and "Open it on claude.ai, allow the Claude Code Remote
 connector when the page asks, and press Go." When the answer from Step 3
 carried `mail_direct`, the line also says the page asks once to use the mail
-connector the first time Send is pressed. On a first set-up, also fire
+connector the first time Send is pressed. When Step 1's morning email check
+(an account acting for the owner, cr1#2416) answered `ok: false`, the line
+ends with that answer's `line`, verbatim. On a first set-up, also fire
 `cockpit-update` once now (the scheduler's fire call on its trigger id and
 NO text: a fire that carries text starts without the computer's device tools,
 cr1#651) so the page is filled when the owner opens
 it. Nothing else: no description of the tabs, no
 summary of what was registered.
+
+## Confirm the business email (cr1#2416)
+
+Only on the owner's own words `confirm my business email` (set-up's line
+after a move, and the morning brief's, point here). Never on your own, never
+in a scheduled run, never as part of another step.
+
+1. Which tool says who the mail connector is signed in as:
+
+```bash
+python3 "$RT/shared/scripts/workspace_access.py" run_helper --json '{"args": {"workspace_root": "<WS>", "category": "email"}, "name": "connector_setup:identity_plan"}'
+```
+
+2. When it names a `tool`, call that tool on the mail connector, read only,
+   with no address of your own in it. Never type, fill in or correct an
+   address.
+3. ONE write, with the tool's answer exactly as it came back (`"error": true`
+   in place of `answer` when there was no tool or the call failed):
+
+```bash
+python3 "$RT/shared/scripts/workspace_access.py" plan run_writer --json '{"args": {"workspace_root": "<WS>", "answer": <the tool's answer, verbatim>}, "name": "morning_message:confirm_business_email"}'
+```
+
+Say its `line`, verbatim, and nothing else. The code decides: it confirms
+only when the connector names the owner's business address exactly and no
+other account, and a second ask changes nothing.
 
 ## What the page does and does not do
 

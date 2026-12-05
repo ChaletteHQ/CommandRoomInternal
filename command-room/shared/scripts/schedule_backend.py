@@ -2120,6 +2120,23 @@ def listing_prompt_text(text: str) -> str:
     return text[m.end():].lstrip("\r\n") if m else text
 
 
+def front_matter_doubled(prompt: str, *, whole_file: bool = False) -> bool:
+    """cr1#1511: True when a registered prompt carries front matter of its
+    own: the doubling bug (the harness writes its own front matter, so a
+    prompt that starts with one ends up with two).
+
+    `prompt` is the registered prompt as the normalized listing gives it
+    (`normalize`, which already drops a task file's own header through
+    `fill_listing_prompts`). `whole_file=True` says the text is the whole
+    scheduled-task file as read from disk, header included: its one header
+    is the file's own and is dropped first (`listing_prompt_text`), so a
+    current prompt read that way is not reported as doubled, while a file
+    with a second block under its header still is. Pure."""
+    text = listing_prompt_text(prompt) if whole_file else (prompt or "")
+    # the same test the two checks made by hand: anything opening with `---`
+    return text.lstrip().startswith("---")
+
+
 def fill_listing_prompts(records) -> list:
     """Records with the prompt read in where the listing gave only a `path`.
 
@@ -4078,6 +4095,7 @@ def opening_lines(tools, env_mode: str = "unknown", *, availability,
 
 
 __all__ = [
+    "front_matter_doubled",
     "BODIES_NOT_COMPARED_NOTE",
     "BRIDGE_CHATS_LINE",
     "BRIDGE_CHAT_LINE_ONE",

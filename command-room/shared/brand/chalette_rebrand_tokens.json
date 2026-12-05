@@ -1,0 +1,100 @@
+{
+  "name": "Chalette Rebrand",
+  "version": 1,
+  "color": {
+    "themes": [{"id": "dark", "name": "Ink"}, {"id": "light", "name": "Ivory (dropped)"}],
+    "tokens": [
+      {"name": "ink", "value": "#171716", "usage": "Palette: the darkest neutral. The page ground everywhere (dark only). Use through ground, not directly."},
+      {"name": "charcoal", "value": "#292928", "usage": "Palette: a panel or card on ink. Use through surface."},
+      {"name": "charcoal-raised", "value": "#33322f", "usage": "Palette: one step above charcoal, for a raised surface: the selected tab, a drafted reply, a skeleton bar. Ivory text on it 10.8:1, stone 7.1:1. Use through raise. Proposed 2026-12-02."},
+      {"name": "graphite", "value": "#484846", "usage": "Palette: hairlines on ink. Use through line."},
+      {"name": "ash", "value": "#85847f", "usage": "Palette: the mid grey, kept (six greys, decided 2026-12-02). Small text only on ground (4.8:1); on charcoal (3.9:1) and charcoal-raised (3.4:1) only for type 24px and up or marks. Use through text-faint."},
+      {"name": "stone", "value": "#c3c0b9", "usage": "Palette: secondary text on ink (9.9:1), charcoal (8.0:1) and charcoal-raised (7.1:1); outlines of controls. Use through text-soft and control."},
+      {"name": "ivory", "value": "#edebe5", "usage": "Palette: the lightest neutral. Text on ink (15.0:1), charcoal (12.2:1) and charcoal-raised (10.8:1). Use through text."},
+      {"name": "white", "value": "#ffffff", "usage": "Palette: bright white, for one thing only: the icon inside a pressed bronze button (5.2:1 on bronze). Use through on-accent."},
+      {"name": "bronze", "value": "#796b55", "usage": "Palette: Smoked Bronze, the accent for status and emphasis (warmth, refinement, quiet luxury). Fills, marks and large type only: 3.5:1 on ink; 2.8:1 on charcoal, so on a panel it needs a white icon on it or a bronze-300 edge. Never small text. Use through accent."},
+      {"name": "bronze-300", "value": "#afa28d", "usage": "Palette: a lighter step of Smoked Bronze for small status text and marks on dark: needs you, late, due (7.2:1 on ink, 5.8:1 on charcoal, 5.1:1 on charcoal-raised). Use through accent-text."},
+      {"name": "bronze-700", "value": "#5a4f3f", "usage": "Palette: a darker step of Smoked Bronze. Kept for the dropped Ivory theme; not used on dark."},
+      {"name": "bronze-link", "value": "#caa872", "usage": "Palette: a richer, more saturated bronze for everything clickable that is text: links, sub-tabs, text buttons, chips (8.0:1 on ink, 6.5:1 on charcoal, 5.7:1 on charcoal-raised). Use through link. Proposed 2026-12-02."},
+      {"name": "moss", "value": "#b8c99c", "usage": "Palette: Moss, a warm green. On the Hub it marks one summary line Command Room wants noticed, set in italic (10.1:1 on ink, 8.2:1 on charcoal). Use through highlight. Proposed 2026-12-02; where it is used beyond that is open."},
+      {"name": "oxblood", "value": "#48282e", "usage": "Palette: Deep Oxblood, exact value (heritage, authority). Too dark to read on the dark ground (1.4:1 on ink, 1.1:1 on charcoal), so on dark it appears through its lighter step oxblood-300. Dropped as a link or action colour 2026-12-02."},
+      {"name": "oxblood-300", "value": "#c89da5", "usage": "Palette: the lighter step of Deep Oxblood used on dark: a person at Chalette's note (7.5:1 on ink, 6.1:1 on charcoal). Use through note. Proposed 2026-12-02."},
+      {"name": "ground", "value": {"dark": "{ink}", "light": "{ivory}"}, "usage": "Page background. Dark only: website, Hub, documents, decks, email (decided 2026-12-02). The light value is kept only for the dropped Ivory theme."},
+      {"name": "surface", "value": {"dark": "{charcoal}", "light": "{ivory}"}, "usage": "A panel, card or document on the ground, edged with line."},
+      {"name": "raise", "value": {"dark": "{charcoal-raised}", "light": "{ivory}"}, "usage": "A raised surface on a panel: the selected tab, a drafted reply, the sample banner, skeleton bars while loading."},
+      {"name": "line", "value": {"dark": "{graphite}", "light": "{stone}"}, "usage": "Hairlines: panel edges, row dividers, column rules. 2.0:1 on ground, so decorative only; never the only way something is told apart. Row dividers stay this grey."},
+      {"name": "text", "value": {"dark": "{ivory}", "light": "{ink}"}, "usage": "Primary text, the wordmark, the icon, filled buttons, the selected main tab (12.2:1 or better)."},
+      {"name": "text-soft", "value": {"dark": "{stone}", "light": "{graphite}"}, "usage": "Secondary text, summaries, timestamps, unselected main tabs, grey status words (at least 7.1:1 on every dark surface)."},
+      {"name": "text-faint", "value": {"dark": "{ash}", "light": "{ash}"}, "usage": "The quietest text. Small text only on ground (4.8:1); elsewhere 24px and up or marks."},
+      {"name": "control", "value": {"dark": "{stone}", "light": "{graphite}"}, "usage": "Outlines of controls: outlined buttons, icon buttons, chips, the Ask field (8.0:1 on charcoal, above the 3:1 for control borders)."},
+      {"name": "focus", "value": {"dark": "{text}", "light": "{text}"}, "usage": "Keyboard focus ring: 2px solid, 2px offset (12.2:1 or better)."},
+      {"name": "accent", "value": {"dark": "{bronze}", "light": "{bronze}"}, "usage": "Smoked Bronze for status and emphasis, used sparingly: the fill of a pressed Focus button, one large italic word. Not small text."},
+      {"name": "accent-text", "value": {"dark": "{bronze-300}", "light": "{bronze-700}"}, "usage": "Status in bronze: the square mark and the word for needs you and late, due and late tags, the bar beside the line that matters in a document."},
+      {"name": "on-accent", "value": {"dark": "{white}", "light": "{white}"}, "usage": "The icon on a bronze fill: the solid white bolt in a pressed Focus button (5.2:1)."},
+      {"name": "link", "value": {"dark": "{bronze-link}", "light": "{bronze-700}"}, "usage": "Everything clickable that is text: links (underlined in the same colour), sub-tabs and switches, text buttons, Yes and No, chips. Not the main Hub tabs, which stay grey and ivory."},
+      {"name": "highlight", "value": {"dark": "{moss}", "light": "{moss}"}, "usage": "A summary line Command Room wants noticed, in italic. Never clickable, never a status. Proposed."},
+      {"name": "note", "value": {"dark": "{oxblood-300}", "light": "{oxblood}"}, "usage": "A note written by a person at Chalette, in the serif italic, signed in text-soft. Never used for Command Room's own marks."}
+    ]
+  },
+  "type": {
+    "fonts": [],
+    "families": {
+      "serif": "\"Cormorant Garamond\", Georgia, \"Times New Roman\", serif",
+      "sans": "Inter, \"Segoe UI\", system-ui, sans-serif"
+    },
+    "groups": [
+      {"name": "Wordmark", "family": "serif", "note": "Cormorant Garamond from Google Fonts is the brand serif for every serif style (chosen 2026-12-02; Romara dropped).",
+        "styles": [
+          {"name": "wordmark", "fontSize": "44px", "lineHeight": 1, "fontWeight": 500, "letterSpacing": "0.3em", "sample": "CHALETTE", "usage": "The wordmark: capitals, widely spaced. Size and spacing are read from the lockup image, not specified."}
+        ]},
+      {"name": "Headlines", "family": "serif", "note": "Cormorant Garamond at the weights below (kept as they were, decided 2026-12-02). The lead statement is italic.",
+        "styles": [
+          {"name": "display", "fontSize": "52px", "lineHeight": 1.08, "fontWeight": 400, "fontStyle": "italic", "sample": "Intelligence, with a human perspective.", "usage": "The one statement at the top of a page, slide or post, in italic."},
+          {"name": "h1", "fontSize": "36px", "lineHeight": 1.12, "fontWeight": 400, "sample": "A more considered approach to intelligence.", "usage": "Page and slide titles."},
+          {"name": "h2", "fontSize": "26px", "lineHeight": 1.2, "fontWeight": 400, "sample": "Where the business stands", "usage": "Section headings."},
+          {"name": "h3", "fontSize": "20px", "lineHeight": 1.3, "fontWeight": 500, "sample": "Where the business stands", "usage": "Panel, document and Hub card titles."},
+          {"name": "note", "fontSize": "24px", "lineHeight": 1.2, "fontWeight": 500, "fontStyle": "italic", "sample": "pressure-test #2 with us Thursday", "usage": "A person at Chalette's note, in note colour, right-aligned, one or two lines. Proposed."}
+        ]},
+      {"name": "Text", "family": "sans", "note": "Inter for running text and tracked capitals.",
+        "styles": [
+          {"name": "body", "fontSize": "16px", "lineHeight": 1.65, "fontWeight": 400, "sample": "A working session starts where your week actually is.", "usage": "All running text. Keep lines near 65 characters."},
+          {"name": "small", "fontSize": "14px", "lineHeight": 1.55, "fontWeight": 400, "sample": "Example content.", "usage": "Captions, footnotes, metadata."},
+          {"name": "eyebrow", "fontSize": "11px", "lineHeight": 1.4, "fontWeight": 500, "letterSpacing": "0.3em", "sample": "THE MODERN ADVISORY HOUSE", "usage": "Tracked capitals: descriptor lines around the wordmark, section labels, navigation, button labels."}
+        ]},
+      {"name": "Hub", "family": "sans", "note": "Sizes for the dense Hub screens. Proposed 2026-12-02; readers are 45 to 60, so nothing below 12px and row text at 16px.",
+        "styles": [
+          {"name": "hub-row", "fontSize": "16px", "lineHeight": 1.4, "fontWeight": 500, "sample": "Castell Foods has not signed the renewal", "usage": "The first line of a Hub row."},
+          {"name": "hub-meta", "fontSize": "14px", "lineHeight": 1.45, "fontWeight": 400, "sample": "28% of revenue. You meet Marcus at 11:30.", "usage": "A row's second line, timestamps, card subtitles, in text-soft."},
+          {"name": "hub-tag", "fontSize": "14px", "lineHeight": 1.45, "fontWeight": 600, "sample": "Waiting 4 days", "usage": "A calm status word at the end of a row, in text-soft."},
+          {"name": "hub-due", "fontSize": "15.5px", "lineHeight": 1.45, "fontWeight": 700, "fontStyle": "italic", "sample": "9 days late", "usage": "Anything due or late, in accent-text, bold italic, never underlined."},
+          {"name": "hub-label", "fontSize": "12px", "lineHeight": 1.3, "fontWeight": 600, "letterSpacing": "0.14em", "sample": "NEEDS YOU", "usage": "Section labels inside Hub cards, in tracked capitals, text-soft."},
+          {"name": "hub-tab", "fontSize": "15px", "lineHeight": 1.2, "fontWeight": 500, "sample": "Today", "usage": "Main tabs: text-soft, the selected one text, weight 600, on raise with a 2px text underline."},
+          {"name": "hub-clock", "fontSize": "44px", "lineHeight": 1, "fontWeight": 500, "sample": "7:48 AM", "usage": "The clock at the top of Today, in lining figures."}
+        ]}
+    ]
+  },
+  "spacing": {
+    "tokens": [
+      {"name": "space-1", "value": "4px", "usage": "Tight gaps inside a label."},
+      {"name": "space-2", "value": "8px", "usage": "Between a label and its heading."},
+      {"name": "space-3", "value": "12px", "usage": "Between list items; the vertical padding of a Hub row."},
+      {"name": "space-4", "value": "16px", "usage": "Panel padding on phones; the minimum page gutter."},
+      {"name": "space-6", "value": "24px", "usage": "Panel padding on desktop; the Hub page gutter."},
+      {"name": "space-8", "value": "32px", "usage": "Between blocks inside a section; between Hub columns."},
+      {"name": "space-12", "value": "48px", "usage": "Between page sections."}
+    ]
+  },
+  "radius": {
+    "tokens": [
+      {"name": "radius-panel", "value": "0", "usage": "Panels, slides, cards, outlined buttons and the square Done and Remind buttons: square."},
+      {"name": "radius-control", "value": "4px", "usage": "The filled button in the app screen."},
+      {"name": "radius-round", "value": "50%", "usage": "The round Focus (bolt) button only. No pill chips. Proposed."}
+    ]
+  },
+  "border": {
+    "tokens": [
+      {"name": "border-hairline", "value": "1px solid", "usage": "Panel edges, dividers and button outlines."},
+      {"name": "border-mark", "value": "3px solid", "usage": "The bronze bar beside the line that matters in a document, in accent-text. Proposed."}
+    ]
+  }
+}

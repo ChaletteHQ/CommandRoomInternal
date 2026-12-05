@@ -332,6 +332,7 @@ TASKS: Dict[str, Dict[str, Any]] = {
                            # cr1#1632 slice 2: call-prep reads what is attached to the meeting.
                            "meeting_attach:for_brief")),
             ("meeting_lines", ("morning_brief_helpers:prep_meeting_lines",)),
+            ("snapshot", ("morning_brief_helpers:save_brief_snapshot",)),  # cr1#2414: Phase 4's save
         ],
         "after_receipt": ("morning_message:plan_send", "morning_brief_helpers:post_text",
                           _CH + "hub_pointer", "morning_brief_helpers:plan_lane_asked",
@@ -359,7 +360,7 @@ TASKS: Dict[str, Dict[str, Any]] = {
                          "eod_helpers:clear_fire_staging", "eod_incremental:log_capture_pass_receipt",
                          "meeting_capture:route_meeting_captures", "followup_draft:record_draft",
                          "followup_draft:drafts_wanted", "followup_draft:redrafts_due",
-                         "followup_draft:record_held",
+                         "followup_draft:record_held", "draft_constraints:load_draft_constraints",
                          "inbound_mail_leg:plan_inbound_mail",
                          "chat_reconcile:plan_chat_scan", "reconcile_sent_commitments:plan_sent_window")),
             # Review round 3 of #1613: past-meetings Phases 3 to 4.8, run by the
@@ -427,6 +428,11 @@ DOOR_CODES = frozenset({
     # STAGE_REFUSAL_REASONS`) and the word its writer answers after one
     # (`eod_helpers.STAGE_REFUSED`); the suite proves both lists are here.
     "too_large", "no_content", "no_count", "count_mismatch", "not_landed", "stage_refused",
+    # cr1#1801: the capture's receipt held while a one-meeting write-up runs,
+    # and a write-up window refused because its hold could not be recorded
+    "held_for_writeup", "writeup_unheld",
+    # cr1#2386: a question run refused a record writer (`workspace_access.R_QUESTION_RUN`)
+    "question_run_read_only",
 })
 #: ...and the language's own exception type names (`KeyError`, `TimeoutError`),
 #: a closed set fixed by Python, never by what a helper answered.
@@ -452,7 +458,7 @@ def failure_code(value: Any) -> str:
 
 
 def append_step(workspace_root, name: str, *, started: float, elapsed_ms: int, ok: bool,
-                args: Any = None, code: str = "") -> None:
+                args: Any = None, code: str = "") -> bool:
     """The DOOR's one write: one timing row for one call it made. `started`
     is the clock at the call's start (epoch seconds), `elapsed_ms` the
     monotonic duration. Never raises: a timing that cannot be kept is lost,
@@ -474,13 +480,15 @@ def append_step(workspace_root, name: str, *, started: float, elapsed_ms: int, o
             row["state"] = str(args.get(state_arg))[:20]
         path = steps_path(workspace_root)
         if not path.parent.parent.is_dir():   # no `_hq`: not a workspace, keep nothing
-            return
+            return False
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
         _prune(path)
+        # cr1#1801: True only when the row landed (the write-up's hold needs it)
+        return True
     except Exception:  # noqa: BLE001 - a timing never breaks the call it timed
-        return
+        return False
 
 
 def _prune(path: Path) -> None:
@@ -518,6 +526,96 @@ def _read(path: Path) -> List[Dict[str, Any]]:
 def read_steps(workspace_root) -> List[Dict[str, Any]]:
     """READ. The step log's rows, oldest first."""
     return _read(steps_path(workspace_root))
+
+
+def read_steps_checked(workspace_root):
+    """READ. `(rows, readable)`: the step log's rows, and whether it could be
+    read. A log that is not there is readable and empty (nothing has run); one
+    that is there but cannot be opened is not readable (cr1#1801: a write-up's
+    hold then holds, fail closed)."""
+    path = steps_path(workspace_root)
+    try:
+        if not os.path.lexists(path):
+            return [], True
+        with open(path, encoding="utf-8") as fh:
+            fh.read(0)
+    except OSError:
+        return [], False
+    return _read(path), True
+
+
+#: cr1#1801: Hub Work's one-meeting write-up. Its window, asked through the
+#: door, opens a hold on the capture's receipt (`workspace_access.writeup_open`
+#: refuses the receipt while it is open); the hold ends at Hub Work's own run
+#: receipt or after the write-up's running limit. The door reads the hold FAIL
+#: CLOSED: a step log that is there but cannot be read holds the receipt (the
+#: next capture re-reads; a receipt let through could skip meetings), and a
+#: window whose row could not be kept is refused (`workspace_access`,
+#: `writeup_unheld`). A log that is not there holds nothing. The refusal itself
+#: keeps a row (`held_for_writeup`), which the Maintenance scorer and the
+#: health check read, so a capture that waited is named, never a failure.
+WRITEUP_WINDOW_STEP = "cockpit_helpers:work_writeup_window"
+CAPTURE_RECEIPT_WRITER = "eod_incremental:log_capture_pass_receipt"
+WRITEUP_RUN_END = ("cockpit_helpers:log_run_receipt", "cockpit-work")
+HELD_FOR_WRITEUP_WHY = "held_for_writeup"
+HELD_FOR_WRITEUP_REASON = "meeting capture waited for a write-up; the next pass picks it up"
+
+
+def writeup_hold_s() -> float:
+    """The write-up's running limit in seconds: how long a hold can last."""
+    try:
+        import hub_jobs
+
+        return 60.0 * hub_jobs.running_limit("writeup")
+    except Exception:  # noqa: BLE001 - the default limit
+        return 1800.0
+
+
+def writeup_hold_at(workspace_root, at_s: Optional[float] = None, *, fail_closed: bool = False) -> bool:
+    """READ. True when a write-up's hold was open at `at_s` (now when None):
+    an ok write-up window row at most the write-up's running limit before
+    it, and no Hub Work run receipt between that row and `at_s`. With
+    `fail_closed` (the door), a log that cannot be read is a hold."""
+    return bool(writeup_hold_why(workspace_root, at_s, fail_closed=fail_closed))
+
+
+#: why the hold holds: a write-up is running, or (fail closed) the log could not be read
+HOLD_OPEN = "open"
+#: a row stamped "now" can read back a hair after now (a coarse clock, and the
+#: stamp rounded to the microsecond), so "at or before `at`" allows this much
+HOLD_SKEW_S = 1.0
+HOLD_UNREAD = "unreadable"
+
+
+def writeup_hold_why(workspace_root, at_s: Optional[float] = None, *, fail_closed: bool = False) -> str:
+    """READ. Why the hold holds at `at_s`: `HOLD_OPEN` (a write-up's window is
+    open), `HOLD_UNREAD` (with `fail_closed`, the step log is there but could
+    not be read), or "" (no hold). The door words its refusal by this, so an
+    unreadable log is never called a running write-up (review of #2497, NIT)."""
+    hold_s = writeup_hold_s()
+    at = time.time() if at_s is None else float(at_s)
+    rows, readable = read_steps_checked(workspace_root)
+    if not readable:
+        return HOLD_UNREAD if fail_closed else ""
+    opened = [t for t in (_epoch(r.get("at")) for r in rows
+                          if r.get("name") == WRITEUP_WINDOW_STEP and r.get("ok") is True)
+              if t is not None and t <= at + HOLD_SKEW_S]
+    if not opened or at - max(opened) > hold_s:
+        return ""
+    last = max(opened)
+    closed = any(r.get("name") == WRITEUP_RUN_END[0] and r.get("key") == WRITEUP_RUN_END[1]
+                 and last <= (_epoch(r.get("at")) or 0) <= at + HOLD_SKEW_S for r in rows)
+    return "" if closed else HOLD_OPEN
+
+
+def capture_held_between(workspace_root, lo_s: float, hi_s: float) -> bool:
+    """READ. True when the newest call of the capture's receipt writer between
+    `lo_s` and `hi_s` is the door's own refusal for a write-up's hold
+    (`held_for_writeup`): the refusal itself, read exactly, never the hold's
+    state at some later time (review of #2466, NIT)."""
+    rows = [r for r in read_steps(workspace_root) if r.get("name") == CAPTURE_RECEIPT_WRITER
+            and lo_s <= (_epoch(r.get("at")) or 0) <= hi_s]
+    return bool(rows) and str(rows[-1].get("code") or "") == HELD_FOR_WRITEUP_WHY
 
 
 def _is(row: Dict[str, Any], step: tuple) -> bool:

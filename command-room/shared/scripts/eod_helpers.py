@@ -298,16 +298,50 @@ def unprocessed_backlog(workspace_root: str, *, limit: int = 5,
     return _jsonable(_backlog(workspace_root, **kwargs))
 
 
+#: cr1#1801: a record a Hub Work write-up's window holds that is not the
+#: job's own meeting. Never processed by that write-up.
+ACTION_SKIP_OTHER_MEETING = "skip_other_meeting"
+
+
+def _only_this_occurrence(workspace_root: str, verdicts: List[Dict[str, Any]],
+                          only: Dict[str, Any]) -> None:
+    """cr1#1801: a write-up names ONE calendar occurrence. Every record in its
+    window is bound against that occurrence alone, by the capture's own rule
+    (`meeting_binding.bind`); a record that does not bind to it, or binds by
+    none, is `skip_other_meeting`, in code, before Phase 4."""
+    import meeting_binding as mb
+
+    ev = {"id": str(only.get("event_id") or ""), "title": only.get("title") or "",
+          "start": only.get("start") or "", "end": only.get("end") or "",
+          "calendar": only.get("calendar") or "", "attendees": list(only.get("attendees") or [])}
+    key = str(only.get("key") or "")
+    own, tz = mb._own_addresses(workspace_root), mb._workspace_tz(workspace_root)
+    for d in verdicts:
+        if d.get("action") != "process":
+            continue
+        m = d.get("meeting") or {}
+        b = mb.bind({"source_ref": m.get("source_ref"), "title": m.get("title") or "", "start": m.get("start"),
+                     "participants": list(m.get("participants") or []),
+                     "calendar_event_id": m.get("calendar_event_id") or ""}, [ev], own=own, tz=tz)
+        if not key or b.get("key") != key:
+            d["action"] = ACTION_SKIP_OTHER_MEETING
+
+
 @answers
 def dedup_meetings(workspace_root: str,
                    records: Optional[List[Dict[str, Any]]] = None,
                    records_rel: Optional[str] = None,
-                   fire: str = "end-of-day") -> Any:
+                   fire: str = "end-of-day",
+                   only_occurrence: Optional[Dict[str, Any]] = None) -> Any:
     """Phase 3.5 — `dedup_meetings(<the raw records>, processed=
     processed_index(ws, include_bare_meetings=False))`, projected to the
     seven fields the fire routes on. `include_bare_meetings=False` is
     load-bearing: a record is not a receipt. cr1#1295: test meetings come
-    back `action: skip_test`, judged against the owner's own addresses."""
+    back `action: skip_test`, judged against the owner's own addresses.
+
+    cr1#1801: a Hub Work write-up passes its window's `only_occurrence`;
+    every record that is not that one meeting comes back
+    `action: skip_other_meeting` (`_only_this_occurrence`)."""
     from meeting_discovery import dedup_meetings as _dedup
     from meeting_discovery import processed_index
     from meeting_test_marks import user_emails_of
@@ -321,12 +355,13 @@ def dedup_meetings(workspace_root: str,
             "certain", "action", "duplicate_of", "note_owner")
     # cr1#2196 review S1: who recorded the note, as the strict read gives it
     # (True / False / None), for Phase 4 step 5's `recorded_by_user`.
+    verdicts = _dedup(list(records or []), processed=prior, skip_tests=True,
+                      user_emails=user_emails_of(workspace_root))
+    if isinstance(only_occurrence, dict):
+        _only_this_occurrence(workspace_root, verdicts, only_occurrence)
     return _jsonable([dict({k: d[k] for k in keys},
                            recorded_by_user=(d.get("meeting") or {}).get("captured_by_me"))
-                      for d in _dedup(list(records or []), processed=prior,
-                                      skip_tests=True,
-                                      user_emails=user_emails_of(
-                                          workspace_root))])
+                      for d in verdicts])
 
 
 # ---------------------------------------------------------------------------

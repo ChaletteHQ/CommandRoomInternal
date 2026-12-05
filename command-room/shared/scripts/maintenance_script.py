@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The Maintenance script (R8, slices S1 and S2): the maintenance fire's device half.
+"""The Maintenance script (R8, slices S1-S3): the maintenance fire's device half,
+tried first by the merged branch (`maintenance_dispatcher._script_first_steps`).
 
 One file, standard library and the door only, run from the folder's runtime
 (`_hq/.cache/cr-runtime/<version>/shared/scripts/`) on the computer, started
@@ -28,6 +29,10 @@ Device verbs (writes in brackets):
                       written block: scores it beside the data and files it
                       for the receipt. `next: part` while any are left.
     finish            (maintenance_run) the receipt, then the fire ends.
+    finish --m3       (nothing) R8 S3: hands the receipt's arguments to the
+                      written M3 instead, when the run has something only
+                      the model can add to them (`connectors_unreachable`,
+                      `searches_empty`); `next: m3`.
     fail CODE         (fire_stopped) ends this script run; `next: fallback`.
     stop CODE         (fire_stopped) before a claim, with the boot's nonce.
 
@@ -87,7 +92,7 @@ VERDICTS = (VERDICT_RUN, VERDICT_NOTHING_DUE, VERDICT_SKIP_SERVED, VERDICT_ROOT_
 CODE_DOOR_JOBS = {"cleanup": ("skill_jobs_door:plan_cleanup", "skill_jobs_door:cleanup_and_receipt")}
 #: every `next` a verb answers. `fallback` means: end this script run with
 #: `fail`, then follow the written merged branch from its first step.
-NEXT_WORDS = ("claim", "run", "part", "finish", "done", "fallback", "retry")
+NEXT_WORDS = ("claim", "run", "part", "finish", "m3", "done", "fallback", "retry")
 #: R8 S2: the plan each model job's written block opens with (MAINTSCRIPT1
 #: pins these to `maintenance_dispatcher.DOOR_JOBS`), and its extra args
 MODEL_JOB_PLANS = {
@@ -112,6 +117,8 @@ PART_WORDS = {"wrote": {"refused": False}, "refused": {"refused": True},
 #: the most plan text one `run` answer carries; a part past it gets no plan
 #: and its block's own PLAN line is run instead
 PLANS_CUT = 120_000
+# a run that ended with the fire's receipt landed: a later verb answers done
+RECEIPTED = ("finished", "skipped")
 FAIL_CODES = ("stopped", "plan_failed", "claim_failed", "receipt_failed", "guard")
 #: the door's two preflight refusals, whose contract is "retry the SAME command"
 DOOR_RETRY_REASONS = ("no_workspace_on_this_host", "folder_not_attached")
@@ -244,7 +251,17 @@ class Run:
             raise Done({"ok": False, "reason": "needs_run_id", "next": "fallback",
                         "line": "Render this step with the run id the claim answered."}, 2)
         state = self.load(rid)
-        if not state or state.get("ended"):
+        ended = (state or {}).get("ended")
+        if ended in RECEIPTED:
+            # L5 on cr1#2446: the fire's one receipt already landed (or is
+            # M3's to land), so a repeat must never lead to the fallback and
+            # a second receipt
+            raise Done({"ok": False, "reason": "run_ended", "ended": ended, "run_id": rid,
+                        "fire_id": state.get("fire_id"), "next": "done"}, 2)
+        if ended == "handed_to_m3":
+            raise Done({"ok": False, "reason": "run_ended", "ended": ended, "run_id": rid,
+                        "m3_args": receipt_args(state, skipped_min_gap=False), "next": "m3"}, 2)
+        if not state or ended:
             raise Done({"ok": False, "reason": "not_a_live_run", "run_id": rid, "next": "fallback"}, 2)
         return state
 
@@ -293,10 +310,8 @@ def guards(run: Run, identity: bool) -> Dict[str, Any]:
     return out
 
 
-def write_receipt(run: Run, state: Dict[str, Any], *, skipped_min_gap: bool) -> Dict[str, Any]:
-    """M3: ONE maintenance_run receipt, composed beside the data by its own
-    writer (`plan_maintenance_receipt`), landed through `append_jsonl`.
-    `{ok, rows}` or `{ok: false, reason}`."""
+def receipt_args(state: Dict[str, Any], *, skipped_min_gap: bool) -> Dict[str, Any]:
+    """M3's arguments for this run, as the written branch composes them."""
     args: Dict[str, Any] = {
         "fired_via": state.get("fired_via") or _fired_via(),
         "jobs_completed": list(state.get("completed") or []), "jobs_due": list(state.get("due") or []),
@@ -306,6 +321,14 @@ def write_receipt(run: Run, state: Dict[str, Any], *, skipped_min_gap: bool) -> 
         "windows": dict(state.get("windows") or {}), "workspace_root": "<WS>"}
     if state.get("fire_id"):
         args["fire_id"] = state["fire_id"]
+    return args
+
+
+def write_receipt(run: Run, state: Dict[str, Any], *, skipped_min_gap: bool) -> Dict[str, Any]:
+    """M3: ONE maintenance_run receipt, composed beside the data by its own
+    writer (`plan_maintenance_receipt`), landed through `append_jsonl`.
+    `{ok, rows}` or `{ok: false, reason}`."""
+    args = receipt_args(state, skipped_min_gap=skipped_min_gap)
     env = run.door("helper", "morning_brief_helpers:plan_maintenance_receipt", args)
     res = run.result(env)
     rows = res.get("rows") if isinstance(res, dict) else None
@@ -608,6 +631,13 @@ def v_finish(run: Run) -> Dict[str, Any]:
     for jid in list(state.get("pending") or []):
         _file(state, jid, "due")
     state["pending"] = []
+    if run.opts.get("m3"):
+        # R8 S3: the model has receipt fields only it holds; it lands the ONE
+        # receipt by the written M3 with these args plus its own, and this
+        # run ends here so no second receipt can follow
+        state["ended"] = "handed_to_m3"
+        run.save(rid, state)
+        return {"ok": True, "run_id": rid, "m3_args": receipt_args(state, skipped_min_gap=False), "next": "m3"}
     rec = write_receipt(run, state, skipped_min_gap=False)
     if not rec.get("ok"):
         raise Done({"ok": False, "reason": "receipt_failed", "detail": rec.get("reason"), "run_id": rid,
@@ -651,6 +681,7 @@ def v_stop(run: Run) -> Dict[str, Any]:
 VERBS = {"boot": v_boot, "claim": v_claim, "run": v_run, "part": v_part, "finish": v_finish, "fail": v_fail,
          "stop": v_stop}
 PARSE_FLAGS = {"--run-id": "run_id", "--nonce": "nonce"}
+PARSE_SWITCHES = {"--m3": "m3"}
 
 
 def parse(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
@@ -663,7 +694,10 @@ def parse(argv: List[str]) -> Tuple[str, Dict[str, Any]]:
             opts[PARSE_FLAGS[a]] = argv[i + 1]
             i += 2
             continue
-        opts["args"].append(a)
+        if a in PARSE_SWITCHES:
+            opts[PARSE_SWITCHES[a]] = True
+        else:
+            opts["args"].append(a)
         i += 1
     return verb, opts
 

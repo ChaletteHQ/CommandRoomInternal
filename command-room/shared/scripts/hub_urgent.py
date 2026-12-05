@@ -303,7 +303,8 @@ def _why(names: List[str], deadline: Optional[_dt.date], today: _dt.date) -> str
 
 def _owed_rows(owed: Iterable[Dict[str, Any]], *, owner_id: str, today: _dt.date,
                hidden_ids: Iterable[str] = (), names_unread: bool = False,
-               title_screen: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+               title_screen: Optional[Dict[str, Any]] = None,
+               count_into: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Up to `CHASE_CAP` things other people owe the owner that are late or
     due today, latest first. A row the owner owes (Focus's) never shows.
 
@@ -341,6 +342,11 @@ def _owed_rows(owed: Iterable[Dict[str, Any]], *, owner_id: str, today: _dt.date
                     # so a row due today offers no Chase that would dead-end
                     "late": due < today, "chase_draft": due < today})
     out.sort(key=lambda x: (-x["days_late"], x["title"], str(x["id"])))
+    # cr1#2407 (review of #2495): the whole number, counted after every screen above (a hidden
+    # holder, a hidden name in the title, not owed to the owner, not due), so it never counts a
+    # row the feed would not show; the page says "Showing 3 of N" from it
+    if count_into is not None:
+        count_into["n"] = len(out)
     return out[:CHASE_SEND_CAP]
 
 
@@ -420,9 +426,14 @@ def rank_urgent(items: Optional[List[Dict[str, Any]]], *, now: _dt.datetime,
     out: Dict[str, Any] = {"generated_at": _stamp(now), "rows": rows, "n_rows": len(rows),
                            "n_more": len(ranked) - len(rows), "empty": not rows, "line": None,
                            "chase": [], "open_todo": False, "ranking": RANKING}
+    counted: Dict[str, Any] = {}
     # Ruling 130f: waiting on others shows on a busy day as well as an empty one.
     out["chase"] = _owed_rows(owed_to_you or [], owner_id=owner_id, today=today,
-                              hidden_ids=hidden, names_unread=names_unread, title_screen=title_screen)
+                              hidden_ids=hidden, names_unread=names_unread, title_screen=title_screen,
+                              count_into=counted)
+    # cr1#2407 (add-only): how many the owner is owed, late or due today, that the feed may show
+    if isinstance(counted.get("n"), int):
+        out["n_chase"] = counted["n"]
     # cr1#1862 (add-only, on that path only): who is hidden could not be read, so no
     # waiting-on-others row could be checked and none is listed
     if title_screen is None:

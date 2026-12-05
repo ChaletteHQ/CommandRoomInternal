@@ -98,7 +98,7 @@ Your current Command Room schedule:
   Morning Brief       — 7 AM weekdays
 
 Background maintenance (runs quietly, no chat output):
-  Maintenance         — 6:45 AM, 12:45 PM, 4:45 PM, and 5:45 PM daily
+  Maintenance         — 6:15 AM, 8:15 AM, 10:15 AM, 12:15 PM, 2:15 PM, 4:15 PM, 6:15 PM, and 8:15 PM daily
                         (sent-mail reconcile, chat reconcile,
                         meeting capture,
                         chat close audit,

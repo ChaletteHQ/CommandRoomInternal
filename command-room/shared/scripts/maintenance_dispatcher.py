@@ -11,8 +11,10 @@ fleet-wide silent-failure risk: the task registers on update but never fires,
 and nothing visible breaks (`task_watchdog.check_tasks`'s `never_authorized`
 status exists only to detect it after the fact). The five silent tasks
 (cleanup / reconcile-sent / monthly-report / weekly-insights / session-sweep)
-now run as JOBS inside one `maintenance` task (cron `45 6,12,16,17 * * *`,
-the hourly-minimum form BOOT3 shipped 2026-09-19), and
+now run as JOBS inside one `maintenance` task (cron
+`15 6,8,10,12,14,16,18,20 * * *`: two-hourly since cr1#2180, at :15 since
+cr1#2419 so it never starts with Hub Morning; BOOT3's hourly-minimum form
+of 2026-09-19 was `45 6,12,16,17 * * *`), and
 any future silent job lands inside the already-authorized taskId — zero
 client action, ever.
 
@@ -202,6 +204,12 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from schedule_config import DEFAULT_SCHEDULES, CronParseError  # noqa: E402
+from schedule_config import MAINTENANCE_CRON, MAINTENANCE_LATE_HOUR, MAINTENANCE_MINUTE  # noqa: E402
+
+# cr1#2419: the weekday job slots ride Maintenance's own minute and late hour,
+# so a job is always due at the fire that serves it (never left to the next).
+_DAY_SLOTS = f"{MAINTENANCE_MINUTE} 6,12,{MAINTENANCE_LATE_HOUR} * * 1-5"
+_CAPTURE_SLOTS = MAINTENANCE_CRON  # cr1#2180: meeting capture is due at every fire, seven days
 from task_watchdog import (  # noqa: E402
     MIN_GAP_MINUTES,
     _FIRE_GRACE,
@@ -258,7 +266,8 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # close). The nominal cadence is a TUPLE of two clean cron strings
     # rather than one cron folding 16 into the same field as 6/12/17: the
     # sibling reconcile legs below keep their unchanged "45 6,12,17 * * 1-5"
-    # cadence exactly, and a SINGLE expression covering all four hours
+    # cadence exactly (that was the cadence then; since cr1#2419 they run
+    # "15 6,12,18 * * 1-5", built from MAINTENANCE_MINUTE / _LATE_HOUR), and a SINGLE expression covering all four hours
     # would need minute="30,45" — which, per standard cron field semantics,
     # cross-products EVERY listed hour against EVERY listed minute (6:30 and
     # 12:30 and 16:45 and 17:30 all becoming nominal slots nobody wants),
@@ -270,12 +279,19 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # registered cron (`schedule_config.DEFAULT_SCHEDULES["maintenance"]`)
     # is a different story — that one genuinely is a single string handed
     # to the legacy scheduler's registrar, and DOES cross-product (see its own comment).
+    # cr1#2180 (owner ruling 2026-11-30): every two hours, seven days a week,
+    # so a weekend meeting is captured the same day; at :15 since cr1#2419
+    # (6:15 to 20:15). The capture still runs ahead of the reconcile legs in
+    # every one of their fires (6:15, 12:15 and the late 18:15), as since
+    # EODSPEED1, and 16:15 is still before the 17:00 close. Exactly the outer
+    # task's cron (`_CAPTURE_SLOTS`); one minute value, so one clean string
+    # (a one-item tuple, read by `expected_fires_multi` as before).
     "meeting-capture": {
         "skill": ("end-of-day capture leg, incremental "
                   "(orchestrator-past-meetings.md Phase D under the "
                   "EODSPEED1 incremental rules; receipt via "
                   "eod_incremental.log_capture_pass_receipt)"),
-        "nominal_cron": ("45 6,12,17 * * 1-5", "30 16 * * 1-5"),
+        "nominal_cron": (_CAPTURE_SLOTS,),  # cr1#2180: every fire, seven days; cr1#2419: one minute with the outer cron
         "description": ("capture the day's meetings as they land, so the "
                         "evening close reconciles instead of fetching"),
     },
@@ -294,7 +310,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # tasks_leg.capture_tasks_and_receipt.
     "tasks-capture": {
         "skill": "tasks leg, capture half (shared/scripts/tasks_leg.py)",
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": "track the dated items on your task boards that are "
                        "yours or that you are waiting on",
     },
@@ -330,7 +346,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
                   "orchestrator-inbox.md says, then run_inbound_mail over "
                   "them; it writes its own pack_run receipt and says "
                   "nothing to the CEO)"),
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": ("open commitments from new mail and close the ones "
                         "a reply already delivered"),
         "voided_by": (
@@ -349,7 +365,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # 6:45 fire ahead of the 7:00 brief, after the two capture legs.
     "reconcile-sent": {
         "skill": "reconcile-sent",
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": "close commitments completed by mail sent outside the product",
     },
     # CHATSCAN1 — the chat closure leg, ordered IMMEDIATELY BESIDE the mail
@@ -365,7 +381,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # chat_reconcile.reconcile_chat_and_receipt.
     "reconcile-chat": {
         "skill": "reconcile-sent (chat leg — shared/scripts/chat_reconcile.py)",
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": "close commitments discharged in the declared chat backend",
         # BRIEFFIX1 Item D — this leg's ONE skip reason is "no chat backend is
         # declared", and declaring one is exactly the event below. A skip
@@ -400,7 +416,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # thresholds. Entry point: tasks_leg.close_tasks_and_receipt.
     "tasks-close": {
         "skill": "tasks leg, close half (shared/scripts/tasks_leg.py)",
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": "close or propose closing what your task boards show done",
     },
     # cr1#668: THE PROPOSE-ONLY KINDS. A declared `documents`, `deals` or
@@ -410,7 +426,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
     # connector_proposals.propose_from_connectors_and_receipt.
     "connector-proposals": {
         "skill": "propose-only kinds (shared/scripts/connector_proposals.py)",
-        "nominal_cron": "45 6,12,17 * * 1-5",
+        "nominal_cron": _DAY_SLOTS,  # cr1#2419
         "description": "propose closes your documents, deals and contracts "
                        "show done, and note the people and projects in them",
     },
@@ -881,7 +897,7 @@ MAINTENANCE_JOBS: dict[str, dict] = {
         "skill": ("open list (shared/scripts/open_list.py <workspace_root> "
                   "rebuild --apply - dry-run without --apply; one pack_run "
                   "per applying run, which never makes the list stale)"),
-        "nominal_cron": ("45 6,12,17 * * 1-5", "0 0 * * *"),
+        "nominal_cron": (_DAY_SLOTS, "0 0 * * *"),  # cr1#2419
         "description": "list every open promise in one place, so every "
                        "count of them is the same number",
     },
@@ -4287,12 +4303,26 @@ def _capture_steps(pair: str, fire: str = MAINT_FIRE) -> str:
                   'above>", "ref": "<the meeting_processed row\'s '
                   'source_ref>", "start": "<its start, with its zone>", '
                   '"workspace_root": "<WS>"}, "name": "followup_draft:record_held"}') +
-        "      Else, for each entry of its `emails`, draft "
+        # cr1#2068 (ruling 130c): the voice is read before the words are
+        # written, and its stamp rides on each draft, so the Hub can say
+        # "In your voice"; record_draft keeps a stamp only where it is the
+        # stamp of the rules on disk now, so a wrong copy shows no badge
+        "      Else, before the first email of this pass, read the voice "
+        "once with:\n"
+        + _m_line(pair, "run_helper",
+                  '{"args": {"skill": "follow-up-ritual", "workspace_root": '
+                  '"<WS>"}, "name": "draft_constraints:load_draft_constraints"}') +
+        "      and compose with its `lines` and its voice block. Then, for "
+        "each entry of its `emails`, draft "
         "that email in the owner's voice through email-writer's rules, "
         "exactly as the follow-up-ritual skill composes one (the calibrated "
         "voice block, length, sign-off and review rules; never composed any "
         "other way), to exactly its `to` people, of its `kind` (`own`: as "
-        "its `instruction` says), and keep it with:\n"
+        "its `instruction` says), and keep it with the voice read's "
+        "`voice_source`, `voice_rules_sha256` and `voice_block_sha256` "
+        "copied as they came, and `voice` \"learned\" when that "
+        "`voice_source` is learned_block or both and `voice_block_sha256` "
+        "is set, else \"main\" when it is brand_voice or both, else empty:\n"
         + _m_line(pair, "run_writer",
                   '{"args": {"body": "<the email\'s words>", "calendar": '
                   '"<the meeting\'s calendar>", "email_id": "<the entry\'s '
@@ -4303,7 +4333,11 @@ def _capture_steps(pair: str, fire: str = MAINT_FIRE) -> str:
                   '"solo": <true when nobody else is on it, else false>, '
                   '"start": "<its start, with its zone>", "subject": "<the '
                   'subject>", "title": "<its title>", "to_person_ids": [<the '
-                  'entry\'s to>], "workspace_root": "<WS>"}, "name": '
+                  'entry\'s to>], "voice": "<learned, main or empty>", '
+                  '"voice_block_sha256": "<as the voice read gave>", '
+                  '"voice_rules_sha256": "<as the voice read gave>", '
+                  '"voice_source": "<as the voice read gave>", '
+                  '"workspace_root": "<WS>"}, "name": '
                   '"followup_draft:record_draft"}') +
         "      That only keeps the words in the book: nothing is called on "
         "the mailbox, no mailbox draft is made and nothing is sent; the owner's "
@@ -4928,6 +4962,26 @@ def score_door_job(workspace_root, job_id="", since_iso=None, *,
     # the door answered, so its refusal falls through to the receipt read.
     left_due_anyway = (did_refuse and job in MERGED_SKILL_CLASS_JOBS
                        and merged_seat())
+    # cr1#1801: a capture refused while a one-meeting write-up held its
+    # receipt is owed, not failed: its cursor stayed, and the next pass reads
+    # the same meetings again (each one processed is skipped).
+    if did_refuse and job == "meeting-capture":
+        try:
+            import task_timings as _tt
+
+            # the refusal itself, read exactly (review of #2466, NIT): the
+            # newest capture-receipt call since this fire's start was the
+            # door's held refusal, never "a hold is open now"
+            import time as _time
+
+            start = _score_since(workspace_root, run_start_iso(since_iso) or since_iso)
+            lo = start.timestamp() if start is not None else _time.time() - _tt.writeup_hold_s()
+            held = _tt.capture_held_between(workspace_root, lo, _time.time() + 60)
+        except Exception:  # noqa: BLE001 - no hold seen, scored as before
+            held = False
+        if held:
+            out.update(outcome="due", why=_tt.HELD_FOR_WRITEUP_WHY)
+            return out
     if did_refuse and not left_due_anyway:
         out["why"] = "refused"
         return out
@@ -5024,9 +5078,16 @@ def _score_steps(pair: str, since: Optional[str] = None) -> str:
     )
 
 
+#: R8 S3 (cr1#2446) is OFF in 6.12.22: the registered Maintenance prompt does
+#: not try the script first until a person has checked it on the owner's seat.
+#: Turn it on by setting this True in its own release. MAINTSCRIPT1 pins it.
+SCRIPT_FIRST_ON = False
+
+
 def merged_branch_steps(writer_id: Optional[str] = None,
                         writer_derivation: Optional[str] = None, *,
-                        workspace_path: Optional[str] = None) -> str:
+                        workspace_path: Optional[str] = None,
+                        script_first: Optional[bool] = None) -> str:
     """The maintenance prompt's MERGED-SEAT branch, rendered (ORCH2).
 
     On the Require-this-computer shape the maintenance fire runs where the
@@ -5060,7 +5121,15 @@ def merged_branch_steps(writer_id: Optional[str] = None,
     T2 FIRE1 MUST 1: a baked branch opens with `folder_step(workspace_path)`
     (F0). `workspace_path` is ignored with no pair: the pair-less text stays
     today's, byte for byte.
+
+    R8 S3: the baked branch tries the Maintenance script first
+    (`_script_first_steps`, between M0 and M1) and falls back to M1-M3,
+    which follow it unchanged. `script_first=False` is the branch without
+    that block, byte for byte (MAINTSCRIPT1 pins it); the pair-less text
+    never carries it. Unset, `script_first` follows `SCRIPT_FIRST_ON`.
     """
+    if script_first is None:
+        script_first = SCRIPT_FIRST_ON
     baked = writer_id is not None or writer_derivation is not None
     if baked:
         # MAINTJOBS1 - the merged shape's branch is the BAKED one (a pair is
@@ -5070,8 +5139,8 @@ def merged_branch_steps(writer_id: Optional[str] = None,
         # request), before the preamble and every access-layer line.
         from writer_identity import bake_pair
         return bake_pair(folder_step(workspace_path)
-                         + _baked_branch_text(_pair_vars()), writer_id,
-                         writer_derivation)
+                         + _baked_branch_text(_pair_vars(), script_first=script_first),
+                         writer_id, writer_derivation)
     pair = ""
     text = (
         "ACCESS PREAMBLE (CONTRACT Rule 22 v6) - run this block first, on "
@@ -5189,7 +5258,77 @@ def _run_mode_step() -> str:
     )
 
 
-def _baked_branch_text(pair: str) -> str:
+#: R8 S3: the script's own render line. The runtime root is named in full on
+#: it (cr1#2157: a fresh device shell defines no variable for it).
+SCRIPT_RENDER = ('cd "$PLUGIN_ROOT" && ' + FIRE_RUN_VARS + ' CR_STAGED_ROOT="<the discovery\'s '
+                 'staged_root>" {pair}python3 shared/scripts/workspace_access.py plan script '
+                 'maintenance_script <verb> --json \'<args>\'')
+
+
+def _script_first_steps(pair: str) -> str:
+    """R8 S3: the script path, tried before M1. It does in code, on the
+    computer, what M1-M3 say for every job but those only a model can run,
+    which it hands back one at a time as parts run by their own M2 blocks
+    below. Any doubt is a fallback: M1-M3 below, as written, with the
+    fire's id carried into M1 so the fallback holds this fire's slot.
+    The turn list's longer form is
+    references/orchestrator-maintenance-script.md."""
+    line = SCRIPT_RENDER.replace("{pair}", pair)
+    return (
+        "S. THE SCRIPT FIRST (R8). Before M1, run this fire through "
+        "`maintenance_script.py` on the computer. Each step is ONE line "
+        "rendered in this session, then pasted into "
+        "`mcp__remote-devices__device_bash` unchanged:\n"
+        "    " + line + "\n"
+        "    It prints the line for the computer, or `DEVICE_REFUSED`. The "
+        "computer answers ONE line, `SCRIPT maintenance <verb> {...}`: do "
+        "what its `next` says, and nothing else.\n"
+        "    S1. `boot`, args {}. `next` claim -> S2.\n"
+        "    S2. `claim`, args {\"nonce\": \"<boot's nonce>\"}. When its "
+        "`check_listing` is true, do M1b below (ITS OWN CHAT AND THE OTHERS) "
+        "now, exactly as written. `next` done -> the fire is over (the script "
+        "landed its stop record or its skip receipt); end. `next` finish -> "
+        "S5. `next` run -> S3.\n"
+        "    S3. `run`, args {\"run_id\": \"<claim's run_id>\"}, again while "
+        "it answers `run`. `next` part -> S4; `next` finish -> S5.\n"
+        "    S4. For each entry of the last `run` answer's `parts`, in order: "
+        "follow that job's block in M2 below, with the part's `plan` as its "
+        "PLAN answer (when `plan` is null, run its PLAN line), its CONNECTOR "
+        "or COMPOSE step and its WRITE lines exactly as written; where the "
+        "block says \"Score it with score_door_job (SCORE below)\", do not "
+        "go to SCORE or M3: come back here and render `part`. Render `part` with {\"arg\": \"<its code>__<word>\", "
+        "\"run_id\": \"<run_id>\"}, the word one of: `wrote` (its writer ran, "
+        "a skip receipt included), `refused` (its write answered ok false, "
+        "ran false or a non-zero returncode), `quiet` (its plan said "
+        "nothing_due), `due` (its block left it due). `next` part -> the "
+        "next entry; `next` finish -> S5.\n"
+        "    S5. `finish`, args {\"run_id\": \"<run_id>\"}: it lands the ONE "
+        "maintenance_run receipt; `next` done -> end. When a part's block "
+        "said to name a category under `connectors_unreachable` or a search "
+        "under `searches_empty`, render it with {\"m3\": true, \"run_id\": "
+        "\"<run_id>\"} instead: it lands nothing and answers `next` m3 with "
+        "`m3_args`; run M3 below with exactly those args plus those two, "
+        "then end. When M3's own line is refused or its append answers ok "
+        "false, end all the same and render nothing more: the script's run "
+        "is over, each job's receipt stands, and the next fire's M1 plans "
+        "what is still owed.\n"
+        "    `next` retry -> render the same step once more. `next` fallback, "
+        "`DEVICE_REFUSED`, or an answer that is not that one line -> end the "
+        "script: when an answer of this run carried a `run_id`, render "
+        "`fail` with {\"arg\": \"stopped\", \"run_id\": \"<run_id>\"} (when that "
+        "answers `next` done, the fire's receipt already landed: end; `next` "
+        "m3 -> M3 as in S5 with its `m3_args`); else, when `boot` answered a "
+        "`nonce`, `stop` with {\"arg\": \"stopped\", \"nonce\": \"<boot's nonce>\"}; "
+        "when `boot` never answered (a runtime without the script refuses its "
+        "line), neither. "
+        "Then run M1 below and on, as written, carrying the `fire_id` of the "
+        "last script answer that had one as \"fire_id\" in M1's args. "
+        "Nothing the script did is undone or done twice: each job it ran "
+        "wrote its own receipt, so M1 plans only what is still owed.\n"
+    )
+
+
+def _baked_branch_text(pair: str, *, script_first: bool = False) -> str:
     """The merged branch as a registering merged seat bakes it (MAINTJOBS1).
 
     Differences from the pair-less text, each gated on the pair:
@@ -5225,7 +5364,8 @@ def _baked_branch_text(pair: str) -> str:
         "session's own shell, never an improvised python body against the "
         "workspace, "
         "never compose a receipt by hand.\n"
-        + _run_mode_step() +
+        + _run_mode_step()
+        + (_script_first_steps(pair) if script_first else "") +
         "M1. Ask what is due, beside the data:\n"
         + _m_line(pair, "run_helper",
                   '{"args": {"fired_via": "' + FIRE_RUN_MODE + '", '
@@ -5770,7 +5910,8 @@ def _scheduled_catch_up_plan(workspace_root, canonical: str, *,
       4. due-ness  - nothing runnable due on a stale book -> `nothing_due`;
                      any runnable job due at this slot -> `run`, whatever
                      the staleness says
-                     (cr1#762: the 16:45 and 17:45 slots are 60 minutes
+                     (cr1#762, under the :45 cron of the time, since
+                     moved to :15 by cr1#2419: the 16:45 and 17:45 slots are 60 minutes
                      apart and the staleness grace is 90, so the 17:45 legs
                      never ran after a 16:45 fire, and on Sunday the whole
                      weekly family slid to Monday).

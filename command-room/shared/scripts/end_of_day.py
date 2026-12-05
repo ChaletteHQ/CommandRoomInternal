@@ -1907,10 +1907,17 @@ def read_morning_digest(workspace_root, morning: dict) -> dict:
             raw_path, workspace_root=workspace_root) or raw_path
     except Exception:  # noqa: BLE001 — legacy absolute rows and odd shapes
         resolved = raw_path
-    path = Path(resolved)
-    if not path.is_absolute():
-        path = Path(workspace_root) / path
     out["path"] = str(raw_path)
+    # cr1#2414: only a saved brief in `_hq/briefings/` is read, whatever the
+    # receipt names (`morning_brief_helpers.brief_snapshot_path`).
+    try:
+        from morning_brief_helpers import brief_snapshot_path
+
+        path = brief_snapshot_path(str(workspace_root), str(resolved))
+    except Exception:  # noqa: BLE001 - no fence to ask: read nothing
+        path = None
+    if path is None:
+        return out
     try:
         if not path.is_file():
             return out

@@ -810,6 +810,240 @@ def update_org(
     return record
 
 
+#: cr1#1523 - the change class a company's name or status change is stamped
+#: with, so one Take back puts it back (`brain_undo._reverse_org_field_set`,
+#: registered in the same commit: a class that writes and cannot be undone
+#: does not ship).
+ORG_FIELD_CHANGE_CLASS = "org_field_set"
+#: The two fields the chat may change on a company, and nothing else.
+ORG_SETTABLE_FIELDS = ("canonical_name", "status")
+ORG_STATUSES = ("active", "archived")
+ORG_BATCH_PREFIX = "orgset_"
+
+#: Lines the door answers with. None names a company.
+ORG_RENAMED_LINE = "Renamed. The old name still finds it."
+ORG_ARCHIVED_LINE = "Archived. It stays on file and can be brought back whole."
+ORG_BACK_LINE = "Brought back."
+ORG_ALREADY_LINE = "It already reads that way, so nothing was changed."
+ORG_UNKNOWN_LINE = "That company is not on file, so nothing was changed."
+ORG_NAME_TAKEN_LINE = ("Another company on file already goes by that name, so nothing was "
+                       "renamed. If they are the same company, say so and they can be put together.")
+ORG_EMPTY_NAME_LINE = "A company needs a name, so nothing was renamed."
+ORG_UNREADABLE_LINE = "Your company records could not be read just now, so nothing was changed."
+#: B4 review of #2513 (SHOULD 1): a record that fails the schema for another
+#: reason is refused with this line on every door, never a crash.
+ORG_NEEDS_REPAIR_LINE = ("That company's record holds something that doesn't fit, so it can't be "
+                         "changed as it stands; nothing was changed. It needs a repair first.")
+
+
+class OrgNameEmpty(ValueError):
+    """A rename to an empty name: a rename to nothing is a delete."""
+
+
+class OrgNameTaken(ValueError):
+    """A rename to a name (or spelling) another company on file answers to."""
+
+    def __init__(self, org_id: str, other_id: str):
+        self.org_id = org_id
+        self.other_id = other_id
+        super().__init__(f"the name is already {other_id}'s")
+
+
+def _org_other_named(orgs: list, org_id: str, name: str):
+    """The OTHER company that answers to `name` (canonical, legal or alias), or None."""
+    target = _normalize_name(name)
+    for o in orgs:
+        if not isinstance(o, dict) or o.get("id") == org_id:
+            continue
+        names = [o.get("canonical_name"), o.get("legal_name"), *(o.get("aliases") or [])]
+        if any(isinstance(n, str) and _normalize_name(n) == target for n in names):
+            return o
+    return None
+
+
+def _org_batch_id(workspace_root) -> str:
+    import secrets
+    return (ORG_BATCH_PREFIX + _clock_now(workspace_root).strftime("%Y%m%dT%H%M%SZ")
+            + "-" + secrets.token_hex(4))
+
+
+def set_org_field(
+    workspace_root: str | Path,
+    org_id: str,
+    *,
+    field: str,
+    value: Any,
+    source_skill: str = "org_writer",
+    stamp_batch: bool = True,
+    reversal_of: float | None = None,
+    keep_previous_name: bool = True,
+    drop_aliases: list | None = None,
+    aliases_absent: bool = False,
+    restore_aliases: list | None = None,
+) -> dict:
+    """cr1#1523 - change ONE field of a company: its name or its status.
+
+    `canonical_name`: the company is called `value` from now on, and the name
+    it had goes on `aliases` (unless it was there already) so every past
+    record still finds it. Refused with `OrgNameTaken` when another company
+    answers to that name, and `ValueError` on an empty name.
+    `status`: `active` or `archived`. Archiving is not deleting: the record,
+    its history and its aliases all stay on file and readable; bringing it
+    back sets `active`.
+
+    The same value again writes nothing and answers `status: "unchanged"`
+    (a double press is not two acts). Otherwise one save and one
+    `org_updated` row, which carries the record before, the field, the value
+    written, the value it replaced (`prior_present` false when the field was
+    absent) and the alias it added, stamped with its own batch and
+    `ORG_FIELD_CHANGE_CLASS` so a Take back reaches it. A reversal passes
+    `stamp_batch=False` and `reversal_of`, and heads no new batch.
+
+    Returns `{status: "set" | "unchanged", org_id, field, value, prior_value,
+    prior_present, aliases_added, batch_id, record}`. Raises `KeyError` when
+    no company has that id."""
+    if field not in ORG_SETTABLE_FIELDS:
+        raise ValueError(f"field {field!r} is not one the chat sets on a company")
+    workspace_root = Path(workspace_root)
+    data = _load_entities(workspace_root)
+    orgs = entities_collection(data, "orgs")
+    idx = next((i for i, o in enumerate(orgs) if isinstance(o, dict) and o.get("id") == org_id), None)
+    if idx is None:
+        raise KeyError(f"org_id not found: {org_id!r}")
+    before = json.loads(json.dumps(orgs[idx]))
+    record = json.loads(json.dumps(orgs[idx]))
+    prior_present = field in record
+    prior = record.get(field)
+    aliases = [a for a in (record.get("aliases") or []) if isinstance(a, str)]
+    drop = [a for a in (drop_aliases or []) if a in aliases]
+
+    if field == "canonical_name":
+        value = str(value or "").strip()
+        if not value:
+            raise OrgNameEmpty("a company needs a name")
+        other = _org_other_named(orgs, org_id, value)
+        if other is not None:
+            raise OrgNameTaken(org_id, str(other.get("id")))
+    else:
+        value = str(value or "").strip().lower()
+        if value not in ORG_STATUSES and value != "":
+            raise ValueError(f"status must be one of {ORG_STATUSES}")
+
+    if value == "":
+        unchanged = not prior_present
+    else:
+        unchanged = prior_present and prior == value
+    back = [[int(i), a] for i, a in (restore_aliases or [])
+            if isinstance(a, str) and a not in aliases]
+    if unchanged and not drop and not back:
+        return {"status": "unchanged", "org_id": org_id, "field": field, "value": value or None,
+                "prior_value": prior, "prior_present": prior_present, "aliases_added": [],
+                "batch_id": None, "record": orgs[idx]}
+
+    added: list = []
+    removed: list = []
+    if drop:
+        aliases = [a for a in aliases if a not in drop]
+    for i, a in sorted(back):
+        aliases.insert(min(i, len(aliases)), a)
+    if field == "canonical_name" and value in aliases:
+        # B4 NIT 1: the new name is the company's name now, not also an alias
+        # of it; the Take back puts it back in its place.
+        removed.append([aliases.index(value), value])
+        aliases.remove(value)
+    if field == "canonical_name" and keep_previous_name and isinstance(prior, str) and prior.strip() \
+            and prior != value and prior not in aliases:
+        aliases.append(prior)
+        added.append(prior)
+    if value == "":
+        record.pop(field, None)
+    else:
+        record[field] = value
+    if aliases_absent and not aliases:
+        record.pop("aliases", None)  # a put-back: the record had no list before
+    elif aliases or "aliases" in record:
+        record["aliases"] = aliases
+    _validate_org(record)
+    orgs[idx] = record
+    saved_from = _save_entities(workspace_root, data, source_skill=source_skill)
+
+    event_data: dict[str, Any] = {
+        "org_id": org_id,
+        "canonical_name": record.get("canonical_name"),
+        "before": before,
+        "field": field,
+        "value": value or None,
+        "prior_value": prior,
+        "prior_present": prior_present,
+        "aliases_added": added,
+        "aliases_removed": removed,
+        "prior_aliases_present": "aliases" in before,
+    }
+    if reversal_of is not None:
+        event_data["reversal_of"] = reversal_of
+    batch_id = None
+    if stamp_batch:
+        batch_id = _org_batch_id(workspace_root)
+        event_data["brain_batch_id"] = batch_id
+        event_data["brain_change_class"] = ORG_FIELD_CHANGE_CLASS
+    from event_gate import append_event
+    with _log_or_unsave(workspace_root, data, source_skill, saved_from):
+        append_event(_events_path(workspace_root),
+                     [{"type": "org_updated", "source_skill": source_skill, "data": event_data}],
+                     holder=source_skill)
+    return {"status": "set", "org_id": org_id, "field": field, "value": value or None,
+            "prior_value": prior, "prior_present": prior_present, "aliases_added": added,
+            "batch_id": batch_id, "record": record}
+
+
+ORG_DOOR_SOURCE_SKILL = "workspace-manager"
+
+
+def _org_door(workspace_root, org_id, field, value, done_line, source_skill) -> dict:
+    """The door shape every company change answers in: `{ok, status, line,
+    org_id, batch_ref}` on a change, `{ok: true, status: "unchanged", line}`
+    when it already read that way, `{ok: false, reason, line}` with nothing
+    written otherwise. Lines name no company."""
+    try:
+        res = set_org_field(workspace_root, str(org_id or "").strip(), field=field,
+                            value=value, source_skill=source_skill)
+    except KeyError:
+        return {"ok": False, "reason": "unknown_org", "line": ORG_UNKNOWN_LINE}
+    except OrgNameTaken:
+        return {"ok": False, "reason": "name_taken", "line": ORG_NAME_TAKEN_LINE}
+    except OrgNameEmpty:
+        return {"ok": False, "reason": "empty_name", "line": ORG_EMPTY_NAME_LINE}
+    except (json.JSONDecodeError, OSError):
+        return {"ok": False, "reason": "unreadable", "line": ORG_UNREADABLE_LINE}
+    except ValueError:
+        # B4 SHOULD 1: any other schema fault in the record (nothing written).
+        return {"ok": False, "reason": "needs_repair", "line": ORG_NEEDS_REPAIR_LINE}
+    if res["status"] == "unchanged":
+        return {"ok": True, "status": "unchanged", "org_id": res["org_id"], "line": ORG_ALREADY_LINE,
+                "batch_ref": None}
+    return {"ok": True, "status": "set", "org_id": res["org_id"], "line": done_line,
+            "batch_ref": {"kind": "brain_batch", "batch_id": res["batch_id"]}}
+
+
+def door_rename_org(workspace_root: str | Path, *, org_id: str, canonical_name: str,
+                    source_skill: str = ORG_DOOR_SOURCE_SKILL) -> dict:
+    """cr1#1523 - "rename <company> to <name>" through the writer door."""
+    return _org_door(workspace_root, org_id, "canonical_name", canonical_name,
+                     ORG_RENAMED_LINE, source_skill)
+
+
+def door_archive_org(workspace_root: str | Path, *, org_id: str,
+                     source_skill: str = ORG_DOOR_SOURCE_SKILL) -> dict:
+    """cr1#1523 - "archive <company>" through the writer door. Not a delete."""
+    return _org_door(workspace_root, org_id, "status", "archived", ORG_ARCHIVED_LINE, source_skill)
+
+
+def door_bring_back_org(workspace_root: str | Path, *, org_id: str,
+                        source_skill: str = ORG_DOOR_SOURCE_SKILL) -> dict:
+    """cr1#1523 - "bring <company> back" through the writer door."""
+    return _org_door(workspace_root, org_id, "status", "active", ORG_BACK_LINE, source_skill)
+
+
 def set_org_money(
     workspace_root: str | Path,
     org_id: str,

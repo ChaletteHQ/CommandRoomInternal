@@ -534,11 +534,21 @@ def should_wake(jobs: Iterable[Dict[str, Any]], lights: Optional[Dict[str, Any]]
 JOB_CHECK_SALT = "cr1-hub-job-v1"
 JOB_CHECK_LINE = "The job this run was handed did not match its claim, so nothing was done."
 #: The kinds a worker knows how to do today, each with the step it runs.
-#: #1787 adds `writeup`, #1788 `enrich`, one entry each.
-DISPATCH: Dict[str, str] = {"prep": "prep"}
+#: #1787 adds `writeup` (cr1#1801: the capture leg narrowed to one meeting),
+#: #1788 `enrich` (cr1#1801: a cited research brief saved beside the prep, no
+#: record changed), one entry each.
+DISPATCH: Dict[str, str] = {"prep": "prep", "writeup": "writeup", "enrich": "enrich"}
 NO_KIND_LINE = "This kind of work is not ready yet, so nothing was done."
 PREPARED_LINE = "Prepared."
 ALREADY_PREPARED_LINE = "Already prepared, so nothing was prepared twice."
+WRITTEN_UP_LINE = "Written up."
+ALREADY_WRITTEN_UP_LINE = "Already written up, so nothing was written twice."
+RESEARCHED_LINE = "Research brief saved."
+ALREADY_RESEARCHED_LINE = "Already researched, so nothing was researched twice."
+#: The done and the already-done line, by kind.
+DONE_LINES: Dict[str, Tuple[str, str]] = {"prep": (PREPARED_LINE, ALREADY_PREPARED_LINE),
+                                          "writeup": (WRITTEN_UP_LINE, ALREADY_WRITTEN_UP_LINE),
+                                          "enrich": (RESEARCHED_LINE, ALREADY_RESEARCHED_LINE)}
 WORK_FAILED_LINE = "The work did not finish. Press Try again to ask once more."
 
 
@@ -594,10 +604,11 @@ def work_outcome(job: Dict[str, Any], run_id: str, result: Any, *, where: Option
         f = dict(job["fields"], state="asked", claim=None, at=at, asked_at=at, line=r["wait"].strip(),
                  attempts=max(0, _attempts(job["fields"]) - 1))
         return {"ok": True, "write": _pinned(job, f), "line": ""}
+    done_line, already_line = DONE_LINES.get(str((job.get("fields") or {}).get("kind") or ""), DONE_LINES["prep"])
     if r.get("done") is True:
-        return finish_write(job, run_id, ok=True, line=str(r.get("line") or PREPARED_LINE), where=where, now_iso=now_iso)
+        return finish_write(job, run_id, ok=True, line=str(r.get("line") or done_line), where=where, now_iso=now_iso)
     if r.get("already") is True:
-        return finish_write(job, run_id, ok=True, line=ALREADY_PREPARED_LINE, where=where, now_iso=now_iso)
+        return finish_write(job, run_id, ok=True, line=already_line, where=where, now_iso=now_iso)
     if isinstance(r.get("refused"), str) and r["refused"].strip():
         return finish_write(job, run_id, ok=False, line=r["refused"].strip(), where=where, now_iso=now_iso)
     line = str(r.get("error") or "").strip() or WORK_FAILED_LINE

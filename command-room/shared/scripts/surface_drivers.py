@@ -1512,7 +1512,8 @@ _SURFACE_FAILED_TASKS = {
 
 
 def log_surface_failed(workspace_root, surface: str, exc: BaseException, *,
-                       mode: str = "scheduled", now_iso=None) -> Optional[dict]:
+                       mode: str = "scheduled", now_iso=None,
+                       extra: Optional[dict] = None) -> Optional[dict]:
     """Record that a fire could not render, and return the receipt.
 
     The exception's CLASS NAME goes on the receipt (it is the one datum that
@@ -1534,7 +1535,9 @@ def log_surface_failed(workspace_root, surface: str, exc: BaseException, *,
             status=SURFACE_FAILED_STATUS,
             fired_via=("manual" if mode == "manual" else "scheduled"),
             surfaced=0,
-            extra_data={"surface": surface,
+            # cr1#2415: `extra` adds counts the caller measured (never a
+            # message); it cannot replace the two fields above.
+            extra_data={**dict(extra or {}), "surface": surface,
                         "failure_class": type(exc).__name__},
             now=now_iso)
     except Exception:  # noqa: BLE001 — the sentence still gets printed
@@ -3549,6 +3552,13 @@ def _last_brief_ts(workspace_root, now_iso: str) -> str:
             return max(dts).strftime("%Y-%m-%dT%H:%M:%SZ")
     except Exception:
         pass
+    base = parse_ts(now_iso) or _clock_now()
+    # cr1#2415: a `brief_state` row newer than the refire guard, with no
+    # receipt above, is THIS brief's own earlier try - a pack the door cut at
+    # its budget after the row landed, rendered once more. Anchoring on it
+    # would shrink CHANGED to the minutes between the two tries.
+    from commitment_state import BRIEF_STATE_REFIRE_GUARD
+    own_try = base - BRIEF_STATE_REFIRE_GUARD
     try:
         import json as _json
         newest = None
@@ -3572,12 +3582,14 @@ def _last_brief_ts(workspace_root, now_iso: str) -> str:
                 if not isinstance(ev, dict):
                     continue
                 if ev.get("type") == "brief_state" and ev.get("ts"):
+                    when = parse_ts(ev["ts"])
+                    if when is not None and when >= own_try:
+                        continue
                     newest = ev["ts"]
         if newest:
             return newest
     except Exception:
         pass
-    base = parse_ts(now_iso)
     return (base - _dt.timedelta(hours=36)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

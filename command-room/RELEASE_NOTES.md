@@ -2,6 +2,10 @@
 
 What changed in each update, newest first. This file is generated from the release manifests by the maintainer's tooling and is not edited by hand.
 
+## v6.12.22 (2026-12-04)
+
+Hub Work runs Prep, write-ups and research in the background when switched on, the Inbox gets Slack reply, Remind me and chat lines, Work streams suggests new streams, and Maintenance runs every two hours. After updating, choose Finish update on the Hub and reload the Hub tab.
+
 ## v6.12.21 (2026-12-03)
 
 Work streams with their own pages, Work search by person, a fuller Inbox, blocks on the Week, and privacy fixes underneath. After updating, choose Finish update on the Hub and reload the Hub tab.

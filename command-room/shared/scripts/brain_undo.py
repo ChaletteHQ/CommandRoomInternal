@@ -623,6 +623,55 @@ def _reverse_person_field_set(workspace_root, change, *, undone_by,
     return {"status": "put_back", "person_id": person_id, "field": field}
 
 
+def _reverse_org_field_set(workspace_root, change, *, undone_by, source_skill):
+    # cr1#1523. Lands in the SAME commit as `org_writer.set_org_field` (the
+    # step-10 mandate). A company's name or status goes back to what it was,
+    # through the same writer, as a row carrying `reversal_of` and no batch
+    # keys, so it heads no new batch. A rename's put-back drops the one alias
+    # the rename added, and adds none of its own; a field the record did not
+    # have before is cleared. Only the value this change wrote is undone: when
+    # the field reads something else now, that later word stands and nothing
+    # is written.
+    org_id = change.get("org_id")
+    field = change.get("field")
+    if not org_id or field not in ("canonical_name", "status"):
+        raise BrainUndoError("org_field_set reversal needs org_id and field")
+    from org_writer import (OrgNameTaken, _load_entities as _org_load,
+                            entities_collection as _ec, set_org_field)
+    orgs = _ec(_org_load(Path(workspace_root)), "orgs")
+    record = next((o for o in orgs if isinstance(o, dict) and o.get("id") == org_id), None)
+    if record is None:
+        return {"status": _UNDO_REFUSED, "why": "not_found", "org_id": org_id}
+    prior_present = bool(change.get("prior_present"))
+    prior = change.get("prior_value") if prior_present else None
+    added = [a for a in (change.get("aliases_added") or []) if isinstance(a, str)]
+    now_present, now = field in record, record.get(field)
+    removed = [r for r in (change.get("aliases_removed") or [])
+               if isinstance(r, list) and len(r) == 2 and isinstance(r[1], str)]
+    if (now_present == prior_present and now == prior
+            and not any(a in (record.get("aliases") or []) for a in added)
+            and all(r[1] in (record.get("aliases") or []) for r in removed)):
+        return {"status": "already_put_back", "org_id": org_id, "field": field}
+    if not (now_present and now == change.get("value")):
+        return {"status": _UNDO_REFUSED, "why": "changed", "org_id": org_id, "field": field}
+    if field == "canonical_name" and not prior:
+        return {"status": _UNDO_REFUSED, "why": "unrecorded", "org_id": org_id, "field": field}
+    try:
+        res = set_org_field(workspace_root, org_id, field=field, value=prior,
+                            source_skill=source_skill, stamp_batch=False,
+                            reversal_of=_seq_of_change_ref(change),
+                            keep_previous_name=False, drop_aliases=added or None,
+                            aliases_absent=change.get("prior_aliases_present") is False,
+                            restore_aliases=removed or None)
+    except OrgNameTaken:
+        # B4 NIT 2: another company answers to the old name now; that later
+        # word stands and nothing is written.
+        return {"status": _UNDO_REFUSED, "why": "name_taken", "org_id": org_id, "field": field}
+    if res.get("status") == "unchanged":
+        return {"status": "already_put_back", "org_id": org_id, "field": field}
+    return {"status": "put_back", "org_id": org_id, "field": field}
+
+
 def _reverse_person_phone_changed(workspace_root, change, *, undone_by,
                                   source_skill):
     # Train 2 part 3b (cr1#110 part 4). An attach is undone by removing THAT
@@ -2251,6 +2300,17 @@ REVERSERS: dict[str, dict] = {
     },
     # SWITCH2 5.3 — the rename, and the way back from it. Lands in the SAME
     # commit as `people_writer.rename_person` (the step-10 mandate).
+    # cr1#1523 - a company's name or status, set from chat, and the way
+    # back. Lands in the SAME commit as `org_writer.set_org_field`.
+    "org_field_set": {
+        "reverse": _reverse_org_field_set,
+        "reverses_via": "org_updated (the prior name or status, with "
+                        "`reversal_of`; the alias the rename added dropped)",
+        "description": "put a company's name or status back: the rename's "
+                       "old name returns and the alias it added goes, an "
+                       "archived company comes back as it was; a later "
+                       "change to the same field is left as it is",
+    },
     "person_renamed": {
         "reverse": _reverse_person_renamed,
         # FIX ROUND 2 (review N-1). This row said "+ a person_updated
@@ -2905,6 +2965,9 @@ def _changes_for_brain_batch(events: list[dict], batch_id: str) -> list[dict]:
                     # train 2 part 3b: a person's fact and its number
                     "field", "value", "prior_value", "prior_present",
                     "emails_added",  # cr1#1433: the address an email change kept
+                    "aliases_added",  # cr1#1523: the old name a company rename kept
+                    "prior_aliases_present",  # cr1#1523: whether it had a list at all
+                    "aliases_removed",  # cr1#1523: an alias a rename made the name, with its place
                     "phone", "phone_action",
                     "proposal_seq", "proposal_fingerprint",
                     # TTL1 — the Living-Brain proposal id an expiry
@@ -3715,6 +3778,7 @@ _UNDO_PUT_BACK = {
     "org_promotion": "back to a prospect",
     "deal_won": "open again",
     "voice_block_update": "taken back",
+    "org_field_set": "back as it was",
 }
 
 
@@ -3734,6 +3798,8 @@ _REFUSED_WHY = {
     "could_not_archive": "it could not be moved to the archive",
     # g112: the Week plan this date came from was put back since
     "plan_put_back": "its Week plan was put back since",
+    # cr1#1523 (B4 NIT 2): a company's old name now belongs to another company
+    "name_taken": "another company goes by that name now",
 }
 
 
@@ -3766,6 +3832,7 @@ _REFUSED_WHY = {
 #: still in the index), and nothing about the record it was split out of.
 _UNDO_NAMED_BY = {"org_promotion": "org_id", "deal_won": "deal_thread_id",
                   "person_renamed": "person_id",
+                  "org_field_set": "org_id",
                   "person_field_set": "person_id",
                   "person_phone_changed": "person_id",
                   "person_alias_dropped": "person_id",
@@ -4495,6 +4562,8 @@ _CLASS_PHRASES = {
     "person_split": "gave a second person their own record",
     # SWITCH2 5.3 — what the reader saw happen, in their own words.
     "person_renamed": "changed the name someone is on file under",
+    # cr1#1523 — a company renamed, archived or brought back from chat.
+    "org_field_set": "changed a company's name or whether it is archived",
     # SPEC_FLOW1 — the put-back (review R-4) and the un-rest (review R-5).
     "counter_evidence_reopen": "put an item back when they came back about it",
     "counter_evidence_unrest": "took an item off the resting list when they "
@@ -4556,6 +4625,10 @@ NOT_A_NOTE_LINE = "That isn't a note on a commitment, so nothing was taken back.
 #: The one change class `undo_note_batch` takes back.
 NOTE_BATCH_CLASS = "commitment_note"
 
+#: cr1#1523 - the Take back of ONE company change, and its refusal line.
+ORG_BATCH_CLASS = "org_field_set"
+NOT_AN_ORG_CHANGE_LINE = "That isn't a change to a company, so nothing was taken back."
+
 
 def undo_note_batch(workspace_root, batch_ref: dict, *, undone_by: str,
                     source_skill: str, user_confirmed: bool = False) -> dict:
@@ -4584,6 +4657,32 @@ def undo_note_batch(workspace_root, batch_ref: dict, *, undone_by: str,
     except BrainUndoError:
         return _refused()
     if not changes or any(str(c.get("change_class") or "") != NOTE_BATCH_CLASS
+                          for c in changes):
+        return _refused()
+    return undo_batch(workspace_root, batch_ref, undone_by=undone_by,
+                      source_skill=source_skill, user_confirmed=user_confirmed)
+
+
+def undo_org_batch(workspace_root, batch_ref: dict, *, undone_by: str,
+                   source_skill: str, user_confirmed: bool = False) -> dict:
+    """The Take back of ONE company change - a rename, an archive or a bring
+    back from chat (cr1#1523) - and nothing else, in `undo_note_batch`'s
+    shape: it runs `undo_batch` only when the handle is a `brain_batch` whose
+    every change is an `org_field_set`. Any other handle is refused with
+    `status: "refused"`, `why: "not_an_org_change"` and the line, writing
+    nothing. Returns `undo_batch`'s answer unchanged when it runs."""
+    def _refused() -> dict:
+        return {"status": "refused", "why": "not_an_org_change", "n_undone": 0,
+                "n_errors": 0, "n_already": 0, "results": [], "line": NOT_AN_ORG_CHANGE_LINE}
+
+    if not (isinstance(batch_ref, dict) and batch_ref.get("kind") == "brain_batch"
+            and batch_ref.get("batch_id")):
+        return _refused()
+    try:
+        changes = resolve_batch(workspace_root, batch_ref)
+    except BrainUndoError:
+        return _refused()
+    if not changes or any(str(c.get("change_class") or "") != ORG_BATCH_CLASS
                           for c in changes):
         return _refused()
     return undo_batch(workspace_root, batch_ref, undone_by=undone_by,

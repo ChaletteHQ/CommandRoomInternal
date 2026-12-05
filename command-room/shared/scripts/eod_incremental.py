@@ -23,8 +23,8 @@ Three pieces, none of which is a new write path:
 
   1. THE CAPTURE-PASS RECEIPT. The incremental pass is the `meeting-capture`
      job inside the already-authorized `maintenance` scheduled task
-     (`maintenance_dispatcher.MAINTENANCE_JOBS`) — it piggybacks the 6:45 /
-     12:45 / 17:45 slots that already exist on every machine and registers
+     (`maintenance_dispatcher.MAINTENANCE_JOBS`) — it piggybacks the 6:15 /
+     12:15 / 18:15 slots (:45 before cr1#2419) that already exist on every machine and registers
      ZERO new scheduled tasks. `log_capture_pass_receipt` is its receipt
      writer: a `pack_run` under task id `meeting-capture`, which is what the
      dispatcher's due-ness rule reads and what `catchup_window
@@ -550,6 +550,15 @@ def log_capture_pass_receipt(workspace_root, *,
     """
     from catchup import WINDOW_INCOMPLETE_FIELD
     from receipts import effective_fired_via, log_receipt
+
+    # cr1#1801 (B4 review of #2466): Hub Work's one-meeting write-up
+    # (`cockpit_helpers.work_writeup_window`) marks its window
+    # `no_capture_receipt`. It must never move the capture's cursor: the
+    # next capture reads from its own last receipt, so a write-up's receipt
+    # would hide every meeting before it. Refused here, in code.
+    if any(isinstance(w, dict) and w.get("no_capture_receipt") for w in (window, maintenance_window)):
+        return {"written": False, "refused": "no_capture_receipt",
+                "line": "A one-meeting write-up never writes the capture's receipt."}
 
     left_due, blocked, unread = capture_read_outcome(
         workspace_root, n_meetings=n_meetings, connectors_read=connectors_read,

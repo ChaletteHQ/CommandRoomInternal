@@ -736,7 +736,19 @@ def _email_index(root: Path, hidden: Optional[set]) -> Optional[Dict[str, str]]:
         return None
 
 
-def _attendee_people(ev: Dict[str, Any], email_index: Dict[str, str]) -> tuple:
+def _hidden_of(email_index: Any, hidden: Any) -> Optional[frozenset]:
+    """cr1#1968: who is hidden for `meeting_facts`: the caller's own `hidden`
+    when it passes one, else the set an `_email_index` answer carries. None
+    when neither says (a plain dict and no argument): who is hidden unread,
+    never "nobody". Pure."""
+    if hidden is not None:
+        return frozenset(str(h) for h in hidden)
+    if isinstance(email_index, _AddressIndex):
+        return frozenset(email_index.hidden)
+    return None
+
+
+def _attendee_people(ev: Dict[str, Any], email_index: Dict[str, str], hidden: frozenset) -> tuple:
     """`(person ids, addresses not on file)` for one `meeting` row: its
     recorded ids, and every address its attendee fields name, each looked up
     by `mail_rules.text_keys` (cr1#1926: the same keying the index files
@@ -754,7 +766,6 @@ def _attendee_people(ev: Dict[str, Any], email_index: Dict[str, str]) -> tuple:
     # `meeting_person_ids` keeps `person_` ids only; who is hidden is told by ids of any shape,
     # so a hidden id the row names is on the meeting whatever its prefix (a number too). A
     # visible id of another shape changes nothing.
-    hidden = getattr(email_index, "hidden", frozenset())
     for raw in named_refs(ev, any_shape=True):
         if isinstance(raw, (str, int)) and not isinstance(raw, bool):
             named = str(raw).strip()
@@ -774,14 +785,23 @@ def _attendee_people(ev: Dict[str, Any], email_index: Dict[str, str]) -> tuple:
     return ids, loose
 
 
-def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str, str], owner: str) -> Dict[str, Any]:
+def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str, str], owner: str, *,
+                  hidden: Optional[Any] = None) -> Dict[str, Any]:
     """What the book itself says of the processed meeting `ref` names:
     `{processed, has_row, people, others, external, titles, calendar,
     solo}`. `people` are the person ids on its `meeting` rows other than
     the owner, `others` how many other people are on it at all (an address
     or a name not on file counts), `external` the names not on file,
     `calendar` what its `meeting` rows say: "personal" when any says so,
-    "business" when one says so and none says personal, "" when none says. Pure."""
+    "business" when one says so and none says personal, "" when none says.
+    cr1#1968: `hidden` is who is hidden (the caller's own read of `_hidden`,
+    or an empty set from a caller that walls nobody on the meeting's people);
+    without it, the set an `_email_index` answer carries. A call that says
+    neither raises ValueError, so every caller fails closed (nothing is kept
+    on the meeting), never reading it as "nobody hidden". Pure."""
+    who_hidden = _hidden_of(email_index, hidden)
+    if who_hidden is None:
+        raise ValueError("meeting_facts: who is hidden was not given (cr1#1968)")
     mine = index.get(_ref_key(ref)) or []
     out: Dict[str, Any] = {"processed": any(e.get("type") == "meeting_processed" for e in mine), "has_row": False,
                            "people": set(), "others": 0, "external": [], "titles": [], "calendar": "", "solo": False,
@@ -807,7 +827,7 @@ def meeting_facts(ref: Any, index: Dict[str, List[dict]], email_index: Dict[str,
             out["calendar"] = cal
         if d.get("calendar_dropped") is True:   # #2090 review S1: a value came and was dropped
             out["calendar_dropped"] = True
-        ids, unknown = _attendee_people(e, email_index)
+        ids, unknown = _attendee_people(e, email_index, who_hidden)
         out["people"] |= ids
         loose |= unknown
         out["external"] += [str(n) for n in d.get("attendees_external") or [] if str(n).strip()]
@@ -1083,7 +1103,7 @@ def writeup_ctx(workspace_root, ref: Any) -> Optional[Dict[str, Any]]:
         mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if mails is None:
             return None
-        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root))
+        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root), hidden=set())
     except Exception:  # noqa: BLE001 - unread: no press on a write-up lands
         return None
     if not facts["processed"]:
@@ -1370,7 +1390,7 @@ def record_draft(workspace_root, *, meeting_id: str, ref: str, to_person_ids: Li
         import hub_meeting
 
         evs = _events(root)
-        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, owner)
+        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, owner, hidden=hidden)
     except Exception:  # noqa: BLE001 - the book unread: nothing is kept
         return no(HELD_LINE)
     # the meeting's own rows, never the caller's word for who was on it
@@ -1525,13 +1545,13 @@ def held_rows(evs: List[dict], store: Optional[Dict[str, Any]] = None, stands=No
 
 
 def hold_stands(store: Dict[str, Any], index: Dict[str, List[dict]], email_index: Dict[str, str], owner: str,
-                tz: Any = None):
+                tz: Any = None, *, hidden: Optional[Any] = None):
     """A hold row -> whether its meeting is still held now: its plan worked
     out again exactly as the writer works it out (`_resolve`, over the book's
     own rows for the meeting), so the line on the page and the writer never
     disagree (review 4 of #1814). Pure."""
     def stands(h: Dict[str, Any]) -> bool:
-        facts = meeting_facts(h.get("ref"), index, email_index, owner)
+        facts = meeting_facts(h.get("ref"), index, email_index, owner, hidden=hidden)
         _p, state, _why = _resolve(store, facts, h.get("meeting_key"), h.get("meeting_id"),
                                    _start_of(h.get("start"), facts), h.get("ref"), "", tz)
         return state == "unsure"
@@ -1553,7 +1573,7 @@ def record_held(workspace_root, *, ref: Any, meeting_id: Any = "", meeting_key: 
         mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if mails is None:
             return {"ok": False, "outcome": "refused", "line": HELD_LINE, "seq": None}
-        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root))
+        facts = meeting_facts(ref, hub_meeting.index_by_ref(evs), mails, _owner(root), hidden=set())
         if not facts["processed"] or not facts["has_row"]:
             return {"ok": False, "outcome": "refused", "line": NOT_PROCESSED_LINE, "seq": None}
         if facts["calendar"] != "business" or facts["solo"]:
@@ -1676,7 +1696,7 @@ def feed_followups(workspace_root, *, now_iso: Optional[str] = None) -> Dict[str
             whole, marked = follow_marks(evs, d.get("ref"), index)
             if whole or did in marked or (_ref_key(d.get("ref")), str(d.get("email_id") or "")) in done_emails:
                 continue
-            facts = meeting_facts(d.get("ref"), index, mails, owner)
+            facts = meeting_facts(d.get("ref"), index, mails, owner, hidden=hidden)
             if _skipped(rules, d.get("meeting_id"), [d.get("title")] + facts["titles"], d.get("recurring") is True):
                 n_skipped += 1
                 continue
@@ -1779,7 +1799,7 @@ def feed_followups(workspace_root, *, now_iso: Optional[str] = None) -> Dict[str
         # cr1#1787 part C: the holds standing (GAP 2), said in plain words, and the
         # recent written-up meetings' people for the plan editor (GAP 1)
         held = []
-        stands = hold_stands(store, index, mails, owner, _ws_tz(root))
+        stands = hold_stands(store, index, mails, owner, _ws_tz(root), hidden=hidden)
         for k, h in sorted(held_rows(evs, store).items(), key=lambda kv: -kv[1]["seq"]):
             if follow_marks(evs, h.get("ref"), index)[0]:
                 continue
@@ -1906,7 +1926,7 @@ def _feed_meetings(evs: List[dict], index: Dict[str, List[dict]], mails: Dict[st
         if not k or k in seen or str(e.get("ts") or "") < since:
             continue
         seen.add(k)
-        f = meeting_facts(ref, index, mails, owner)
+        f = meeting_facts(ref, index, mails, owner, hidden=hidden)
         walled = bool(f["people"] & hidden) or names_hidden(f["external"], hw) or names_hidden(f["titles"], hw, title=True)   # cr1#1882
         editable = f["has_row"] and f["calendar"] == "business" and not f["solo"] and not walled
         who = [] if not editable else sorted(
@@ -1957,7 +1977,7 @@ def drafts_wanted(workspace_root, *, ref: Any, meeting_id: Any = "", meeting_key
         owner = _owner(root)
         evs = _events(root)
         index = hub_meeting.index_by_ref(evs)
-        facts = meeting_facts(ref, index, mails, owner)
+        facts = meeting_facts(ref, index, mails, owner, hidden=hidden)
         if not facts["processed"] or not facts["has_row"]:
             return out
         # review 4 of #1814 (should-fix): a meeting that is never followed up (personal,
@@ -2037,7 +2057,7 @@ def redrafts_due(workspace_root, *, now_iso: Optional[str] = None) -> Dict[str, 
         store, unread = hub_meetplan.load_store(root)
         mails = _email_index(root, set())   # no wall is read on this meeting's people here
         if not unread and mails is not None:
-            stands = hold_stands(store, index, mails, _owner(root), _ws_tz(root))
+            stands = hold_stands(store, index, mails, _owner(root), _ws_tz(root), hidden=set())
             for k, h in held_rows(evs).items():
                 if str(h.get("ts") or "") < since or stands(h):
                     continue
@@ -2329,7 +2349,7 @@ def _page_meeting_line(root: Path, inp: Dict[str, Any], evs: List[dict], owner: 
     try:
         import hub_meeting
 
-        facts = meeting_facts(inp.get("ref"), hub_meeting.index_by_ref(evs), mails, owner)
+        facts = meeting_facts(inp.get("ref"), hub_meeting.index_by_ref(evs), mails, owner, hidden=hidden)
     except Exception:  # noqa: BLE001 - the book unread: nothing is kept
         return HELD_LINE
     # review round 1 of the page's writing (must 4): the meeting's own titles,

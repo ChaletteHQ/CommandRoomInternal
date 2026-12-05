@@ -909,8 +909,11 @@ def _snapshot_sections_check(workspace_root: str, brief_status: str,
 
     import brief_sections
 
+    path = brief_snapshot_path(workspace_root, digest_path)
+    if path is None:
+        return None
     try:
-        text = (Path(workspace_root) / digest_path).read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except (OSError, ValueError):
         return None
     return brief_sections.sections_check(workspace_root, text)
@@ -1197,6 +1200,115 @@ def post_text(workspace_root: str, text: str = "", *,
     resolver = (lambda rel: urls.get(str(rel), "")) if urls else None
     return {"text": absolutize_doc_links(str(text or ""), workspace_root,
                                          drive_web_url=resolver)}
+
+
+#: cr1#2414: the saved brief's folder, and the one shape of its names. The
+#: day's first brief keeps the plain `morning-<date>.md` every older reader
+#: opens; a later run the same day saves `morning-<date>-<HHMMSS>.md` (the
+#: workspace's own clock), and a second save in the same second adds `-2`,
+#: `-3`... Nothing else matches, so a sync client's conflict copy
+#: (`morning-<date> (1).md`) is never read as a brief.
+BRIEF_SNAPSHOT_DIR = ("_hq", "briefings")
+BRIEF_SNAPSHOT_RE = __import__("re").compile(
+    r"^morning-(\d{4}-\d{2}-\d{2})(?:-(\d{6})(?:-([2-9]|[1-9]\d+))?)?\.md$")
+#: How many names one save tries before it gives up (two runs in one second
+#: is already rare; fifty is a bound, not a number anyone should reach).
+BRIEF_SNAPSHOT_TRIES = 50
+
+
+def brief_snapshot_path(workspace_root: str, digest_path: Any):
+    """The saved brief a receipt's `digest_path` names, as a path to open, or
+    None when it names anything outside `_hq/briefings/` (cr1#2414, L5's
+    fence: a receipt is a record, not a licence to read any file). A
+    relative path is the workspace's; an absolute one must land in the same
+    folder. Symlinks are resolved first, so a link out is outside."""
+    from pathlib import Path
+
+    if not isinstance(digest_path, str) or not digest_path.strip():
+        return None
+    try:
+        root = Path(workspace_root).resolve()
+        folder = root.joinpath(*BRIEF_SNAPSHOT_DIR)
+        path = Path(digest_path.strip())
+        path = (path if path.is_absolute() else root / path).resolve()
+        path.relative_to(folder)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return path if path.parent == folder else None
+
+
+def _brief_snapshot_names(day: str, hms: str):
+    """The names a save tries, in order: the plain one, then the run's time,
+    then the run's time with -2, -3 and on."""
+    yield f"morning-{day}.md"
+    yield f"morning-{day}-{hms}.md"
+    for n in range(2, BRIEF_SNAPSHOT_TRIES):
+        yield f"morning-{day}-{hms}-{n}.md"
+
+
+def _workspace_local_now(workspace_root: str, now_iso: str = ""):
+    """This instant on the workspace's own clock (cr1#2414: the file's date
+    and time are the workspace's, as the brief's own date is). The machine's
+    zone only when the workspace names none."""
+    now = _parse_instant(now_iso) if now_iso else None
+    if now is None:
+        now = _dt.datetime.now(_dt.timezone.utc)
+    try:
+        from tz import to_local
+
+        return to_local(now, workspace_path=workspace_root)
+    except Exception:  # noqa: BLE001 - no zone set: the machine's clock
+        return now.astimezone()
+
+
+@answers
+def save_brief_snapshot(workspace_root: str, text: str = "", *,
+                        now_iso: str = "") -> Dict[str, Any]:
+    """`{ok, rel, first_of_day}` - Phase 4's saved brief, written so that no
+    run ever replaces another's (cr1#2414: a Go press at 5:18 PM rewrote the
+    7:09 AM brief, because the save was a plain `write` to one name a day).
+
+    A WRITER, on `RUN_WRITER_ALLOWLIST`. The brief's text arrives through
+    `args_file`; the path is never an argument, so nothing outside
+    `_hq/briefings/` can be named. For each name in turn
+    (`_brief_snapshot_names`):
+
+    1. CLAIM it create-only: `os.open(O_CREAT | O_EXCL)`. A name that exists,
+       whoever made it (an earlier run, another seat's sync), is passed over
+       and the next is tried, so two runs in the same second take two names.
+    2. FILL it atomically: `atomic_write_text` writes a temporary file beside
+       it and renames it over the empty claim, so a reader sees an empty file
+       or the whole brief, never part of one. A save that dies between the
+       two leaves an empty file, which every reader of these files passes
+       over (`cockpit_helpers.feed_brief`), and the next run takes the next
+       name. No file is linked or deleted (a seat's synced folder may refuse
+       both).
+
+    `rel` is the workspace-relative name the receipt carries as
+    `digest_path`. Empty text saves nothing: `{ok: false, refused:
+    "empty_text"}`. Fifty names taken: `{ok: false, refused: "no_free_name"}`.
+    """
+    import os
+    from pathlib import Path
+
+    from atomic_write import atomic_write_text
+
+    _require_named_writer(workspace_root)
+    if not isinstance(text, str) or not text.strip():
+        return {"ok": False, "refused": "empty_text"}
+    local = _workspace_local_now(workspace_root, now_iso)
+    folder = Path(workspace_root).joinpath(*BRIEF_SNAPSHOT_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in _brief_snapshot_names(local.date().isoformat(), local.strftime("%H%M%S")):
+        path = folder / name
+        try:
+            os.close(os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+        except FileExistsError:
+            continue
+        atomic_write_text(path, text)
+        return {"ok": True, "rel": "/".join(BRIEF_SNAPSHOT_DIR + (name,)),
+                "first_of_day": name == f"morning-{local.date().isoformat()}.md"}
+    return {"ok": False, "refused": "no_free_name"}
 
 
 @answers
@@ -1506,6 +1618,62 @@ class DoorStepRefused(Exception):
     failure branch can run)."""
 
 
+class PackTimedOutTwice(DoorStepRefused):
+    """cr1#2415: the class name the `surface_failed` receipt records when the
+    brief pack was cut at the door's budget twice in a row (its one repeat
+    included), so a slow book shows on the receipt before it is a daily
+    stop."""
+
+
+#: cr1#2415: the pack's step name in the door's own step log.
+PACK_STEP = "morning_brief_helpers:run_morning_brief_pack"
+#: cr1#2415: how far back two cut packs count as this fire's try and repeat.
+PACK_TIMEOUT_WINDOW_S = 15 * 60
+#: cr1#2415 (Home review L5 on #2459, coordinator ruling): the first door
+#: step of EVERY fire, scheduled or manual (Phase 2.9 runs it before any
+#: surface). Its row in the step log is where this fire starts, so a cut
+#: from an EARLIER fire inside the 15 minutes is never counted: a manual
+#: `brief me` right after a fire that ran out of time twice is never told
+#: that it did.
+FIRE_START_STEP = "morning_brief_helpers:lateness"
+#: cr1#2415: the sentence when the pack ran out of time twice.
+BRIEF_TIMED_OUT_TWICE_LINE = ("The morning brief ran out of time twice and "
+                              "could not render. Say `brief me` to retry.")
+
+
+def _pack_timeouts(workspace_root: str, now_s: Optional[float] = None) -> List[int]:
+    """The milliseconds of this fire's cut packs: the door's own step-log
+    rows for the pack that ended `timeout` in the last 15 minutes, after the
+    last pack that answered and after this fire's start (its
+    `FIRE_START_STEP` row). Read by code, never typed by the model."""
+    import time as _time
+
+    import task_timings as tt
+
+    now_s = _time.time() if now_s is None else float(now_s)
+    out: List[int] = []
+    try:
+        rows = tt.read_steps(workspace_root)
+    except Exception:  # noqa: BLE001 - no log is no count
+        return out
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if row.get("name") == FIRE_START_STEP:
+            out = []       # a new fire: an earlier fire's cuts are not this one's
+            continue
+        if row.get("name") != PACK_STEP:
+            continue
+        at = tt._epoch(row.get("at"))
+        if at is None or now_s - at > PACK_TIMEOUT_WINDOW_S:
+            continue
+        if row.get("ok") is True:
+            out = []
+        elif row.get("code") == "timeout":
+            out.append(int(row.get("ms") or 0))
+    return out
+
+
 def record_fire_stopped(workspace_root: str, *, step: str = "",
                         mode: str = "scheduled") -> Dict[str, Any]:
     """The fire stopped mid-chain: a WRITER, on the write list only.
@@ -1519,6 +1687,17 @@ def record_fire_stopped(workspace_root: str, *, step: str = "",
     import surface_drivers as sd
 
     run_mode = mode if mode in ("scheduled", "manual") else "scheduled"
+    # cr1#2415: a pack cut twice (its one repeat included) says so on the
+    # receipt, with each try's seconds, and in its sentence.
+    cuts = _pack_timeouts(workspace_root)
+    if len(cuts) >= 2:
+        receipt = sd.log_surface_failed(
+            workspace_root, sd.SURFACE_FAILED_BRIEF,
+            PackTimedOutTwice(str(step or "")), mode=run_mode,
+            extra={"timed_out": len(cuts),
+                   "pack_seconds": [round(ms / 1000) for ms in cuts]})
+        return {"line": BRIEF_TIMED_OUT_TWICE_LINE, "receipt": bool(receipt),
+                "step": str(step or ""), "timed_out": len(cuts)}
     receipt = sd.log_surface_failed(workspace_root, sd.SURFACE_FAILED_BRIEF,
                                     DoorStepRefused(str(step or "")),
                                     mode=run_mode)

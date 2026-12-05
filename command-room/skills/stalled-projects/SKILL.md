@@ -156,6 +156,8 @@ log_receipt(WORKSPACE_ROOT, "stalled-projects",
 
 **A question writes nothing (cr1#1558).** A Detect fire started by a question ("what is slipping", "what's stalled") writes no scan record and saves no settings: it runs on the defaults in memory, shows no first-run footer, and ends with "Say save it to keep this scan's record." The receipt, and a first fire's settings, are written on a scheduled fire or when the owner says "save it". The nag-dedup still reads the last saved record.
 
+**The door holds a question to it (cr1#2386).** On a question, put `CR_RUN_MODE=question` at the front of every `plan` command itself (`cd "$PLUGIN_ROOT" && CR_RUN_MODE=question python3 shared/scripts/workspace_access.py plan ...`), never as an `export` in an earlier call: each tool call can be a fresh shell, and a mode set there is gone by the `plan` line, so the run would record as before. The door then refuses a record or a first-fire settings save with "Not recorded: this was a question, so nothing was saved." Say that line as it is, once, beside the answer. A scheduled run or the owner's "save it" never sets it.
+
 **Say what this fire wrote, in one line (cr1#1558).** A fire that saves ends its answer with one plain line naming every write this fire made, counted from the door's answers: the scan record (the receipt, when it answered `ok: true`) and the settings saved on a first fire. For example: "Saved to your folder: this scan's record." A write that answered `ok: false` is said by its own `line` instead, and names only that write; never say nothing saved when another write landed.
 
 ### Tune mode — re-run questionnaire with current values pre-filled

@@ -15,7 +15,8 @@ folders and real data):
     scaffolds only when none exists.
   - ARCHIVE-ONLY policy (Command Room build, 2026-06): nothing is ever deleted —
     not even machine cruft. The lock sweep MOVES `*.lock.stale.*` sentinels older
-    than 1 hour (only inside `_hq/data/` and `_hq/.system/`) into
+    than 1 hour (inside `_hq/data/` and `_hq/.system/`, and anywhere under `_hq/data/now/`,
+    cr1#1933) into
     `_archive/stale-locks/`, mirroring their original path (with the `_hq`
     component renamed `hq-system-locks` — HQRESOLVE1: the archive tree must
     never contain a dir literally named `_hq`). A non-technical CEO is
@@ -86,6 +87,11 @@ import session_notes_file as snf  # noqa: E402  (cr1#1580: the one notes name)
 # delete to archive.
 _LOCK_GLOB = "*.lock.stale.*"
 _LOCK_DIRS = ("_hq/data", "_hq/.system")
+# cr1#1933: folders swept with every folder under them, by the same rule. A
+# writer under `_hq/data/now/` (the start set under `now/clean_start/`, through
+# `atomic_write_json_locked`) leaves its `.lock.stale.*` sentinel next to the
+# file it wrote, below the two flat folders above.
+_LOCK_TREES = ("_hq/data/now",)
 _ARCHIVE_ROOT = "_archive"
 
 # ACCESS1 — the plugin-owned runtime cache inside the workspace
@@ -124,7 +130,16 @@ def lock_dirs_can_reach_runtime_cache() -> bool:
     the whole tree, and removing it deletes a readalarm inside the cache.
     """
     return any(RUNTIME_CACHE_REL == d or RUNTIME_CACHE_REL.startswith(d + "/")
-               for d in _LOCK_DIRS)
+               for d in _LOCK_DIRS + _LOCK_TREES)
+
+
+def _lock_folders(root: Path):
+    """`(folder, walk)` for every folder the lock sweep reads: `_LOCK_DIRS`
+    flat, `_LOCK_TREES` with every folder under them (cr1#1933)."""
+    for rel in _LOCK_DIRS:
+        yield root / rel, False
+    for rel in _LOCK_TREES:
+        yield root / rel, True
 
 
 def _never_clobber(dest: Path) -> Path:
@@ -214,7 +229,8 @@ def sweep_stale_locks(root: str | Path, max_age_s: int = 3600,
                       now: float | None = None, *,
                       orphans: bool = True,
                       left: list | None = None) -> list[str]:
-    """Archive stale lock litter under `_hq/data/` and `_hq/.system/` by
+    """Archive stale lock litter under `_hq/data/` and `_hq/.system/` (each
+    folder itself), and anywhere under `_hq/data/now/` (cr1#1933), by
     MOVING it into `_archive/stale-locks/` — nothing is deleted. Returns the
     workspace-relative paths cleared. Two passes:
 
@@ -247,11 +263,11 @@ def sweep_stale_locks(root: str | Path, max_age_s: int = 3600,
     root = Path(root)
     cutoff_now = time.time() if now is None else now
     archived: list[str] = []
-    for rel in _LOCK_DIRS:
-        d = root / rel
+    for d, walk in _lock_folders(root):
         if not d.is_dir():
             continue
-        for f in d.glob(_LOCK_GLOB):
+        find = d.rglob if walk else d.glob
+        for f in find(_LOCK_GLOB):
             if not f.is_file() or _under_runtime_cache(root, f):
                 continue
             try:
@@ -266,7 +282,7 @@ def sweep_stale_locks(root: str | Path, max_age_s: int = 3600,
             continue
         # Pass 2 — bare orphaned sentinels (dead holder + past the floor).
         from atomic_write import _pid_alive, _read_lock_payload
-        for f in d.glob("*.lock"):
+        for f in find("*.lock"):
             if (not f.is_file() or f.name in _PERMANENT_LOCK_NAMES
                     or _under_runtime_cache(root, f)):
                 continue

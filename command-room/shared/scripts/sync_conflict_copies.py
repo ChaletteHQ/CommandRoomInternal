@@ -69,7 +69,14 @@ SOURCE_SKILL = "sync-conflict-copies"
 
 #: The live substrate files (under `_hq/data`) a copy can sit beside.
 DATA_FILES = ("events.jsonl", "entities.json", "aliases.json",
-              "events.jsonl.seqhw", "entities.json.rev", "aliases.json.rev")
+              "events.jsonl.seqhw", "entities.json.rev", "aliases.json.rev",
+              ".writer.lock.info")
+
+#: cr1#921: the writer lock's info file. Diagnostics only, rewritten on every
+#: lock and read by nothing, so a sync copy of it is archived with nothing to
+#: merge. Only its copies are ever candidates: the live `.writer.lock` and
+#: `.writer.lock.info` are never matched (`copy_tag` needs a sync tag).
+LOCK_INFO_FILE = ".writer.lock.info"
 
 #: The marker `claude_md_guard` treats as machine-owned: never merged from a
 #: copy (the copy's block is older content by construction).
@@ -183,14 +190,16 @@ def _session_notes(workspace_root: Path) -> List[Path]:
 
 def scan(workspace_root) -> Dict[str, Any]:
     """Read-only: `{copies: [{live, copy, kind, tag}], n}` for the workspace.
-    `kind` is `events`, `entities`, `aliases`, `sidecar` or `text`."""
+    `kind` is `events`, `entities`, `aliases`, `sidecar`, `lockinfo` (cr1#921)
+    or `text`."""
     root = Path(workspace_root)
     data = root / "_hq" / "data"
     found: List[Dict[str, Any]] = []
     for name in DATA_FILES:
         live = data / name
         for c in conflict_copies_of(live):
-            kind = ("sidecar" if name.endswith((".seqhw", ".rev"))
+            kind = ("lockinfo" if name == LOCK_INFO_FILE
+                    else "sidecar" if name.endswith((".seqhw", ".rev"))
                     else name.split(".")[0])
             found.append({"live": str(live), "copy": str(c), "kind": kind,
                           "tag": copy_tag(name, c.name)})
@@ -883,6 +892,9 @@ def run(workspace_root, *, apply: bool = True, fired_via: Optional[str] = None,
             if item.get("tag") in held_tags:
                 continue  # its log copy stays, so its sidecar stays beside it
             note = "sidecar of a conflict copy"
+        elif kind == "lockinfo":
+            # cr1#921: diagnostics only and rewritten on every lock: nothing to merge
+            note = "the writer lock's info file, diagnostics only: nothing to merge"
         else:
             r = merge_text(item["live"], copy, apply=apply, today=today)
             result["text"].append(r)
